@@ -2,6 +2,11 @@
 
 Read this first. Update it before every commit and before you stop.
 
+## Project knowledge in the repo (1 December, Roman's ask)
+
+- **Done in this PR:** Roman's product decisions as dated records in [`docs/decisions/`](docs/decisions/), the server and deploy runbook in [`docs/ops/`](docs/ops/), [`CHANGELOG.md`](CHANGELOG.md) from the tags, and a "Working with Roman" section in `CLAUDE.md`. The repo, not the Claude project chat, is now the source of truth.
+- **Still waiting on Roman:** "Actions: Read and write" on the server's GitHub token (see `docs/ops/server.md`).
+
 ## Content review (25 November, Roman's ask)
 
 - **Review only, nothing built: waiting for Roman to read it.** [`docs/review/merge-content-review-2026-11-25.md`](docs/review/merge-content-review-2026-11-25.md) covers what Merge made since its fresh start (15 sketches, all fish; 3 esolang projects), a panel of five simulated non-coder visitors, why it drifts (the morning's links, the running-joke slot, prices and words that favour small, one constraint card, no outside reader) and a fix plan with a top 5. The full idea pool, the path to donations and all sources are in [`docs/review/merge-feature-ideas-2026-11-25.md`](docs/review/merge-feature-ideas-2026-11-25.md). No fix or feature from it starts before Roman says which.

@@ -1,6 +1,6 @@
 # Decisions
 
-Dated log of choices that shape the project, newest first. Add an entry when a decision is made, with the reason. Dates are from the commit that introduced the decision.
+Dated engineering log of choices that shape the code, newest first. Roman's product decisions (goals, identity, look, autonomy, content rules) are in [`decisions/`](decisions/). Add an entry when a decision is made, with the reason. Dates are from the commit that introduced the decision.
 
 **Audit harness lanes (until QR is done):** add your decisions as bullets at the end of your lane's own 2026-11-19 entry below, not as new entries at the top, so parallel PRs do not conflict.
 
