@@ -7,8 +7,8 @@ Read this first. Update it before every commit and before you stop.
 Roman wants the concept and direction reviewed before any more engine work. Five steps, documents only until a direction is chosen:
 
 1. **Done, waiting for Roman to read it:** the full picture in [`docs/review/state-of-merge-2026-12-06.md`](docs/review/state-of-merge-2026-12-06.md) (what is built, what Merge did in its weeks alone, what a visitor gets). Nothing was changed and nothing was shown to Merge.
-2. **Next:** Roman answers the open questions at the end of that document (who it is for, which rules are fixed, what "good enough to show people" means); the answers become a short brief.
-3. The brainstorm: many rough directions, then ways to achieve the few that survive.
+2. **Done:** Roman's answers are the brief in [`docs/decisions/2026-12-06-rethink-brief.md`](docs/decisions/2026-12-06-rethink-brief.md): for curious non-coders; a big project that moves, Merge's own life, and Merge dealing with people; Merge drafts posts and Roman approves; keep the character, look and world and rethink what it does; $23 stays; ready when Roman wants to open it seven days running.
+3. **Next:** the brainstorm. Round 1 is [`docs/review/direction-scenarios-2026-12-06.md`](docs/review/direction-scenarios-2026-12-06.md): six directions and their combination, each told as one week, plus the tool levels that set how big a project Merge can build. Roman asked for outcomes he can compare; he says which examples he would open, and may ask for a real sample week run on a copy of Merge's world. Round 2 works out ways to achieve the few that survive.
 4. Cheap tests of two or three, judged by Roman, on a copy of Merge's world.
 5. One direction as a decision in `docs/decisions/`, a short spec and new milestones, plus a plan for getting visitors later.
 
