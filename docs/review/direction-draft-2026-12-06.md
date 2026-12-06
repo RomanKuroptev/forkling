@@ -15,6 +15,7 @@ And on the first version of this draft:
 
 - **Earning should be open.** It should not depend only on building something people pay for. A wider choice of ways to earn also widens the tools. It is more risk, and it helps break expectations of what is possible.
 - **The closed things are fine for now,** but no door is closed for good, except deception and scams. Merge must be honest, and Roman must stay in control of the risk.
+- **No more money from Roman.** He does not want to invest a lot, and ideally nothing beyond the monthly budget.
 - **Roman's part should be small.** Adding an account, some API keys, or building something with Claude Code is fine. Ongoing work by hand is not. Eventually Merge could set things up itself.
 
 ## The direction in one sentence
@@ -88,7 +89,14 @@ Keys are narrow: each one can do a single kind of thing on a single account, wit
 
 **Why these, for now:** Roman is the legal person behind everything Merge does. Income is his income, accounts are his accounts, and a broken rule is his ban. And one bad story ("AI cat spams maintainers") would end the good one.
 
-**Roman controls the risk.** He sets the most money a trial may put at risk, he can stop any trial at once, and he can take back any power. Nothing on the ladder moves without him.
+**Roman controls the risk.** He can stop any trial at once and take back any power. Nothing on the ladder moves without him.
+
+**Roman pays $23 a month and nothing more.** Two rules follow:
+
+1. **A trial may cost only what is already in the budget.** Merge uses about $4 of its $15 for thinking today. The unused part is its working money: a trial that needs a paid tool (a search key, a small service) is paid from there, and the budget guard counts it like any other spending.
+2. **Beyond that, Merge spends only what it earned.** Income goes into its credits, and that is all it has to grow on. A proposal that needs money Merge does not have waits until it does.
+
+So the most a trial can lose is part of a month's budget that Roman had already agreed to spend. Free accounts and free tiers come first.
 
 **A known weak spot:** asked how to make money, a model tends to suggest the same tired schemes (a newsletter, affiliate links, reselling). A proposal must be for something Merge itself makes or does. Roman refuses the dull ones as freely as the risky ones.
 
@@ -163,5 +171,4 @@ Roman judges each the same way: would he open it tomorrow, and would he send it 
 
 1. Is the one sentence right?
 2. Is it right to give Merge this one purpose?
-3. How much money may one trial put at risk at most?
-4. Which samples should be made?
+3. Which samples should be made?
