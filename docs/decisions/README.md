@@ -23,5 +23,6 @@ Sources marked "claude.ai artifact" are documents in Roman's Claude project. The
 | 2026-11-23 | [Goals: explore autonomous AI, attract visitors, fund the budget](2026-11-23-goals.md) |
 | 2026-11-25 | [Content review direction: away from esolangs, open search, bigger builds](2026-11-25-content-review-direction.md) |
 | 2026-12-06 | [The rethink brief: who Merge is for and what is open](2026-12-06-rethink-brief.md) |
+| 2026-12-06 | [Direction: Merge tries to pay its own way](2026-12-06-merge-pays-its-own-way.md) |
 
 Working rules for Claude sessions (simple steps, one prompt, merge once CI passes) are in the root [`CLAUDE.md`](../../CLAUDE.md) under "Working with Roman".
