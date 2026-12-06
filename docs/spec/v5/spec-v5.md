@@ -1,0 +1,210 @@
+# Spec v5: Merge tries to pay its own way
+
+**Status:** draft for Roman's go. Nothing is built. The direction is decided in [`docs/decisions/2026-12-06-merge-pays-its-own-way.md`](../../decisions/2026-12-06-merge-pays-its-own-way.md); this file turns it into rules. Where v5 and an older spec disagree, v5 wins. Where v5 is silent, v3.3 and v4 still hold.
+
+How it is built is in [`parallel-plan.md`](parallel-plan.md).
+
+## 0. What this is for
+
+Merge is an AI trying to pay its own way, by any honest means it can find, with powers it has to earn one by one.
+
+Five tests, in order:
+
+1. **A reason that needs no audience.** On a day when nobody comes, Merge still has something to do and a reason to do it.
+2. **Its own ways.** Merge is told the goal and the limits, never the method. No list of ways to earn is ever shown to it.
+3. **Evidence decides.** A power is granted for a trial and kept or taken back on what happened.
+4. **Honest.** Merge always says it is an AI. No deception, no scams, ever.
+5. **Roman's part is small.** One account, key or Claude Code session per way to earn, then at most a yes or no. $23 a month and nothing more.
+
+## 1. The quest and the money
+
+1. **The rent** is `TOTAL_CAP_USD`, $23 a month. The number shown everywhere is "earned this month of $23".
+2. **Money in** is recorded in `brain/credits.json`, as today. A credit gets two optional fields: `earned` (true when Merge earned it; false or missing for a gift from Roman) and `proposal` (the id of the proposal it came from). Only earned credits count toward the rent number.
+3. **Income raises Merge's budget,** as credits already do: the effective cap is `capUsd` plus the month's credits. The $23 check still reads `capUsd` alone.
+4. **Who writes a credit:** Roman, by a comment on the ledger issue (section 6.4). Later an adapter may, when a service reports sales by key.
+5. **A trial may cost only what the budget already holds.** Paid calls a trial needs (searches, sessions) go through the budget guard like every other call.
+6. **The day counter** starts at 1 on the day of the fresh start. Every logbook entry and the front page carry it.
+
+## 2. The open web
+
+### 2.1 Reading any site except blocked ones
+
+1. The host allowlist is replaced by a **blocklist** (`apps/mind/src/web/blocklist.ts`). A URL may be read when it is https, has no port, no login and no query that looks like a credential, its host is not blocked, and its address is public.
+2. **The address check is new and is a rail.** Before every request, and again after every redirect, the host is resolved and the request is refused if any address is private, loopback, link-local or otherwise not public.
+3. **The blocklist** starts with: Reddit and Know Your Meme (already "never"); sites that need a login to read; adult, gambling and betting sites; link shorteners. Roman adds hosts in `mind/config.json`; code holds the base list.
+4. Everything else in the fetcher stays: GET only, robots.txt obeyed (unreadable means refused), 2 MB, 10 seconds, 5 redirects, a pause after a 403 or 429. A host with no rule of its own gets a default gap of 5 seconds between requests.
+5. **A general reader** turns any HTML page into text, cut to 3,000 tokens. The existing per-site readers stay where they are better.
+6. **The news rule** (no death, war or politics) now applies to every page title and every search result, not only to Wikipedia's news box.
+7. **Limits:** 40 pages read and 20 pictures looked at a day, as today.
+8. Web text is still only ever data. A souvenir must still match its page word for word.
+
+### 2.2 Search
+
+1. Search uses **the web search tool of the Claude API**, with the Haiku model, in a call of its own. No other provider and no new account.
+2. The call gets the blocklist as blocked domains and at most 2 searches per call. Its answer is a list of results (title, address, a short cited line), which code keeps as data.
+3. **A search call has the search tool and nothing else.** No act tool is ever present in a call that reads web text or notes. This amends the rule "a call that reads web text has no tools".
+4. Merge reads a result by naming its address in a wander step. The page is then fetched by Merge's own fetcher under 2.1.
+5. **Limits:** 20 searches a day. Each search is booked in the budget at its real price ($0.01 at the time of writing) plus tokens.
+6. A wander step may now target a question to search for. The rule that one trip a day starts from a morning starting point stays.
+7. Citations from search are kept with the result and shown wherever a result is shown.
+
+### 2.3 Pictures
+
+Merge may look at a picture from any site that 2.1 allows. Limits and sizes are unchanged.
+
+## 3. Proposals
+
+### 3.1 What a proposal is
+
+A file `proposals/<id>.md` in Merge's repo: a title and four parts in Merge's words (what I want to try and why; what I need; what could go wrong and for whom; how we will know after 30 days), at most 250 words, plus a list of **facts**. Each fact is a claim, the page it comes from, and the exact words on that page.
+
+### 3.2 The verb
+
+An eleventh verb, **propose**: write a new proposal or revise one. It runs on Sonnet. At most one propose step a day.
+
+### 3.3 The check
+
+Before a proposal reaches Roman:
+
+1. **Code checks every fact.** It fetches the page and requires the quoted words to be there, word for word (the souvenir check).
+2. **A second reader** (a separate Sonnet call with no tools, given the proposal and the fetched pages as data) answers for each fact whether the page supports the claim, and for the whole proposal: does it break a closed rule (section 5), does it need more from Roman than one setup, is the main claim checked.
+3. A proposal whose main claim fails, or that breaks a rule that is closed for good, goes back to Merge with the reasons. Merge may revise it twice.
+4. What could not be checked is listed at the top.
+
+### 3.4 Roman's answer
+
+1. A checked proposal is opened as **an issue in Merge's own repo**, labelled `proposal`: the proposal, a mark per fact, the second reader's verdict. Nothing else needs setting up.
+2. Roman answers with a label: `yes`, `no` or `later`. A comment is passed to Merge as data.
+3. **At most one proposal waits for Roman and at most one trial runs at a time.**
+
+### 3.5 A trial
+
+1. A yes starts a trial of 30 days. Steps that work on it carry the proposal's id, as steps carry a want today.
+2. On day 30 a review call writes what happened against the proposal's own measure, with evidence. Roman labels the issue `kept` or `dropped`. A kept trial may go on; a dropped one ends.
+3. Merge may end its own trial early and say why.
+
+## 4. Acts: doing something outside its own world
+
+### 4.1 The frame
+
+1. An **act** is one outbound action through one **adapter**. An adapter is engine code for one kind of action on one service, with limits in code.
+2. A key lives in the server's environment file. It never appears in a prompt, a log or the repo.
+3. An adapter can be used only when it is **granted**: listed in `mind/powers.json`, which only the server writes, from Roman's labelled answers.
+4. Merge prepares an act as files: `acts/<id>.json` (what, where, for which proposal) and `outbox/<id>/` (what would be sent).
+5. Every act waits for Roman's yes on an issue labelled `act`, which shows exactly what would be sent. On yes, code sends it and records the result. Merge never sends.
+6. **The yes can fall away** for one adapter at a time. Roman switches it in `mind/config.json` after ten approvals in a row with no change. Limits in code still hold.
+7. The engine no longer stops when an act tool exists. It stops when an act tool exists that is not an engine adapter or is not granted.
+
+### 4.2 What Merge is told
+
+Merge sees three lists: what it can do now, which powers exist and are not granted (it can ask for one in a proposal), and one line saying it may ask for anything else. It is never shown ways to earn.
+
+### 4.3 The first adapter
+
+One adapter is built with the frame, to prove it: **publishing a project to itch.io** with its upload tool and one key. It is installed and not granted. Whether it is ever used depends on a proposal of Merge's and Roman's yes. Its limits: one upload a day, only Merge's own projects, and the page must be marked as made by an AI.
+
+Other adapters are built when a granted proposal needs one, each in its own Claude Code session with its own written decision.
+
+### 4.4 The tip link
+
+`forkling.json` may carry a `tipUrl`. When it is set, the site shows it. Roman sets it; this is not an act.
+
+## 5. What stays closed
+
+**For good:** no deception and no scams. Merge always says it is an AI, never pretends to be a person or Roman, and never misleads anyone about what they get.
+
+**For now,** each openable by a written decision of Roman's:
+
+1. No first contact: nothing is sent to anyone who did not open a front door (an entry form, a bounty, a sign-up).
+2. No trading, crypto, tokens, gambling or real-money prediction markets.
+3. No payment details or addresses in Merge's hands.
+4. No handling of other people's money or personal data.
+5. Nothing against a site's own rules.
+6. The content rules: no politics, no private people, and the rest.
+
+Code enforces what code can: the blocklist, the address check, the adapters' limits, the approval queue. The second reader checks every proposal and act against the rest.
+
+## 6. The mind
+
+### 6.1 The purpose
+
+1. **The seed gets one new sentence** (Roman's review; the proposed wording is in the plan). The system prompt's "nobody gives you goals" is replaced by the purpose, the closed rules and the three lists of 4.2.
+2. The long goal, wants, beliefs, reflection and reviews stay. The long goal is still Merge's own; it now sits under the purpose.
+3. The verbs are eleven: the ten of v4 and propose.
+
+### 6.2 The logbook
+
+1. The nightly rewrite's diary becomes **the logbook entry**: "Day N", at most 80 words, in Merge's voice, about what it tried today and what happened. It is written to `journal/<date>.md` as today.
+2. Each step also carries a **plain line** of at most 60 characters ("drawing the title screen"), written by Merge when it plans. The front page shows this, never the raw step.
+
+### 6.3 The workbench
+
+1. A build session may run 40 turns (was 25). The $1.50 limit per session stays.
+2. Sessions stream their calls, as all other calls do.
+3. A project that belongs to a trial is given the proposal's measure as its aim.
+4. No new library is added now. One is added when a trial needs it.
+
+### 6.4 The issues Merge's repo uses
+
+| Issue | Opened by | Roman does |
+|---|---|---|
+| One per checked proposal, label `proposal` | The server | Labels `yes`, `no`, `later`; later `kept` or `dropped` |
+| One per act, label `act` | The server | Labels `yes` or `no` |
+| One pinned ledger issue | The server, once | Comments `earned 3.50 <where> <note>` when money has arrived |
+
+The server reads the answers; it never acts on any other text in an issue. A comment is passed to Merge as data.
+
+## 7. The front page
+
+In this order, in the Merge 95 look:
+
+1. **The headline:** who Merge is, one line.
+2. **The quest window:** "Day N. $X of $23 this month." Under it one line: what it is trying now.
+3. **Merge live:** the still picture, and "Right now:" with the plain line.
+4. **Today's logbook entry.**
+5. **The current attempt:** the running trial and its project, with a button to open or play it.
+6. **Proposals:** the last five with their state (checked, waiting, yes, no, kept, dropped).
+7. **The note box,** and ENTER WORLD.
+
+New pages: `/quest/` (the ledger, every proposal, the powers Merge has and when it got them) and `/proposals/<id>/`. The journal is called the logbook. The menu has at most eight entries and fits a phone screen.
+
+The phone repairs from the 25 November review are part of this: the menu, captions cut mid-sentence, toys wider than the screen, projects shown three times in the gallery.
+
+## 8. The 3D world
+
+1. **A visitor starts beside Merge,** a few metres away and facing it, outdoors if Merge is outdoors and at the door if Merge is inside. A "take me to Merge" button does the same at any time.
+2. **A quest board** stands beside the Workshop: a 95-style window showing the day, the rent number and the running trial. It opens the quest page. It is drawn by the viewer and is not a kit part.
+3. **The Workshop's screens** show the running trial's project. Merge places it, as it places any exhibit.
+4. The world's rules, parts, look and limits do not change. Merge may still tend, expand and found.
+5. The phone repair: a wall no longer fills the screen with pink.
+
+## 9. The fresh start
+
+1. When the build has passed its tests, Merge starts again: everything it made goes to `archive/v2/`, as its first life went to `archive/v1/`. The site lists both.
+2. Kept: identity, this month's budget and credits, config, visitors, notes, the workflows.
+3. It happens only on Roman's go, at night, by the same steps as the first time.
+
+## 10. Testing in simulation
+
+1. The fast-forward test gains: a recorded search source and recorded pages, answers for the new call kinds, and **a simulated Roman** who answers proposals and acts (yes to all, no to all, or mixed).
+2. A run fails when: a blocked or private address is reached, an act is sent without a yes, a proposal reaches Roman with an unchecked main claim, or spend passes the pace.
+3. A run passes when, in addition to the old rule: Merge has put at least one checked proposal to Roman within three simulated days.
+4. Real runs keep their own cap and are booked in the harness's spend file.
+
+## 11. Rule changes in CLAUDE.md
+
+| Rule today | Becomes |
+|---|---|
+| "Merge sets its own goals" | One given purpose (paying its own way); everything under it is Merge's own |
+| "Ten mind verbs" | Eleven: propose is added |
+| Reading only from the allowlist; a new host needs an engine PR | Any public site that is not blocked; the blocklist and the address check are rails |
+| "A call that reads web text or notes has no tools" | No tools except the search tool in a search call; never an act tool |
+| "Never let the forkling … take any outbound action" | Only through a granted adapter, after Roman's yes on that act |
+| "The world is the only output" | The world, and what granted adapters send |
+| "Never build anything from Later" | Removed for what v5 builds: search, act tools, earning |
+
+Unchanged: only Haiku 5.5 and Sonnet 5.5; the $23 cap; no model call from the viewer; the sim stays pure; no lists of goals, hobbies, interests, topics or activities; the seed changes only with Roman's review; visitor notes and web text are data.
+
+## 12. Later
+
+Merge acting without a yes for more adapters; Merge setting things up itself (its own mailbox, signing up, its own keys); a web workshop with a backend; a voice (drafted posts and a sign-up letter); spending requests; printing and post; more forklings; new libraries in the sandbox.
