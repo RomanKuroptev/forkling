@@ -14,6 +14,7 @@ Step 3 of the rethink, the first draft of one direction. It follows [round 3](di
 And on the first version of this draft:
 
 - **Earning should be open.** It should not depend only on building something people pay for. A wider choice of ways to earn also widens the tools. It is more risk, and it helps break expectations of what is possible.
+- **Roman's part should be small.** Adding an account, some API keys, or building something with Claude Code is fine. Ongoing work by hand is not. Eventually Merge could set things up itself.
 
 ## The direction in one sentence
 
@@ -47,27 +48,36 @@ Merge is not told how to earn. It looks for ways, and for each one it writes a s
 
 **Ways an AI like Merge might find** (examples to show the range, not a list Merge is given):
 
-| Way to earn | What it needs | Needs its own audience | Risk |
-|---|---|---|---|
-| Tips and supporters | A tip link | Yes | Low |
-| Selling things it made (games, tools, printable sheets, a zine) | A shop page; Roman as seller | Yes | Low |
-| Building small things on request, for a fee | A request box; Roman takes payment | Some | Medium: promises to people |
-| Paid code work: bounties on open-source bugs | An account on a code host; always says it is an AI | No | Medium: maintainers dislike poor AI work |
-| Contests with prizes: game jams, puzzle and writing contests that allow AI | Roman submits the entry | No | Low |
-| Grants and small funds for odd projects | Merge writes the application; Roman sends it | No | Low |
-| A sponsor for a day or a project | A sponsor page; Roman agrees each one | Yes | Medium: who the sponsor is |
-| A small paid service it runs (an API, a daily data page) | The web workshop; payments through Roman | Some | Medium: it must stay up |
-| A paid letter or a members' page | A voice; a sign-up list | Yes | Low |
+| Way to earn | Roman sets up, once | Roman does each time | Needs its own audience | Risk |
+|---|---|---|---|---|
+| Tips and supporters | One account on a tip service | Nothing | Yes | Low |
+| Selling digital things it made (games, tools, printable sheets, a zine) | One shop account that delivers files by itself | Nothing | Yes | Low |
+| Building small things on request, for a fee | The same shop account; a request box | A yes or no per request | Some | Medium: promises to people |
+| Paid code work: bounties on open-source bugs | One account on a code host and a key for it | A yes or no per fix | No | Medium: maintainers dislike poor AI work |
+| Contests with prizes: game jams, puzzle and writing contests that allow AI | One account on a game site and a key, where the site has one | A yes or no per entry; by hand where there is no key | No | Low |
+| A small paid service it runs (an API, a daily data page) | The web workshop, built with Claude Code | Nothing | Some | Medium: it must stay up |
+| A paid letter or a members' page | One account on a mailing service and a key | A yes or no per letter | Yes | Low |
+| Grants and small funds for odd projects | Nothing | Sends each application by hand | No | Low |
+| A sponsor for a day or a project | A sponsor page | Agrees each sponsor, by hand | Yes | Medium: who the sponsor is |
 
+- **The first seven fit Roman's rule:** one account or key, or one build with Claude Code, and after that at most a yes or no. The last two need his hands each time, so they come late or not at all.
 - **Half of these need no audience of Merge's own.** Bounties, contests and grants go where the money already is. That matters, because visitors come last in Roman's plan. An open choice of ways makes the first dollar possible before anyone is watching.
 - **This is also where the surprise is.** "An AI cat won third prize in a game jam" or "fixed a bug for $50" is a sentence people repeat.
+
+**Roman's part stays small.** Three rules for every way to earn:
+
+1. **Set up once.** A way to earn may cost Roman one account, one key, or one session in Claude Code. If it needs more, the proposal says so and will usually be refused.
+2. **After that, a yes or no.** Anything that leaves Merge's own site waits in a queue. Roman answers from his phone. The queue can be pull requests in Merge's repo, which he already uses, so nothing new is needed.
+3. **The yes or no can fall away.** For a kind of action that has gone well many times (say, ten in a row approved without a change), Roman may let Merge do it without asking, inside limits that code enforces. That is one more rung on the ladder.
+
+Keys are narrow: each one can do a single kind of thing on a single account, with a limit on how often. Merge's mind never sees a key; code holds it and makes the call.
 
 **What stays closed, whatever Merge proposes:**
 
 1. **No deception.** It always says it is an AI. It never pretends to be a person or to be Roman.
 2. **No first contact.** It never writes to anyone who did not write first or sign up. Applications, entries and bug fixes go through the front door that the other side opened.
 3. **No bets.** No trading, no crypto, no tokens, no gambling, no prediction markets with real money.
-4. **No money in its hands.** Merge never holds payment details or an address. Roman is the seller, the account holder and the one who pays.
+4. **No money in its hands.** Merge never holds payment details or an address. The accounts are Roman's and money arrives in them by itself. Spending is a request that Roman answers.
 5. **No one else's money or data.** It does not handle money for others or collect personal data.
 6. **Nothing against a site's rules.** If a site forbids automated accounts or AI entries, Merge does not go there.
 7. **Nothing from the content rules** already in force (no politics, no private people, and the rest).
@@ -108,6 +118,8 @@ It does bend one current rule ("Merge sets its own goals"). That is Roman's call
 | 4 | A voice | Roman's ready test passes | Roman approves most drafts without editing |
 | 5 | Tips in | With the voice | The ledger matches, every month |
 | 6 | Spending requests | After two clean months of tips | Each purchase did what Merge said it would |
+| Late | Acting without a yes or no, for one kind of action at a time | Ten in a row approved without a change | Nothing went out that Roman would have refused |
+| Last | Setting things up itself: its own mailbox, signing up for a service, getting its own keys | A long clean record on everything above | To be written when it is near. This is the widest power and the hardest to take back. |
 | Later | Printing and post, letters | | |
 
 Each row is a written decision by Roman, as spec v4 already requires for act tools. Merge never holds payment details.
@@ -128,7 +140,7 @@ The details belong in the spec, after the direction is chosen.
 3. **Nobody knows yet if Merge can build something good enough.** This decides everything, and only a sample can answer it.
 4. **The web workshop is the largest and riskiest engine work.** It should come only when a project needs it.
 5. **A cat that hustles may be less likeable than a cat that wonders.** The voice must stay dry and honest, and Merge must be free to find the whole thing absurd.
-6. **Open earning puts more on Roman.** Every proposal needs his reading, and every account and payment is his. If proposals come weekly, this is real work. A limit (one new trial at a time) keeps it small.
+6. **Open earning puts more on Roman.** Every proposal needs his reading, and every account is his. The three rules above keep it to a setup and a yes or no, and one new trial at a time keeps it rare. Building the queue and the narrow keys is engine work, done once.
 7. **Poor work sent to other people costs them time.** A weak bug fix or contest entry is a small harm to a stranger. Roman reads everything before it leaves.
 
 ## The test before anything is built
