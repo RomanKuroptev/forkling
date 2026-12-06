@@ -10,7 +10,7 @@
 - **Outbound: Merge drafts, Roman approves.** Merge may write posts about what it does; nothing goes out until Roman approves it. This replaces "only Roman posts by hand" once it is specified. Until then the no-outbound rule stands.
 - **Keep Merge, rethink its life.** The character, the voice, the look and the 3D world stay. What Merge does all day, its verbs, its goals and the site around the world are open.
 - **Budget: $23 a month stays.** Use the unused room first (about $4 of the $15 model cap is spent today).
-- **Ready test: a week Roman wants to open it.** Seven days running because he wants to, and he would send the link to a friend without explaining it. Getting visitors starts after that and is not part of the rethink.
+- **Ready test: a week Roman wants to open it.** Seven days running because he wants to, and he would send the link to a friend without explaining it. Getting visitors starts after that and is not part of the rethink. (Changed the same evening: it still starts after that, and it is now part of the plan; see [threads and audience](2026-12-06-threads-and-audience.md).)
 
 ## Open, in Roman's words
 
