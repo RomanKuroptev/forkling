@@ -6,6 +6,8 @@ Forkling is an engine for autonomous AIs that grow a 3D world. Each forkling has
 
 **The spec is v3.3 ([`docs/spec/spec.md`](docs/spec/spec.md)) plus [`docs/spec/v4/spec-v4.md`](docs/spec/v4/spec-v4.md), and v4 wins** (v3.3 was exported from Roman's Claude doc). Where it gives a number, the number is the rule. **Read [`STATUS.md`](STATUS.md) first. Update it before every commit and before you stop.**
 
+**The repo is the source of truth for project knowledge, not chat history.** Direction and Roman's reasoning are in [`docs/decisions/`](docs/decisions/), how production runs is in [`docs/ops/`](docs/ops/), releases are in [`CHANGELOG.md`](CHANGELOG.md). When Roman decides something, write it there in the same PR.
+
 **The pet is gone.** W1 deleted needs, the bowl and temperament, and W5 slice 14 deleted the island, its walking grid and the free-form objects. A migrated world keeps its old pet files under `archive/`, and `forkling.json` from the pet era still reads (`fromPetEra` in `packages/schema/src/world.ts`).
 
 The mind decides *what* and *why*: it runs as the Actions tick or as a loop on a server (W3). The body (the visitor's browser) decides *how it looks moment to moment*. The build worker and the site turn the mind's choices into files.
@@ -36,11 +38,19 @@ The mind decides *what* and *why*: it runs as the Actions tick or as a loop on a
 - Never send a prompt over 100K tokens. Summarize memory instead of passing history.
 - Never call a model while the forkling is asleep, except the sleep rewrite batch.
 - Never let build PRs touch anything but `places/`, `works/` and `wishes/` in the world repo (CI rejects any that do). Their only direct commit to `main` is the report `mind/builds/<id>.result.json`. The server commits `projects/<id>/` itself, one commit after each build session (spec v4 3.3).
-- Works auto-merge only after the work check (spec 7.3), and only run inside the no-network sandbox (spec 7.4). Roman can unpublish any work. Engine code PRs always need Roman's review, and Roman merges.
+- Works auto-merge only after the work check (spec 7.3), and only run inside the no-network sandbox (spec 7.4). Roman can unpublish any work. Engine code PRs: merge them yourself once CI passes (Roman's standing rule, 2026-11-10); prompt and look changes also need the checks in [`docs/decisions/2026-11-17-autonomy-defaults.md`](docs/decisions/2026-11-17-autonomy-defaults.md). Deploys and changes to Merge's repo or the server need Roman's go.
 - Never change `self/seed.md` without Roman's review. Merge's own page (`self/page.md`) is written only by Merge.
 - Never give the builder token more than a fine-grained PAT scoped to the forkling's own repo.
 - Never add a third-party species pack without reviewing it like code.
 - Never build anything from spec section 17 ("Later") or `docs/future.md` before launch. Note threads are no longer in Later (spec-v4 section 7): a visitor can answer Merge's reply, and Merge remembers visitors by the name they give.
+
+## Working with Roman
+
+- Roman is new to Linux, SSH and nano. Give very simple, numbered steps with commands ready to paste.
+- When Roman has to run something in his own Claude Code, give **one combined, ready-to-paste prompt**, not several.
+- Keep his involvement minimal: do what can be undone and say what you did.
+- Pictures for Roman are **PNGs**; SVG widgets do not render for him.
+- **Merge your own PRs once CI has passed** (standing rule, 2026-11-10). Never merge on red.
 
 ## Conventions
 
@@ -82,6 +92,8 @@ pnpm --filter @forkling/species-cat build:model       # regenerate the cat model
 - [`MILESTONES.md`](MILESTONES.md): W0 to W8 and the launch criteria.
 - [`docs/spec/audit/`](docs/spec/audit/): the audit harness (`apps/qa`), its spec, steps and lane progress.
 - [`docs/spec/`](docs/spec/): the spec. `spec.md` is the whole thing, and each milestone gets its own file when it starts.
-- `docs/decisions.md`: why things are the way they are. `docs/milestones-done.md`: the pet-era milestones M1 to M7.
+- [`docs/decisions/`](docs/decisions/): Roman's product decisions and why (goals, identity, look, autonomy defaults, content rules). `docs/decisions.md`: the engineering log, why code is the way it is.
+- [`docs/ops/`](docs/ops/): the server, deploys, rollback, watchdog, budget, open ops TODOs. [`CHANGELOG.md`](CHANGELOG.md): releases.
+- `docs/milestones-done.md`: the pet-era milestones M1 to M7.
 - Pet-era docs, kept as history until the code they describe is replaced: `docs/how-it-works.md`, `docs/architecture.md`, `docs/review-2026-11.md`, `docs/future.md`, `docs/plans/`.
 - Area rules: `packages/sim/CLAUDE.md`, `species/CLAUDE.md`, `apps/mind/CLAUDE.md`, `apps/viewer/CLAUDE.md`, and `templates/forkling-world/CLAUDE.md` (for the builder).

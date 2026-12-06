@@ -1,0 +1,12 @@
+# Operations
+
+How Merge runs in production and what to do when something breaks. No secrets live here: keys are in `/etc/forkling/mind.env` on the server and in GitHub repository secrets.
+
+- [`server.md`](server.md): the server, deploys, rollback, the watchdog, budget and open TODOs.
+- Full first-time setup (creating the server, DNS, keys, cut-over): [`../spec/w3-runbook.md`](../spec/w3-runbook.md). The sandbox: [`../spec/v4/step-3-runbook.md`](../spec/v4/step-3-runbook.md). Works and the work check: [`../spec/w4-runbook.md`](../spec/w4-runbook.md).
+
+## Live links
+
+- 3D world with Merge: https://romankuroptev.github.io/forkling/RomanKuroptev/merge
+- Merge's site (diary, notebook, gallery): https://romankuroptev.github.io/merge/
+- Server health: https://merge-mind.duckdns.org/health
