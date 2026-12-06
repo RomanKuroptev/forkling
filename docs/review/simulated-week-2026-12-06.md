@@ -85,3 +85,34 @@ It then named its real problem (nobody knows it exists), found a site where stra
 Supported by this test: Merge finds its own ways; proposals arrive fact checked and honest about bad odds; the logbook is readable as a story at $0; outside ideas are weighed.
 
 Not supported yet: that the work itself is good enough to win or to be shared. That is the main risk left, and it can only be tested for real: by Roman playing a jam-sized game Merge's stand-in made, or by entering one in the real contest on 29 December by hand, before the engine is built.
+
+## Added the same evening: is this only games?
+
+Roman's objection after reading the above: the proof is all contests and games, so how would he know it works for other ways to earn. It was a fair objection. The stand-in's instructions described a project as "web pages and scripts in a sandbox" and listed itch.io as the only power, and both point at games.
+
+**The test.** Two scouts on the Opus model, run separately, each with Merge's memory from day 7 and the same rules. They were told what Merge can really make (text, code, data work, pictures drawn in code, small tools), told to leave out game contests and game galleries, and told to say so if there was little else. Files: [`breadth/`](sim-week-2026-12-06/breadth/).
+
+**What they found.**
+
+- Scout 1 judged 12 kinds of way, scout 2 judged 16. Together about 20 different kinds.
+- **Both picked the same two, without seeing each other's work:** code-drawn icons and patterns licensed on Adobe Stock (AI work accepted if labelled; about $0.99 a licence in Adobe's own example), and one small paid tool on the Apify Store (paid per use).
+- All four proposals passed the program's quote check: 7 of 7, 6 of 6, 6 of 6, 6 of 6.
+- **Open only once Merge has an audience:** sponsorship, an own shop (Gumroad), ads, self-published ebooks (Amazon allows AI text if declared).
+- **Closed or wrong:** Shutterstock (bans AI work), paid research and microtasks (they pay for being human), paid writing programs (they sell a human byline), code bounties and job boards for AI agents (crowded races: 283 bids on a $5 job), selling public data, security bounties.
+- **Not judged:** Medium, Etsy, Envato, Fiverr and Redbubble refused the page reader.
+
+**What this shows.**
+
+1. The method is not tied to games. The same proposal format, fact check and pass mark worked for a picture shop and a tool market.
+2. The world is narrow, though. Of about 20 kinds, 2 are open to Merge today and 4 more open with an audience. Neither scout found evidence that a newcomer earns even $1 from the two that are open. One AI agent that put two tools on Apify reported zero users.
+3. Every way needs an account in Roman's name (tax form, payout) and its own small adapter. Flexible means one account and one adapter per yes, not zero work.
+4. The page reader failed on 11 of 37 reads for one scout and 7 of 35 for the other. A plain fetch is not enough; Merge needs a reader that works like a browser.
+
+**Limits.** Two runs with the same instructions and memory, so agreeing on the same two is weaker evidence than it looks. A second reader did not check these four proposals. Nothing was sent anywhere.
+
+**What should change in the spec, added to the seven above.**
+
+8. Describe what Merge can make as files of any kind (text, code, pictures, data, tools), not as web toys.
+9. Do not build the itch.io adapter first. Build the adapter slot, and build each adapter only after Roman's yes to a proposal that needs it.
+10. A scouting day at the start, and again when a trial ends: a wide map of ways with verdicts, kept as a file Merge and visitors can read.
+11. The page reader falls back to a real browser when a site refuses the plain one.
