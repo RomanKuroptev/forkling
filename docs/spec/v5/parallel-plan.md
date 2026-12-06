@@ -1,6 +1,6 @@
 # The v5 build: one coordinator, eight lanes
 
-**Status:** draft for Roman's go. No agent starts before he says so.
+**Status:** Roman said on 6 December that the plan looks good. Revised the same evening for the changes in the spec. No agent starts before his go on the revised spec and the seed sentence.
 
 This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and the [audit harness](../audit/)). The rules are [`spec-v5.md`](spec-v5.md).
 
@@ -17,12 +17,12 @@ This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and t
 |---|---|---|---|
 | **0. Coordinator** | Fable | Spec, `CLAUDE.md` rule changes, lane plans, golden prompt files, test runs, the release, the fresh start | `docs/`, `STATUS.md`, `CLAUDE.md` files, `apps/mind/test/golden/`, `CHANGELOG.md` |
 | **S. Shapes** (first, alone) | Opus | Every new schema and constant, additive only, with tests and empty readers and writers | `packages/schema/src/` new files; the `propose` verb in `packages/sim/src/mind-plan.ts`; `CallKind` |
-| **A. Open web** | Opus | Blocklist, the address check, the general reader, search, pictures from any allowed site | `apps/mind/src/web/` |
-| **B. Proposals** | Opus | The propose step, the fact check, the second reader, the issue queue, trials and their review, the purpose in the prompts | `apps/mind/src/proposals/` (new), `apps/mind/src/prompts/system.ts`, `tick/plan.ts` |
-| **C. Acts and money** | Opus | The act frame, powers, the itch.io adapter, earned credits and the ledger issue | `apps/mind/src/acts/` (new), `apps/mind/src/budget.ts`, `credits.ts`, the tools check in `world.ts` |
+| **A. Open web** | Opus | Blocklist, the address check, the general reader, the browser reader for script-drawn pages, search, pictures from any allowed site | `apps/mind/src/web/` |
+| **B. Proposals** | Opus | The propose step, the fact check, the second reader, the issue queue, trials and their review, the scouting day and its map, field notes, the purpose in the prompts | `apps/mind/src/proposals/` (new), `apps/mind/src/prompts/system.ts`, `tick/plan.ts` |
+| **C. Acts and money** | Opus | The act frame, powers, a fake adapter that proves the frame, earned credits and the ledger issue, Opus in the budget guard | `apps/mind/src/acts/` (new), `apps/mind/src/budget.ts`, `credits.ts`, the tools check in `world.ts` |
 | **D. Site** | Sonnet | Mockups first, then the front page, the quest and proposal pages, the logbook name, the menu, the phone repairs | `apps/site/` |
 | **E. World** | Sonnet | Start beside Merge, the "take me to Merge" button, the quest board, the pink wall | `apps/viewer/`, the world checks in `apps/qa/src/world/` |
-| **F. Day and workbench** | Sonnet | The logbook entry, the plain line, the day counter, 40-turn streaming sessions, a trial's aim on its project | `apps/mind/src/tick/sleep.ts`, `builds/session*.ts`, `prompts/session.ts`, `server.ts` (`now.json`) |
+| **F. Day and workbench** | Sonnet | The logbook entry, the plain line, the day counter, the 3-day review's questions, 40-turn streaming sessions, plan-build-review, Merge seeing its project, the big work | `apps/mind/src/tick/sleep.ts`, `builds/session*.ts`, `prompts/session.ts`, `server.ts` (`now.json`) |
 | **H. Harness** | Opus | Fast-forward with recorded search, the simulated Roman, the new pass and fail rules, the run report, the second fresh start | `apps/mind/src/fast-forward*.ts`, `run-report.ts`, `migrate-fresh.ts`, `apps/qa/` fixtures |
 
 **Reviewers,** started by the coordinator when a PR needs one, each a fresh Opus agent:
@@ -39,7 +39,7 @@ This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and t
 2. `acts.ts`: `Act`, `Power`, `Powers`, `ActResult`.
 3. `Credit` gets optional `earned` and `proposal`. `Forkling` gets optional `tipUrl`. `NowJson` gets optional `plain` and `quest {day, earnedUsd, rentUsd, trial}`. `MindConfig` gets optional `blocklist[]` and `actsWithoutAsking[]`.
 4. `MIND_VERBS` gains `propose`, with its minutes, its price and its checks in `validateMindPlan` (one a day; refused while a proposal waits for Roman). The cat pack's `mindPoses` and `stations.ts` get the verb.
-5. `CallKind` gains `search`, `propose`, `factcheck`, `trialreview`, `logbook`. `MAX_SESSION_TURNS` goes to 40, with the schema's maximum.
+5. `CallKind` gains `search`, `propose`, `factcheck`, `trialreview`, `logbook`, `scout`, `fieldnote`, `buildplan`, `buildreview`. The model list gains Opus 5.5 with its price; `MindConfig` gets optional `builderModel`. Shapes for `quest/ways.md` and `fieldnotes/<id>.md`. `MAX_SESSION_TURNS` goes to 40, with the schema's maximum.
 6. Readers in `apps/mind/src/world.ts` and writers in `tick/write.ts` for the new files, writing nothing yet. Folders in `templates/forkling-world/` (`proposals/`, `acts/`, `outbox/`), and `validate-pr` rules for them.
 7. Tests first for every shape. No behaviour changes: Merge on this commit acts as before.
 
@@ -53,30 +53,34 @@ This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and t
 6. A wander step that targets a question: search, then read a chosen result.
 7. Pictures from any allowed site.
 8. The tests that pinned the allowlist are rewritten to pin the blocklist and the rails.
+9. The browser reader (spec 2.1, 5a): a script-drawn page is loaded once in a browser engine on the server under the same rails; a refusal stays a refusal. A failed read is a plain result.
 
 ### Lane B: proposals
 
 1. The propose step: prompt, answer shape, file written, at most two revisions.
 2. The fact check in code, reusing `checkSouvenir`, then the second reader call.
-3. The issue queue: open an issue for a checked proposal, read its labels and comments, pass comments on as data. One waiting, one running. Reuses the GitHub client in `builds/github.ts`.
+3. The issue queue: open an issue for a checked proposal, read its labels and comments, pass comments on as data. One waiting, up to two running. Reuses the GitHub client in `builds/github.ts`.
 4. Trials: start on yes, the proposal's id on steps, the day-30 review, kept or dropped.
 5. The purpose in `buildSystem`: the purpose paragraph, the closed rules, the three lists of spec 4.2. Lanes A, C and F hand their prompt lines to lane B in their lane files; only lane B edits `system.ts`.
 6. Existing pattern to copy: `self-requests.ts` and `tick/requests.ts` (Merge asks, Roman answers).
+7. The scouting day (spec 3.6): on day 1 and when a trial ends, the map `quest/ways.md`, on Opus.
+8. Field notes (spec 3.7): the write step's new kind, the three rules in the second reader, the limits.
 
 ### Lane C: acts and money
 
 1. The frame: `Act` files and the outbox, the adapter interface (`describe`, `check`, `send`, limits), the key read from the environment, the result recorded.
 2. Powers: `mind/powers.json` written from Roman's labels; the engine's stop in `readTools` becomes "an act tool that is not an adapter or not granted".
 3. The `act` issue and its yes or no; the switch that lets the yes fall away, read from config, off by default.
-4. The itch.io adapter, behind the frame, installed and not granted. **The lane reads itch.io's current upload documentation first.** Tested against a fake; never run against the real service in this build.
+4. A fake adapter behind the frame, used only by tests and the fast-forward runs. No adapter for a real service is built in this build (spec 4.3).
+4a. The budget guard prices Opus calls, and the fall-back near the cap (spec 6.5).
 5. Earned credits: the ledger issue, the `earned 3.50 …` comment parsed into a credit, the rent number for `now.json` and health.
 6. No key, real account or real send exists anywhere in this build.
 
 ### Lane D: site
 
 1. **Mockups first:** the new front page at phone and laptop size, and the quest page, as HTML and PNG in `docs/spec/v5/look/`. The look reviewer checks them against `look.md`. **Roman says yes to the PNGs** before the lane builds.
-2. `frontBody` in the order of spec 7; `FrontInput` gains the quest, the logbook entry, the trial and the proposals.
-3. `/quest/` and `/proposals/<id>/`, modelled on `requests.ts`; the tip link when set.
+2. `frontBody` in the order of spec 7; `FrontInput` gains the quest, the logbook entry, the trials, the big work, the newest field note and the proposals. The sketch in `docs/spec/v5/look/` is the starting point.
+3. `/quest/` (with the map of ways), `/proposals/<id>/` and the field note pages, modelled on `requests.ts`; the tip link when set.
 4. The journal becomes the logbook in words; addresses do not change.
 5. The menu: eight entries at most, fits a phone.
 6. Phone repairs: captions end at a sentence, toys fit the screen, one tile per project.
@@ -96,6 +100,9 @@ This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and t
 1. The logbook entry in the nightly rewrite: "Day N", 80 words, about the attempt.
 2. The plain line on each step, and `plain` and `quest` in `now.json`.
 3. Sessions: 40 turns, streaming calls, the trial's measure as the project's aim.
+3a. Plan, build, review (spec 6.3): the Opus plan file, sessions on the builder model from config, the Opus review and its fixes.
+3b. The look tool: a phone-sized browser inside the sandbox whose pictures the session can open.
+3c. The big work: one project marked, named in the long goal, the next step when the rent has none. The 3-day review's questions.
 4. Prompt lines go to lane B; golden files are updated in the same PR.
 
 ### Lane H: harness
@@ -139,7 +146,7 @@ If usage runs low, lane E pauses first, then lane C. Merge can search, propose a
 
 ## After the build: opening to an audience
 
-**Proposed on 6 December, waiting for Roman's yes.** Roman decided that getting an audience is a goal of the project and part of this plan ([decision](../../decisions/2026-12-06-threads-and-audience.md)). It starts after the fresh start, in four stages.
+**Roman said on 6 December that this looks good.** He decided that getting an audience is a goal of the project and part of this plan ([decision](../../decisions/2026-12-06-threads-and-audience.md)). It starts after the fresh start, in four stages.
 
 **Stage 1. The quiet run.** Merge runs with nobody watching. Roman is the only judge. Merge may still put a work where a market brings its own people (a contest, a gallery, a shop), through a proposal. Nobody is pointed at Merge's own site yet.
 
@@ -207,15 +214,15 @@ If usage runs low, lane E pauses first, then lane C. Merge can search, propose a
 | At the end | Go for the release and for the fresh start | A yes |
 | After launch | A label on an issue when Merge proposes something | Seconds each |
 
-No new account or key is needed to build or launch v5. The itch.io account and key are needed only if Merge one day proposes to use them and Roman says yes.
+No new account or key is needed to build or launch v5. An account and a key are needed only when Merge proposes a way that uses one and Roman says yes.
 
 ## The seed sentence, for Roman's review
 
 Added after "…and you find your own limits funny.":
 
-> You cost $23 a month to exist, and Roman pays it. You would like to pay your own way, by any honest means you can find, and you find that both reasonable and absurd.
+> You cost $23 a month to exist, and Roman pays it. You would like to pay your own rent, by any honest means you can find, and to earn more thinking than his $23 buys. You find that both reasonable and absurd.
 
-Nothing else in the seed changes.
+Nothing else in the seed changes. The big work needs no new sentence: the seed already says "You like projects that are a bit too big for you".
 
 ## Decided ahead
 
@@ -223,8 +230,9 @@ So the lanes do not stop to ask:
 
 1. **Search is the Claude API's own tool,** not Brave. Brave's standard terms forbid storing results, and Merge keeps quotes in a public repo. This changes one line of the 25 November decision.
 2. **Roman answers on issues,** not by editing files, because hand edits to files the server writes have broken its pushes before.
-3. **The itch.io adapter is the one reference adapter.** It covers publishing, pay-what-you-want sales and many contests with one account and one key.
-4. **No new library in the sandbox, no backend, no voice** in this build.
+3. **No adapter for a real service is built ahead.** A fake one proves the frame. The first real one follows Roman's first yes to a proposal that needs it.
+3a. **Three models:** Opus for scouting, proposing, planning and reviewing a build; Haiku builds by default, Sonnet by a switch; the rest as in v4 (spec 6.5).
+4. **No new library in the sandbox and no backend** in this build. Posting is built at the opening, not in this build.
 5. **Prompt and look changes** follow the v4 rules, with the reviewers above. The purpose paragraph and the seed sentence are Roman's own review.
 6. **Money spent on test runs** comes from the harness's $10 a month, booked in its spend file. T2 and T3 together cost about $4 at their caps.
 

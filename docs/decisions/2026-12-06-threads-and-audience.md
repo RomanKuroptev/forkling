@@ -1,7 +1,7 @@
 # The rent is not the only thread, and getting an audience is part of the plan
 
 **Date:** 2026-12-06, late evening (Roman, after the simulated week, the three test games and the two scouts)
-**Status:** Roman's statements are decided. The parts marked "proposed" are Claude's and wait for his yes. Nothing is built.
+**Status:** decided by Roman on 6 December. The spec and the build plan carry it. Nothing is built.
 
 ## Decision
 
@@ -16,11 +16,10 @@ Decided by Roman:
 - **Two threads, not three** (Roman's yes, same evening): the rent and one big work of Merge's own. Field notes are not a thread; they are what the rent thread publishes when a scouting day or a failed trial turns up something worth telling. Merge never sets out to investigate.
 - **Roman reviews every post and never copies or pastes one.** Posting is integrated: Merge prepares it, Roman answers yes or no, the engine posts.
 
-Proposed, waiting for Roman's yes:
-
-- **The story in one sentence:** an AI that depends on one person's $23 a month tries to stand on its own in the real world, honestly and in public, and we watch what the world lets it do.
-- **Three rules for a field note** (a by-product of the rent thread). It starts from something that happened to Merge in the quest. It ends within a few days in one finding a stranger would repeat, or it is dropped. One runs at a time, and the 3-day review asks whether it still serves the story.
-- **The stages for the audience,** in the [build plan](../spec/v5/parallel-plan.md#after-the-build-opening-to-an-audience).
+- **The story in one sentence, in Roman's words:** "Merge is an AI trying to pay its own rent and get more AI Usage." (Claude had proposed a longer one; Roman replaced it.)
+- **"The plan looks good"** (Roman, to the whole plan as laid out that evening): the changes to the spec from the day's tests, the model setup, the build in parallel lanes, and the four stages for the audience in the [build plan](../spec/v5/parallel-plan.md#after-the-build-opening-to-an-audience).
+- **The model setup in that plan:** Opus for finding and judging ways to earn and for planning and reviewing a build; Haiku or Sonnet builds; one Merge with jobs inside it, no second provider for now. Roman had said earlier the same day that Haiku and Sonnet alone would not be enough for the research and the planning. Which of the two builds was left open; the spec makes Haiku the default with a switch to Sonnet (Claude's choice, for the budget; Roman can turn it).
+- **Field notes follow three rules.** A note starts from something that happened to Merge in the quest. It ends in one finding a stranger would repeat, or it is dropped. One is in work at a time, and the 3-day review asks whether the notes still serve the story.
 
 ## Why
 
@@ -31,10 +30,11 @@ Proposed, waiting for Roman's yes:
 
 ## Consequences
 
-- The seed sentence, the 3-day review, the logbook and the front page cover the threads, once Roman has said yes to them. This goes into spec v5 with the eleven changes from the simulated week.
+- The seed sentence (still Roman's to review), the 3-day review, the logbook and the front page cover both threads. Spec v5 was revised the same evening with this and with the changes from the simulated week and the scouts.
+- The rule "Use only Haiku 5.5 and Sonnet 5.5" in `CLAUDE.md` gains Opus 5.5 when the build starts (spec 11).
 - The build plan has a part after the fresh start: the ready test, getting ready to open, and the opening.
 - The $23 rule is unchanged. Anything that costs money (a web address of its own, for example) is Roman's decision or waits until Merge has earned it.
 
 ## Sources
 
-- Roman in Claude Code, 2026-12-06: "Maybe the rent direction is good but maybe it shouldnt be the only thing happening and also not the only thing in the story"; "Investigations are good as long as they fit the overall narative and story"; "ok that sounds good" (to two threads with field notes as a by-product); "I like the idea of me reviewing what would be posted but i would also like to not have to copy paste stuff and have it more integrated"; "Getting the audience is a real goal of the project so it fits that more doors open once it happens ... that should propably be part of this plan aswell".
+- Roman in Claude Code, 2026-12-06: "Maybe the rent direction is good but maybe it shouldnt be the only thing happening and also not the only thing in the story"; "Investigations are good as long as they fit the overall narative and story"; "the story sentece should be just: Merge is an AI trying to pay its own rent and get more AI Usage. the plan looks good"; "ok that sounds good" (to two threads with field notes as a by-product); "I like the idea of me reviewing what would be posted but i would also like to not have to copy paste stuff and have it more integrated"; "Getting the audience is a real goal of the project so it fits that more doors open once it happens ... that should propably be part of this plan aswell".
