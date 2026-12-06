@@ -137,6 +137,37 @@ There is no calendar. Each step starts when what it waits for is merged.
 
 If usage runs low, lane E pauses first, then lane C. Merge can search, propose and keep a logbook without either.
 
+## After the build: opening to an audience
+
+**Proposed on 6 December, waiting for Roman's yes.** Roman decided that getting an audience is a goal of the project and part of this plan ([decision](../../decisions/2026-12-06-threads-and-audience.md)). It starts after the fresh start, in four stages.
+
+**Stage 1. The quiet run.** Merge runs with nobody watching. Roman is the only judge. Merge may still put a work where a market brings its own people (a contest, a gallery, a shop), through a proposal. Nobody is pointed at Merge's own site yet.
+
+**Stage 2. The ready test.** All of these, judged by Roman:
+
+1. It works: seven days with no stall and no day without a logbook entry.
+2. The work is good enough: at least one thing Merge made that Roman would show someone.
+3. The story holds: a stranger can read the logbook from day 1 and follow it, and the front page explains itself in ten seconds.
+4. Roman opened it seven days running because he wanted to, and would send the link to a friend without explaining it (the test from the rethink brief).
+
+**Stage 3. Getting ready to open.** Small engine work, done when stage 2 is close:
+
+- the visitor counter switched on (it is built and off), with visitors, returning visitors and notes counted per day;
+- one picture per logbook entry that can be shared, and a link to each entry;
+- a "start here" page: the story so far in 150 words, written by Merge;
+- a way to follow along without an account (a feed);
+- a public address. The free one works. An address of its own costs money, so it is Roman's decision or waits until Merge has earned it.
+
+**Stage 4. The opening.**
+
+- Where to post is a proposal like any other: Merge names the place, quotes its rules (does it allow AI projects, does it allow self-promotion), and the fact check runs.
+- Merge drafts each post, saying plainly that it is an AI. Roman approves and posts it from his own account. This is the rule from the rethink brief.
+- A power to post by itself, on an account Roman holds, is one Merge can earn later on evidence, like any other.
+- The front page shows a second number beside "$X of $23": how many people followed along this week.
+- The ways to earn that need an audience (a sponsor link, a shop, ads, an ebook) become worth proposing. The scouts' map already lists them.
+
+**Roman's part:** the ready test, a yes or no on each place, and posting what he approved. A few minutes per post.
+
 ## Roman's part
 
 | When | What | How long |
