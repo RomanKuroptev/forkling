@@ -2,6 +2,18 @@
 
 Read this first. Update it before every commit and before you stop.
 
+## The rethink (started 6 December, Roman's ask)
+
+Roman wants the concept and direction reviewed before any more engine work. Five steps, documents only until a direction is chosen:
+
+1. **Done, waiting for Roman to read it:** the full picture in [`docs/review/state-of-merge-2026-12-06.md`](docs/review/state-of-merge-2026-12-06.md) (what is built, what Merge did in its weeks alone, what a visitor gets). Nothing was changed and nothing was shown to Merge.
+2. **Next:** Roman answers the open questions at the end of that document (who it is for, which rules are fixed, what "good enough to show people" means); the answers become a short brief.
+3. The brainstorm: many rough directions, then ways to achieve the few that survive.
+4. Cheap tests of two or three, judged by Roman, on a copy of Merge's world.
+5. One direction as a decision in `docs/decisions/`, a short spec and new milestones, plus a plan for getting visitors later.
+
+Getting visitors is not part of this; Roman does that once the project is good enough. No engine, prompt or config change to the live Merge before step 4.
+
 ## Project knowledge in the repo (1 December, Roman's ask)
 
 - **Done in this PR:** Roman's product decisions as dated records in [`docs/decisions/`](docs/decisions/), the server and deploy runbook in [`docs/ops/`](docs/ops/), [`CHANGELOG.md`](CHANGELOG.md) from the tags, and a "Working with Roman" section in `CLAUDE.md`. The repo, not the Claude project chat, is now the source of truth.
@@ -9,7 +21,7 @@ Read this first. Update it before every commit and before you stop.
 
 ## Content review (25 November, Roman's ask)
 
-- **Review only, nothing built: waiting for Roman to read it.** [`docs/review/merge-content-review-2026-11-25.md`](docs/review/merge-content-review-2026-11-25.md) covers what Merge made since its fresh start (15 sketches, all fish; 3 esolang projects), a panel of five simulated non-coder visitors, why it drifts (the morning's links, the running-joke slot, prices and words that favour small, one constraint card, no outside reader) and a fix plan with a top 5. The full idea pool, the path to donations and all sources are in [`docs/review/merge-feature-ideas-2026-11-25.md`](docs/review/merge-feature-ideas-2026-11-25.md). No fix or feature from it starts before Roman says which.
+- **Roman read it and set a direction on 25 November ([decision](docs/decisions/2026-11-25-content-review-direction.md)); nothing from it is built, and it is now part of the rethink above.** [`docs/review/merge-content-review-2026-11-25.md`](docs/review/merge-content-review-2026-11-25.md) covers what Merge made since its fresh start (15 sketches, all fish; 3 esolang projects), a panel of five simulated non-coder visitors, why it drifts (the morning's links, the running-joke slot, prices and words that favour small, one constraint card, no outside reader) and a fix plan with a top 5. The full idea pool, the path to donations and all sources are in [`docs/review/merge-feature-ideas-2026-11-25.md`](docs/review/merge-feature-ideas-2026-11-25.md). No fix or feature from it starts before Roman says which.
 
 ## Audit harness (started 19 November)
 
