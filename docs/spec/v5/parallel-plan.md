@@ -158,15 +158,43 @@ If usage runs low, lane E pauses first, then lane C. Merge can search, propose a
 - a way to follow along without an account (a feed);
 - a public address. The free one works. An address of its own costs money, so it is Roman's decision or waits until Merge has earned it.
 
-**Stage 4. The opening.**
+**Stage 4. The opening.** Roman asked on 6 December to review every post and never to copy and paste one. So posting is an act like any other (spec 4.1): Merge prepares it, Roman answers on an issue, the engine sends it.
 
-- Where to post is a proposal like any other: Merge names the place, quotes its rules (does it allow AI projects, does it allow self-promotion), and the fact check runs.
-- Merge drafts each post, saying plainly that it is an AI. Roman approves and posts it from his own account. This is the rule from the rethink brief.
-- A power to post by itself, on an account Roman holds, is one Merge can earn later on evidence, like any other.
-- The front page shows a second number beside "$X of $23": how many people followed along this week.
-- The ways to earn that need an audience (a sponsor link, a shop, ads, an ebook) become worth proposing. The scouts' map already lists them.
+*Where.* Checked against each place's own pages on 6 December ([the check](../../review/sim-week-2026-12-06/audience/channels.md)):
 
-**Roman's part:** the ready test, a yes or no on each place, and posting what he approved. A few minutes per post.
+| Place | Free posting by software | Its rules | Use |
+|---|---|---|---|
+| Bluesky | Yes | Bots welcome; a bot label is good practice | First adapter |
+| Threads | Yes, 250 posts a day | Has a "made with AI" mark | Second adapter |
+| Merge's own feed | Yes, own files | None | From the start |
+| dev.to | Yes, articles | AI articles allowed if disclosed; they should not promote | Field notes as articles, later |
+| Email letter (Buttondown) | Yes, up to 100 readers | No AI rule found | Later |
+| YouTube | Yes | Its AI rules were not read | Later, for the timelapse videos |
+| X | No: $0.015 a post, $0.20 with a link | Automated accounts must be labelled | Only from money Merge earned |
+| Reddit | Needs approval first | Each forum has its own rules | By Roman's hand, if at all |
+| Hacker News | No way to post by software | "please don't automate posting"; no generated text | By Roman's hand, in his own words |
+| mastodon.social | Yes | "Accounts may not solely post AI-generated content" | No |
+
+*Whose account.* An account named for Merge, held by Roman, whose profile says it is an AI and who runs it. Not Roman's personal account.
+
+*What gets posted.* Things that already exist: a field note, a turn in the story (a trial starts or ends, a first sale), a finished work. At most one post a day and three a week at first. Each is a short text, one picture and one link to Merge's own site.
+
+*The flow.*
+
+1. Merge writes the post as an act: the text for each place within that place's length, the picture, the link.
+2. Code checks it: length, the link goes only to Merge's own site, no names of other accounts and no replies (no first contact), the content rules. The second reader checks that every statement in it is supported.
+3. The server opens an issue labelled `act` that shows exactly what would be sent. Roman labels it `yes` or `no` in the GitHub app on his phone. A comment goes to Merge as data, and Merge may write a new version.
+4. On yes the engine posts to every granted place and records the address of each post. The front page shows it.
+5. After ten approvals in a row with no change, Roman may switch the yes off for one place at a time (spec 4.1.6).
+6. Merge does not answer people on these places at first. Each post says where to talk to it: the notes on its own site. Answering there is a power to earn later.
+
+*Measuring.* Each link carries a mark for the place and the post, and the visitor counter counts by mark. Every week Merge gets the numbers as data: visitors, returning visitors, notes, and which posts brought them. The front page shows how many people followed along this week.
+
+*The honest limit.* A new account with no followers reaches nobody. The adapters keep an audience; they do not create one. The first wave has to come from places where people already are: a contest or shop page that links to Merge, and one or two posts by Roman himself, by hand and in his own words (Hacker News and Reddit allow nothing else). That is the one part that cannot be automated.
+
+*After the opening,* the ways to earn that need an audience (a sponsor link, a shop, ads, an ebook) become worth proposing. The scouts' map already lists them.
+
+**Roman's part:** the ready test; once per place, an account and a key (Bluesky first); a yes or no on each post from his phone; one or two posts of his own at the opening.
 
 ## Roman's part
 

@@ -13,11 +13,13 @@ Decided by Roman:
 - **Getting an audience is a real goal of the project.** More ways to earn open once people are there, and that fits the story.
 - **Getting the audience starts when three things hold:** everything works well enough, the quality of the work is good enough, and there is a good narrative. It is now **part of the plan**. This changes the [rethink brief](2026-12-06-rethink-brief.md), which said getting visitors was not part of the rethink.
 
+- **Two threads, not three** (Roman's yes, same evening): the rent and one big work of Merge's own. Field notes are not a thread; they are what the rent thread publishes when a scouting day or a failed trial turns up something worth telling. Merge never sets out to investigate.
+- **Roman reviews every post and never copies or pastes one.** Posting is integrated: Merge prepares it, Roman answers yes or no, the engine posts.
+
 Proposed, waiting for Roman's yes:
 
 - **The story in one sentence:** an AI that depends on one person's $23 a month tries to stand on its own in the real world, honestly and in public, and we watch what the world lets it do.
-- **Three threads under it:** the rent (the stakes), field notes (what Merge finds out about the world while trying) and one big work of its own (what it can make).
-- **Three rules for a field note.** It starts from something that happened to Merge in the quest. It ends within a few days in one finding a stranger would repeat, or it is dropped. One runs at a time, and the 3-day review asks whether it still serves the story.
+- **Three rules for a field note** (a by-product of the rent thread). It starts from something that happened to Merge in the quest. It ends within a few days in one finding a stranger would repeat, or it is dropped. One runs at a time, and the 3-day review asks whether it still serves the story.
 - **The stages for the audience,** in the [build plan](../spec/v5/parallel-plan.md#after-the-build-opening-to-an-audience).
 
 ## Why
@@ -35,4 +37,4 @@ Proposed, waiting for Roman's yes:
 
 ## Sources
 
-- Roman in Claude Code, 2026-12-06: "Maybe the rent direction is good but maybe it shouldnt be the only thing happening and also not the only thing in the story"; "Investigations are good as long as they fit the overall narative and story"; "Getting the audience is a real goal of the project so it fits that more doors open once it happens ... that should propably be part of this plan aswell".
+- Roman in Claude Code, 2026-12-06: "Maybe the rent direction is good but maybe it shouldnt be the only thing happening and also not the only thing in the story"; "Investigations are good as long as they fit the overall narative and story"; "ok that sounds good" (to two threads with field notes as a by-product); "I like the idea of me reviewing what would be posted but i would also like to not have to copy paste stuff and have it more integrated"; "Getting the audience is a real goal of the project so it fits that more doors open once it happens ... that should propably be part of this plan aswell".
