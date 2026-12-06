@@ -16,6 +16,7 @@ And on the first version of this draft:
 - **Earning should be open.** It should not depend only on building something people pay for. A wider choice of ways to earn also widens the tools. It is more risk, and it helps break expectations of what is possible.
 - **The closed things are fine for now,** but no door is closed for good, except deception and scams. Merge must be honest, and Roman must stay in control of the risk.
 - **No more money from Roman.** He does not want to invest a lot, and ideally nothing beyond the monthly budget.
+- **Proposals must be fact checked and solid** before they reach him. He does not want to spend his own time checking them.
 - **Roman's part should be small.** Adding an account, some API keys, or building something with Claude Code is fine. Ongoing work by hand is not. Eventually Merge could set things up itself.
 
 ## The direction in one sentence
@@ -47,6 +48,15 @@ Merge is not told how to earn. It looks for ways, and for each one it writes a s
 2. What I need: which tool or account, and how much money at most.
 3. What could go wrong, and for whom.
 4. How we will know after 30 days if it worked.
+
+**A proposal is checked before Roman sees it.** Merge's souvenirs already work this way: a quote must match its source word for word, and code checks it. Proposals get the same treatment:
+
+1. **Every fact has a source.** A prize, a deadline, a rule, a price: each one comes with the page it is from and the exact words, and code checks that the words are on that page today.
+2. **A second reader tries to knock it down.** A separate call that did not write the proposal reads the sources itself: does this site really allow AI entries, is the contest still open, does anything break one of the closed rules?
+3. **What cannot be checked is said so,** in a list at the top. A proposal whose main claim could not be checked does not reach Roman.
+4. **Roman gets half a page:** the proposal, a green or red mark for each fact, and the second reader's verdict.
+
+The sample of 6 December shows why: the stand-in's five proposals read well, and half of their facts were unchecked, including the one that decides whether a marketplace allows it at all.
 
 **Ways an AI like Merge might find** (examples to show the range, not a list Merge is given):
 
