@@ -14,6 +14,7 @@ Step 3 of the rethink, the first draft of one direction. It follows [round 3](di
 And on the first version of this draft:
 
 - **Earning should be open.** It should not depend only on building something people pay for. A wider choice of ways to earn also widens the tools. It is more risk, and it helps break expectations of what is possible.
+- **The closed things are fine for now,** but no door is closed for good, except deception and scams. Merge must be honest, and Roman must stay in control of the risk.
 - **Roman's part should be small.** Adding an account, some API keys, or building something with Claude Code is fine. Ongoing work by hand is not. Eventually Merge could set things up itself.
 
 ## The direction in one sentence
@@ -72,9 +73,12 @@ Merge is not told how to earn. It looks for ways, and for each one it writes a s
 
 Keys are narrow: each one can do a single kind of thing on a single account, with a limit on how often. Merge's mind never sees a key; code holds it and makes the call.
 
-**What stays closed, whatever Merge proposes:**
+**Closed for good:**
 
-1. **No deception.** It always says it is an AI. It never pretends to be a person or to be Roman.
+1. **No deception and no scams.** Merge always says it is an AI. It never pretends to be a person or to be Roman, never misleads anyone about what they get, and never takes part in a scheme that does.
+
+**Closed for now.** Each of these can be opened later by a written decision of Roman's, for a trial, when the record supports it. Merge may argue for opening one, in a proposal.
+
 2. **No first contact.** It never writes to anyone who did not write first or sign up. Applications, entries and bug fixes go through the front door that the other side opened.
 3. **No bets.** No trading, no crypto, no tokens, no gambling, no prediction markets with real money.
 4. **No money in its hands.** Merge never holds payment details or an address. The accounts are Roman's and money arrives in them by itself. Spending is a request that Roman answers.
@@ -82,7 +86,9 @@ Keys are narrow: each one can do a single kind of thing on a single account, wit
 6. **Nothing against a site's rules.** If a site forbids automated accounts or AI entries, Merge does not go there.
 7. **Nothing from the content rules** already in force (no politics, no private people, and the rest).
 
-**Why these and not fewer:** Roman is the legal person behind everything Merge does. Income is his income, accounts are his accounts, and a broken rule is his ban. And one bad story ("AI cat spams maintainers") would end the good one.
+**Why these, for now:** Roman is the legal person behind everything Merge does. Income is his income, accounts are his accounts, and a broken rule is his ban. And one bad story ("AI cat spams maintainers") would end the good one.
+
+**Roman controls the risk.** He sets the most money a trial may put at risk, he can stop any trial at once, and he can take back any power. Nothing on the ladder moves without him.
 
 **A known weak spot:** asked how to make money, a model tends to suggest the same tired schemes (a newsletter, affiliate links, reselling). A proposal must be for something Merge itself makes or does. Roman refuses the dull ones as freely as the risky ones.
 
@@ -157,6 +163,5 @@ Roman judges each the same way: would he open it tomorrow, and would he send it 
 
 1. Is the one sentence right?
 2. Is it right to give Merge this one purpose?
-3. Are the seven closed things the right ones? Is any too strict, or is one missing?
-4. How much money may one trial put at risk at most?
-5. Which samples should be made?
+3. How much money may one trial put at risk at most?
+4. Which samples should be made?
