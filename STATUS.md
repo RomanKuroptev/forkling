@@ -4,6 +4,8 @@ Read this first. Update it before every commit and before you stop.
 
 ## The rethink (started 6 December, Roman's ask)
 
+**Before the build (Roman's ask, 6 December evening):** three things to go through first. (1) A front page sketch: [`docs/spec/v5/look/`](docs/spec/v5/look/), not approved yet. (2) A 3D world sketch from a throwaway prototype in the real viewer: same folder, not approved yet. (3) More proof: [a simulated week](docs/review/simulated-week-2026-12-06.md). It found a real contest that welcomes AI entrants, the fact check caught real gaps, the logbook reads well, and the stand-in coasted on days 5 to 7 until three rules were changed. Seven spec changes follow from it and wait for Roman. Nothing is built; no lane has started.
+
 Roman wants the concept and direction reviewed before any more engine work. Five steps, documents only until a direction is chosen:
 
 1. **Done, waiting for Roman to read it:** the full picture in [`docs/review/state-of-merge-2026-12-06.md`](docs/review/state-of-merge-2026-12-06.md) (what is built, what Merge did in its weeks alone, what a visitor gets). Nothing was changed and nothing was shown to Merge.
