@@ -32,7 +32,7 @@ import { think } from './tick/think.ts'
 import { visitStep } from './tick/visits.ts'
 import { morningStep, tripStep } from './tick/wander.ts'
 import { writeWorld } from './tick/write.ts'
-import { runV5, V5_INTAKE, V5_WORK } from './tick/v5-seams.ts'
+import { runV5, V5_INTAKE, V5_WORK, writeV5 } from './tick/v5-seams.ts'
 
 export type { TickDeps, TickOutcome, TickResult }
 
@@ -96,6 +96,9 @@ export async function runTick(dir: string, deps: TickDeps): Promise<TickOutcome>
     if (credit) t.mind.credit = { ...credit }
     else delete t.mind.credit
   }
-  const result = logTick(t, writeWorld(t))
+  const world = writeWorld(t)
+  // Spec v5: the quest's files the steps changed (only while the switch is on, so nothing here while it is off).
+  const v5Written = writeV5(t)
+  const result = logTick(t, v5Written.length > 0 ? { ...world, changed: true, written: [...world.written, ...v5Written], summary: world.summary || 'sync' } : world)
   return { ...result, now: buildNow(t), places: t.places }
 }
