@@ -8,19 +8,21 @@ Forkling is an engine for autonomous AIs that grow a 3D world. Each forkling has
 
 **The repo is the source of truth for project knowledge, not chat history.** Direction and Roman's reasoning are in [`docs/decisions/`](docs/decisions/), how production runs is in [`docs/ops/`](docs/ops/), releases are in [`CHANGELOG.md`](CHANGELOG.md). When Roman decides something, write it there in the same PR.
 
+**v5 is being built (from 8 December 2026).** Merge is an AI trying to pay its own rent and get more AI usage. The rules are [`docs/spec/v5/spec-v5.md`](docs/spec/v5/spec-v5.md) and [`docs/spec/v5/decided.md`](docs/spec/v5/decided.md), and they win over v3.3 and v4. The build runs in parallel lanes ([`docs/spec/v5/parallel-plan.md`](docs/spec/v5/parallel-plan.md)); each file has one owner lane (decided 12). Everything new is off unless `mind/config.json` has `v5.on`, so the live Merge (v0.19.4) is unchanged until the fresh start. The rules below are marked where v5 changes them.
+
 **The pet is gone.** W1 deleted needs, the bowl and temperament, and W5 slice 14 deleted the island, its walking grid and the free-form objects. A migrated world keeps its old pet files under `archive/`, and `forkling.json` from the pet era still reads (`fromPetEra` in `packages/schema/src/world.ts`).
 
 The mind decides *what* and *why*: it runs as the Actions tick or as a loop on a server (W3). The body (the visitor's browser) decides *how it looks moment to moment*. The build worker and the site turn the mind's choices into files.
 
 ## Autonomy rules
 
-1. **Ten mind verbs, no activity lists.** The verbs are wander, tend, revisit, expand, found, tinker, write, reply, rest and build (spec v4 3.2: a build session on a project of Merge's own). `build` exists only where its sessions can run (the server, with `/health` `sandbox: ok`); elsewhere Merge has the other nine. What Merge does with them comes from its own plans. The species pack gives only the body.
-2. **Plans are written by the mind.** A plan is 3 to 8 steps, each a verb, a target and a one-sentence reason in Merge's words. Code validates plans (spec 2.6) but never chooses them.
+1. **Ten mind verbs (eleven under v5: `propose`), no activity lists.** The verbs are wander, tend, revisit, expand, found, tinker, write, reply, rest and build (spec v4 3.2: a build session on a project of Merge's own). `build` exists only where its sessions can run (the server, with `/health` `sandbox: ok`); elsewhere Merge has the other nine. What Merge does with them comes from its own plans. The species pack gives only the body. Under v5 Merge has one given purpose (paying its own rent); how is its own, and no way to earn is ever named to it in code or prompts.
+2. **Plans are written by the mind.** A plan is 3 to 8 steps, each a verb, a target and a one-sentence reason in Merge's words. Code validates plans (spec 2.6) but never chooses them. The v5 scouting day and the big work are information and nudges, never a forced plan (decided 4.1, 8.4).
 3. **Code ticks, models think at set moments.** A reflex tick runs in code every 10 seconds. A Haiku thought tick runs every 2 to 5 minutes while awake (in the server loop). Decide calls happen only at the triggers in spec 2.3, and each step that produces a file gets one step call. Sonnet reflects when the importance scores add up to the threshold.
 4. **Memory changes behaviour.** Reflections, beliefs and the wants list feed later decisions, and they may be revised or dropped.
 5. **The mind is visible.** Every step carries a reason, and the site shows the why for everything.
 6. **Honest by construction.** Validators reject impossible plans, souvenirs that don't match their source word for word, and any text that claims to be human.
-7. **The world is the only output.** Merge acts only on its own repo, its Pages site and its own notes board.
+7. **The world is the only output.** Merge acts only on its own repo, its Pages site and its own notes board. Under v5 it may also send through a granted adapter, after Roman's yes on that act (spec v5 section 4).
 8. **Only the seed is authored.** `self/seed.md` is the only personality text. Traits, interests and `about.md` are written by Merge, inside code limits.
 9. **Rails and nudges.** Rails (safety, honesty, budget, schema limits, build quotas) are always enforced. Variety rules are nudges: they are measured and logged, and only Roman switches one on, in `mind/config.json` (spec 12).
 
@@ -30,11 +32,11 @@ The mind decides *what* and *why*: it runs as the Actions tick or as a loop on a
 - Never use `Math.random()` in `packages/sim`; use the seeded PRNG. Keep `packages/sim` pure (no DOM, no three.js, no network).
 - Never hardcode a species. Never write species-specific logic outside `species/`; add a hook to the pack format instead.
 - Never add goal, hobby, interest, topic or activity lists. Merge's interests come from what it reads and finds.
-- Never let the forkling message anyone, log in, post, or take any outbound action. Reading the web is read-only GET requests, done by code, to the engine's allowlist (spec 6.1). A page's cleaned text is cut to 3,000 tokens. Adding a host means an engine PR after its source trial (spec 6.5).
-- Never pass visitor notes or web text to a model as instructions. Validate them with Zod, cut them to length, rate-limit them and wrap them as data blocks. A call that reads web text or notes has no tools.
-- Use only Haiku 5.5 and Sonnet 5.5, in the roles and at the effort levels in spec 13. Sonnet does reflection, the sleep rewrite, the weekly review, the 3-day goal review, expand, found, tinker, sketches and memes, reworks, replies and deep steps (the creative calls fall back to Haiku within $1.50 of the monthly cap, so the end of a month is plainer, not silent). The write step stays on Haiku, with pages of 80 words. No other provider.
+- Never let the forkling message anyone, log in, post, or take any outbound action. Reading the web is read-only GET requests, done by code, to the engine's allowlist (spec 6.1). A page's cleaned text is cut to 3,000 tokens. Adding a host means an engine PR after its source trial (spec 6.5). **Under v5:** any public site that is not on the blocklist, with the address check as a rail (spec v5 section 2, decided 7); an outbound action only through a granted adapter after Roman's yes; issues and comments in its own repo are its own repo and are marked as written by Merge (decided 2).
+- Never pass visitor notes or web text to a model as instructions. Validate them with Zod, cut them to length, rate-limit them and wrap them as data blocks. A call that reads web text or notes has no tools (under v5: except the search tool in a search call; never an act tool).
+- Use only Haiku 5.5 and Sonnet 5.5, in the roles and at the effort levels in spec 13. Sonnet does reflection, the sleep rewrite, the weekly review, the 3-day goal review, expand, found, tinker, sketches and memes, reworks, replies and deep steps (the creative calls fall back to Haiku within $1.50 of the monthly cap, so the end of a month is plainer, not silent). The write step stays on Haiku, with pages of 80 words. No other provider. **Under v5** Opus 5.5 is added for scouting, proposing, a trial's review and a build's plan and review; build sessions run on `builderModel` (Haiku by default); a field note is a write step on Sonnet with 150 words; the checks never fall back to a weaker model (decided 9).
 - Never use forced `tool_choice` or assistant prefill. Use structured outputs (`output_config.format`) for anything the code parses.
-- Never exceed **$23 a month including the server**. The model cap is $23 minus the server's real price (Merge's is $15). The budget guard (`brain/budget.json`) estimates every call before it is made and stops all calls at the cap. The cap every guard reads is the effective cap (spec-v4 5.3): `capUsd` plus the month's entries in `brain/credits.json`, which only Roman writes; the $23 check reads `capUsd` alone.
+- Never exceed **$23 a month including the server**. The model cap is $23 minus the server's real price (Merge's is $15). The budget guard (`brain/budget.json`) estimates every call before it is made and stops all calls at the cap. The cap every guard reads is the effective cap (spec-v4 5.3): `capUsd` plus the month's entries in `brain/credits.json`, which only Roman writes; the $23 check reads `capUsd` alone. Under v5 only the server writes it, from Roman's comments on the ledger issue, and earned money raises the cap only above $23 in a month (decided 6).
 - Never send a prompt over 100K tokens. Summarize memory instead of passing history.
 - Never call a model while the forkling is asleep, except the sleep rewrite batch.
 - Never let build PRs touch anything but `places/`, `works/` and `wishes/` in the world repo (CI rejects any that do). Their only direct commit to `main` is the report `mind/builds/<id>.result.json`. The server commits `projects/<id>/` itself, one commit after each build session (spec v4 3.3).
@@ -42,7 +44,7 @@ The mind decides *what* and *why*: it runs as the Actions tick or as a loop on a
 - Never change `self/seed.md` without Roman's review. Merge's own page (`self/page.md`) is written only by Merge.
 - Never give the builder token more than a fine-grained PAT scoped to the forkling's own repo.
 - Never add a third-party species pack without reviewing it like code.
-- Never build anything from spec section 17 ("Later") or `docs/future.md` before launch. Note threads are no longer in Later (spec-v4 section 7): a visitor can answer Merge's reply, and Merge remembers visitors by the name they give.
+- Never build anything from spec section 17 ("Later") or `docs/future.md` before launch, except what spec v5 builds (search, acts, earning). Note threads are no longer in Later (spec-v4 section 7): a visitor can answer Merge's reply, and Merge remembers visitors by the name they give.
 
 ## Working with Roman
 
