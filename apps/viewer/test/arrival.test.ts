@@ -49,6 +49,8 @@ describe('arrivalNear (spec v5 8.1)', () => {
     expect(a.x).toBeCloseTo(cx)
     expect(a.z).toBeLessThan(front)
     expect(a.z).toBeGreaterThan(front - 0.8)
+    // Tilted down about 10 degrees, so a flat ceiling does not fill the frame.
+    expect(a.pitch).toBeCloseTo(-(10 * Math.PI) / 180)
     // Turned toward Merge, not straight along the door's axis: forward is [sin yaw, cos yaw].
     expect(Math.sin(a.yaw)).toBeLessThan(0)
     expect(Math.cos(a.yaw)).toBeLessThan(0)

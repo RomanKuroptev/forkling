@@ -17,8 +17,12 @@ export const ARRIVAL_MAX = 5
 const FLAT = 0.25
 /** How far past Merge the view is looked at for buildings (it should show sky and land, look.md). */
 const VIEW_PAST = 12
+/** The first view indoors tilts down about 10 degrees: a flat ceiling filled 35 to 40% of a level view (look review of #514). */
+const INDOOR_PITCH = -(10 * Math.PI) / 180
 /** How far the eyes are above Merge's middle (meters): the first view tilts down toward it. */
 const EYE_ABOVE_MERGE = 1
+/** The board counts as in the first view within this angle of the view's middle (radians; the phone's horizontal half-angle is about 18 degrees, a laptop's 50). */
+const BOARD_IN_VIEW = (25 * Math.PI) / 180
 /** Open ground kept from every footprint and from the board (meters). */
 const CLEAR = 1
 /** How far in from a place's front edge the visitor stands at its door: the doorway's step, inside the wall ring (meters). */
@@ -56,7 +60,7 @@ export function arrivalNear(o: { merge: Point2; places: readonly Place[]; world:
     const front = cz + here.exterior.footprint[1] / 2
     // In the doorway, on its step (inside the front wall's ring), turned toward Merge: its face is in the first view.
     const spot = { x: cx, z: front - DOOR_STAND }
-    if (isWalkable(world.grid, spot.x, spot.z)) return { ...spot, yaw: yawToward(spot, merge), pitch: 0 }
+    if (isWalkable(world.grid, spot.x, spot.z)) return { ...spot, yaw: yawToward(spot, merge), pitch: INDOOR_PITCH }
   }
   const rects = places.map((p) => rectOf(p, CLEAR))
   const open = (x: number, z: number) => isWalkable(world.grid, x, z) && !rects.some((r) => inside(r, x, z)) && !(board && onQuestBoard(board, x, z, CLEAR))
@@ -64,9 +68,16 @@ export function arrivalNear(o: { merge: Point2; places: readonly Place[]; world:
     const y = world.heightAt(x, z)
     return [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dz]) => Math.abs(world.heightAt(x + dx!, z + dz!) - y) <= FLAT)
   }
+  // A view with the quest board in it is worth a little more (the visitor sees it from the first picture), when one exists.
+  const boardBonus = (x: number, z: number, yaw: number) => {
+    if (!board) return 0
+    const d = Math.hypot(board.x - x, board.z - z)
+    const off = Math.abs(Math.atan2(Math.sin(Math.atan2(board.x - x, board.z - z) - yaw), Math.cos(Math.atan2(board.x - x, board.z - z) - yaw)))
+    return d < 30 && off < BOARD_IN_VIEW ? 3 : 0
+  }
   let best: { a: Arrival; score: number } | null = null
   for (let r = 0; r <= 4; r++) {
-    const radius = [4, 3.5, 4.5, 3, 5][r]!
+    const radius = [3.5, 4, 3, 4.5, 5][r]!
     for (let k = 0; k < 24; k++) {
       const ang = (k / 24) * Math.PI * 2
       const x = merge.x + Math.sin(ang) * radius
@@ -81,8 +92,8 @@ export function arrivalNear(o: { merge: Point2; places: readonly Place[]; world:
       }
       // Merge's face is readable from the front: a cell in front of it is worth more than one behind it.
       const off = heading === undefined ? 0 : Math.abs(Math.atan2(Math.sin(ang - heading), Math.cos(ang - heading)))
-      const score = blocked * 10 + off * 4 + Math.abs(radius - 4) + r * 0.01
-      if (!best || score < best.score) best = { a: { x, z, yaw, pitch: -Math.atan2(EYE_ABOVE_MERGE, radius) * 0.8 }, score }
+      const score = blocked * 10 + off * 4 + Math.abs(radius - 3.5) + r * 0.01 - boardBonus(x, z, yaw)
+      if (!best || score < best.score) best = { a: { x, z, yaw, pitch: -Math.atan2(EYE_ABOVE_MERGE, radius) * 0.5 }, score }
     }
   }
   return best?.a ?? null
