@@ -1,12 +1,11 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BudgetCall, BudgetLedger, Project } from '@forkling/schema'
-import { canSpend, costUsd, estimateCallUsd, estimateTokens, sessionPoints, type ModelId } from '../budget.ts'
-import { IMAGE_TOKENS } from '../llm.ts'
-import { buildPlanSystem, buildPlanUser, buildReviewSystem, buildReviewUser } from '../prompts/build-plan.ts'
+import { canSpend, costUsd, estimateCallUsd, sessionPoints, type ModelId } from '../budget.ts'
+import { buildPlanSystem, buildPlanUser, buildReviewSystem, buildReviewUser, REVIEW_FIXES } from '../prompts/build-plan.ts'
 import { modelForBuildCall, type BuildCallKind } from './build-models.ts'
 import { listProjectFiles, resolveProjectPath } from './project-files.ts'
-import type { SessionModel } from './session.ts'
+import { PHONE_IMAGE_TOKENS, type SessionModel } from './session.ts'
 
 /**
  * Plan, build, review (spec v5 6.3, decided 8.6) for a project that matters: the big work, or a project with a trial.
@@ -18,8 +17,12 @@ import type { SessionModel } from './session.ts'
 export const BUILD_CALL_LIMIT_USD = 0.3
 export const PLAN_MAX_TOKENS = 6_000
 export const REVIEW_MAX_TOKENS = 4_000
-/** The most of the changed files the review reads (decided 8.6). */
+/** The most of the changed files the review reads (decided 8.6): 40,000 tokens, counted as one token to 3 bytes of UTF-8 (minified code and non-ASCII text can be denser than 4 characters to a token), and never over 120 KB. */
 export const REVIEW_FILE_TOKENS = 40_000
+export const REVIEW_FILE_BYTES = 120_000
+/** PLAN.md and REVIEW.md are kept at most this long. */
+export const DOC_MAX_CHARS = 16_000
+const tokensOfText = (text: string): number => Math.ceil(Buffer.byteLength(text, 'utf8') / 3)
 /** What the next session is shown of the plan and the review, so its prompt stays small. */
 export const PLAN_SHOWN_CHARS = 6_000
 export const REVIEW_SHOWN_CHARS = 2_500
@@ -37,6 +40,8 @@ export interface BuildCallDeps {
   ledger: () => BudgetLedger
   book: (call: BudgetCall) => void
   now: () => number
+  /** Merge is in bed: no call is made (decided 8.9). */
+  asleep?: () => boolean
 }
 
 const readDoc = (dir: string, file: string): string => {
@@ -47,28 +52,43 @@ const readDoc = (dir: string, file: string): string => {
   }
 }
 export const readPlan = (dir: string): string => readDoc(dir, PLAN_FILE).slice(0, PLAN_SHOWN_CHARS)
-export const readReview = (dir: string): string => readDoc(dir, REVIEW_FILE).slice(0, REVIEW_SHOWN_CHARS)
+
+/** The review as the next session is shown it: its first `REVIEW_FIXES` fixes (a line that starts "- " begins one, and the lines after it belong to it), cut in length. */
+export function readReview(dir: string): string {
+  const out: string[] = []
+  let fixes = 0
+  for (const line of readDoc(dir, REVIEW_FILE).split('\n')) {
+    if (/^\s*-\s/.test(line) && ++fixes > REVIEW_FIXES) break
+    out.push(line)
+  }
+  return out.join('\n').trim().slice(0, REVIEW_SHOWN_CHARS)
+}
+const writeDoc = (dir: string, file: string, text: string) => writeFileSync(join(dir, file), `${text.slice(0, DOC_MAX_CHARS).trimEnd()}\n`)
 
 type Content = Array<{ type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: 'image/png'; data: string } }>
 
-/** What a call would cost at most: the whole input at full price and the output at its limit. */
+/** What a call would cost at most: the whole input at full price (text by UTF-8 bytes) and the output at its limit. */
 function estimateAsk(model: ModelId, system: string, content: Content, maxTokens: number, images: number): number {
-  const tokens = estimateTokens(system) + estimateTokens(JSON.stringify(content.filter((c) => c.type === 'text'))) + images * IMAGE_TOKENS
+  const tokens = tokensOfText(system) + tokensOfText(JSON.stringify(content.filter((c) => c.type === 'text'))) + images * PHONE_IMAGE_TOKENS
   return estimateCallUsd(model, tokens, maxTokens)
 }
-const affordable = (d: BuildCallDeps, kind: BuildCallKind, system: string, content: Content, maxTokens: number, images: number): boolean => {
+/** Within the call's $0.30, the month's budget and, when given, the points left. */
+const affordable = (d: BuildCallDeps, kind: BuildCallKind, system: string, content: Content, maxTokens: number, images: number, pointsLeft?: number): boolean => {
   const estimate = estimateAsk(modelForBuildCall(kind, d.ledger()), system, content, maxTokens, images)
-  return estimate <= BUILD_CALL_LIMIT_USD && canSpend(d.ledger(), estimate)
+  return estimate <= BUILD_CALL_LIMIT_USD && canSpend(d.ledger(), estimate) && (pointsLeft === undefined || sessionPoints(estimate) <= pointsLeft)
 }
 
-/** One call with no tools. Null when it is not made (not affordable), the model failed or it said nothing. */
-async function ask(d: BuildCallDeps, kind: BuildCallKind, system: string, content: Content, maxTokens: number, images: number): Promise<{ text: string; usd: number } | null> {
-  if (!affordable(d, kind, system, content, maxTokens, images)) return null
+/** One call with no tools. Null when it is not made (asleep, not affordable), the model failed or it said nothing. A call that fails is booked at its estimate: a cut stream is not free. */
+async function ask(d: BuildCallDeps, kind: BuildCallKind, system: string, content: Content, maxTokens: number, images: number, pointsLeft?: number): Promise<{ text: string; usd: number } | null> {
+  if (d.asleep?.()) return null
+  if (!affordable(d, kind, system, content, maxTokens, images, pointsLeft)) return null
   const model = modelForBuildCall(kind, d.ledger())
   let answer
   try {
     answer = await d.model.turn({ model, system, messages: [{ role: 'user', content }], tools: [], maxTokens, kind, stream: true })
   } catch {
+    const usd = estimateAsk(model, system, content, maxTokens, images)
+    d.book({ at: new Date(d.now()).toISOString(), kind, model, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, usd })
     return null
   }
   const usd = costUsd(model, answer.usage)
@@ -85,7 +105,7 @@ export async function writePlan(d: BuildCallDeps, project: Pick<Project, 'name' 
   const user = buildPlanUser({ name: project.name, aim: project.aim, measure: project.measure, reason })
   const r = await ask(d, 'buildplan', buildPlanSystem(), [{ type: 'text', text: user }], PLAN_MAX_TOKENS, 0)
   if (!r) return null
-  writeFileSync(join(d.dir, PLAN_FILE), `${r.text}\n`)
+  writeDoc(d.dir, PLAN_FILE, r.text)
   return sessionPoints(r.usd)
 }
 
@@ -98,20 +118,30 @@ export function snapshotSrc(dir: string): Map<string, string> {
   }
   return out
 }
-export const changedFiles = (before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): string[] => [...after].filter(([path, body]) => before.get(path) !== body).map(([path]) => path)
+/** The files a session added, changed or deleted. */
+export function changedFiles(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): { changed: string[]; deleted: string[] } {
+  return { changed: [...after].filter(([path, body]) => before.get(path) !== body).map(([path]) => path), deleted: [...before.keys()].filter((path) => !after.has(path)) }
+}
 
-/** The changed files as text, whole files in order until `maxTokens` is used; the file that crosses the limit is cut. */
+/**
+ * The changed files as text, whole files in order until the limit is used (`maxTokens`, counted from UTF-8 bytes, and never over
+ * `REVIEW_FILE_BYTES`); the file that crosses it is cut. A file that cannot be read is left out.
+ */
 export function filesForReview(dir: string, paths: readonly string[], maxTokens = REVIEW_FILE_TOKENS): { path: string; text: string }[] {
   const out: { path: string; text: string }[] = []
-  let left = maxTokens
+  let left = Math.min(maxTokens * 3, REVIEW_FILE_BYTES)
   for (const path of paths) {
     if (left <= 0) break
     const r = resolveProjectPath(dir, path, ['.html', '.js', '.css', '.json', '.svg', '.txt', '.md', '.csv'])
     if (!r.ok) continue
-    const text = readFileSync(r.abs, 'utf8')
-    const tokens = estimateTokens(text)
-    out.push({ path, text: tokens <= left ? text : `${text.slice(0, left * 4)}\n[cut at the review's limit]` })
-    left -= tokens
+    let bytes: Buffer
+    try {
+      bytes = readFileSync(r.abs)
+    } catch {
+      continue
+    }
+    out.push({ path, text: bytes.length <= left ? bytes.toString('utf8') : `${bytes.subarray(0, left).toString('utf8')}\n[cut at the review's limit]` })
+    left -= bytes.length
   }
   return out
 }
@@ -130,7 +160,7 @@ const png = (dir: string, rel: string | null | undefined) => {
  * one before it, when there is one. When no review can be made, an older REVIEW.md is removed, since its fixes were the last session's.
  * Returns the points it cost.
  */
-export async function writeReview(d: BuildCallDeps, o: { plan: string; changed: readonly string[]; shot: string | null; earlierShot: string | null; sessionNumber: number }): Promise<number | null> {
+export async function writeReview(d: BuildCallDeps, o: { plan: string; changed: readonly string[]; deleted?: readonly string[]; shot: string | null; earlierShot: string | null; sessionNumber: number; pointsLeft?: number }): Promise<number | null> {
   const stale = () => {
     if (existsSync(join(d.dir, REVIEW_FILE))) rmSync(join(d.dir, REVIEW_FILE))
   }
@@ -140,12 +170,12 @@ export async function writeReview(d: BuildCallDeps, o: { plan: string; changed: 
   // The files are read up to 40,000 tokens, fewer when the whole call would be over its $0.30.
   let content: Content = []
   for (const limit of [REVIEW_FILE_TOKENS, 30_000, 20_000, 10_000, 4_000]) {
-    const user = buildReviewUser({ plan: o.plan, files, changed: filesForReview(d.dir, o.changed, limit), pictures: pictures.length })
+    const user = buildReviewUser({ plan: o.plan, files, changed: filesForReview(d.dir, o.changed, limit), deleted: o.deleted ?? [], pictures: pictures.length })
     content = [...images, { type: 'text', text: user }]
-    if (affordable(d, 'buildreview', buildReviewSystem(), content, REVIEW_MAX_TOKENS, pictures.length)) break
+    if (affordable(d, 'buildreview', buildReviewSystem(), content, REVIEW_MAX_TOKENS, pictures.length, o.pointsLeft)) break
   }
-  const r = await ask(d, 'buildreview', buildReviewSystem(), content, REVIEW_MAX_TOKENS, pictures.length)
+  const r = await ask(d, 'buildreview', buildReviewSystem(), content, REVIEW_MAX_TOKENS, pictures.length, o.pointsLeft)
   if (!r) return stale(), null
-  writeFileSync(join(d.dir, REVIEW_FILE), `# Review after session ${o.sessionNumber}\n\n${r.text}\n`)
+  writeDoc(d.dir, REVIEW_FILE, `# Review after session ${o.sessionNumber}\n\n${r.text}`)
   return sessionPoints(r.usd)
 }

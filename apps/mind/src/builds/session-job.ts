@@ -1,9 +1,10 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { BudgetLedger, Goals, SessionJob, type BudgetCall } from '@forkling/schema'
+import { BudgetLedger, Forkling, Goals, SessionJob, type BudgetCall } from '@forkling/schema'
+import { isAsleepAt } from '@forkling/sim'
 import type { BuildHandler } from '../build-worker.ts'
-import { guardLedger, monthOf, recordCall, rollLedger } from '../budget.ts'
+import { guardLedger, monthOf, recordCall, rollLedger, sessionPoints } from '../budget.ts'
 import { readCredits } from '../credits.ts'
 import { clampText } from '../decision.ts'
 import { DEFAULT_SEED } from '../seed.ts'
@@ -12,7 +13,7 @@ import { createProject, findProject, PROJECTS_DIR, readProject, readProjects } f
 import { makeTimelapse, type TimelapseOptions } from './timelapse.ts'
 import type { Sandbox } from './sandbox-run.ts'
 import { readMindConfig } from '../tick/variety.ts'
-import { changedFiles, mattersProject, PLAN_FILE, readPlan, readReview, snapshotSrc, writePlan, writeReview } from './build-plan.ts'
+import { BUILD_CALL_LIMIT_USD, changedFiles, mattersProject, PLAN_FILE, readPlan, readReview, snapshotSrc, writePlan, writeReview } from './build-plan.ts'
 import { commitSession, runSession, SESSION_LIMITS_V5, type SessionModel } from './session.ts'
 
 /**
@@ -71,6 +72,16 @@ function putBack(from: string, to: string): void {
   cpSync(from, to, { recursive: true, force: true })
 }
 
+/** Whether Merge is in bed at `ms`, from the world's own `forkling.json`. False when that cannot be read. */
+function asleepAt(world: string, ms: number): boolean {
+  try {
+    const f = Forkling.parse(JSON.parse(readText(world, 'forkling.json')))
+    return isAsleepAt(ms, { seed: f.seed, timezone: f.timezone, ...(f.lateNight ? { lateNight: f.lateNight } : {}) })
+  } catch {
+    return false
+  }
+}
+
 /** The big work: `goals.long.project` (decided 8.4), or null. */
 function bigWorkOf(world: string): string | null {
   try {
@@ -93,6 +104,8 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
     const found = findProject(projects, req.target)
     if (found && found.status !== 'building') return { status: 'failed', reason: `${found.name} is ${found.status}`, extra: { projectId: found.id, title: found.name } }
     const scratch = mkdtempSync(join(tmpdir(), 'session-'))
+    // Declared outside the try, so that what a plan or review cost is returned even if something throws after it.
+    const calls: BudgetCall[] = []
     try {
       for (const p of projects) {
         const from = join(world, PROJECTS_DIR, p.id)
@@ -106,7 +119,6 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         project = made.project
       }
 
-      const calls: BudgetCall[] = []
       // Read each time, so a switch Roman flips in mind/config.json counts at the next session, without a restart.
       const config = readMindConfig(world).config
       const v5 = config.v5.on
@@ -115,13 +127,18 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       // Plan, build, review (spec v5 6.3): for the big work and for a trial's project.
       const projDir = join(scratch, PROJECTS_DIR, project.id)
       const matters = v5 && mattersProject(project, bigWorkOf(world))
-      const calling = { dir: projDir, model: o.model, ledger, book: (call: BudgetCall) => calls.push(call), now: o.now }
+      // The night rule (decided 8.9): no plan or review call while Merge is in bed.
+      const calling = { dir: projDir, model: o.model, ledger, book: (call: BudgetCall) => calls.push(call), now: o.now, asleep: () => asleepAt(world, o.now()) }
       let points = req.pointsInHand
-      // The plan only where the session itself can start, so a plan is not paid for and then lost to a refusal.
-      const canStart = (!o.requireSandbox || o.sandbox.sandboxed) && points >= SESSION_LIMITS_V5.startPoints
+      // The plan only where the session can start after it has been paid for: the points for the plan come on top of the session's own minimum.
+      const canStart = (!o.requireSandbox || o.sandbox.sandboxed) && points >= SESSION_LIMITS_V5.startPoints + sessionPoints(BUILD_CALL_LIMIT_USD)
+      let planned = false
       if (matters && canStart && !existsSync(join(projDir, PLAN_FILE))) {
         const spent = await writePlan(calling, project, req.reason)
-        if (spent !== null) points = Math.max(0, points - spent)
+        if (spent !== null) {
+          points = Math.max(0, points - spent)
+          planned = true
+        }
       }
       const before = matters ? snapshotSrc(projDir) : null
       const earlierShot = [...project.sessions].reverse().find((s) => s.shot)?.shot ?? null
@@ -141,11 +158,16 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         ...(v5 ? { v5: true, modelId: config.builderModel } : {}),
         ...(matters ? { plan: readPlan(projDir), review: readReview(projDir) } : {}),
       })
-      if (r.refused) return { status: 'failed', reason: clampText(r.refused, 300), extra: { projectId: project.id, title: project.name, ...(calls.length > 0 ? { calls } : {}) } }
+      if (r.refused) {
+        // A plan that was paid for is kept even when the session is then refused.
+        if (planned) cpSync(join(projDir, PLAN_FILE), join(world, PROJECTS_DIR, project.id, PLAN_FILE))
+        return { status: 'failed', reason: clampText(r.refused, 300), extra: { projectId: project.id, title: project.name, ...(calls.length > 0 ? { calls } : {}) } }
+      }
       // One review after a session that changed files; its fixes are in the next session's prompt.
       if (matters && before && r.session) {
-        const changed = changedFiles(before, snapshotSrc(projDir))
-        if (changed.length > 0) await writeReview(calling, { plan: readPlan(projDir), changed, shot: r.session.shot, earlierShot, sessionNumber: r.project.sessions.length })
+        const { changed, deleted } = changedFiles(before, snapshotSrc(projDir))
+        // The review is paid in points like a session: it is skipped when what is left would not cover its estimate.
+        if (changed.length + deleted.length > 0) await writeReview(calling, { plan: readPlan(projDir), changed, deleted, shot: r.session.shot, earlierShot, sessionNumber: r.project.sessions.length, pointsLeft: Math.max(0, points - r.points) })
       }
 
       const target = join(world, PROJECTS_DIR, project.id)
@@ -163,6 +185,9 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         status: 'done',
         extra: { projectId: project.id, title: project.name, caption, ...(r.told ? { told: clampText(r.told, 300) } : {}), calls },
       }
+    } catch (e) {
+      // What was spent before the failure is still returned, so the mind books it.
+      return { status: 'failed', reason: clampText(e instanceof Error ? e.message : String(e), 300), ...(calls.length > 0 ? { extra: { calls } } : {}) }
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }

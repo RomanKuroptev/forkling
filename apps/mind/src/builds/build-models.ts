@@ -10,5 +10,5 @@ export type BuildCallKind = 'buildplan' | 'buildreview'
 
 /** `ledger` is the month's ledger as the guards read it, so its `capUsd` is the effective cap. */
 export function modelForBuildCall(_kind: BuildCallKind, ledger: Pick<BudgetLedger, 'capUsd' | 'spentUsd'>): ModelId {
-  return ledger.capUsd - ledger.spentUsd < OPUS_FALLBACK_USD ? 'claude-sonnet-5-5' : 'claude-opus-5-5'
+  return ledger.capUsd - ledger.spentUsd <= OPUS_FALLBACK_USD ? 'claude-sonnet-5-5' : 'claude-opus-5-5'
 }
