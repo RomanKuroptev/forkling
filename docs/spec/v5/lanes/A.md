@@ -66,7 +66,7 @@ Read on 8 December 2026, before any search code was written:
 - A response with no Content-Type is a page only when its bytes start like HTML. The page is decoded in the `charset=` of its Content-Type, or UTF-8 when it names none or one the runtime does not know.
 - A page whose few words only ask for JavaScript (or a browser check) is a failed read, "could not read: the page came back empty", not a skipped short page.
 - On the open web the read prompt puts the links' texts in a `<links>` data block too, and the system's data rule names both blocks (`DATA_RULE_OPEN`); an item says it is from the open web with `open: true`. An allowlisted page's prompt is byte for byte as before (the golden prompts are unchanged).
-- A general page is tier `reference` (a fact may be kept with its evidence). Plain text is read as it is, with no links. Any other content type is "not a page of text".
+- A general page is tier `voices` (the coordinator's decision after the #523 review): a wander souvenir from an unknown host is only ever a quote, never a stated fact; quest facts go through lane B's fact check with its source window. It keeps the 300-word floor (`skip.ts`, through `item.open`), not the 120 of a voices site. Its read prompt says the quote "will be shown as \"<host> says\"" (open items only; the allowlisted prompts are unchanged). Plain text is read as it is, with no links. Any other content type is "not a page of text".
 - The full-text mode cleans the whole page, not only its main part, because a quote may sit anywhere on it.
 - On the open web a host's own adapter still reads the addresses it knows (a Wikipedia article, a GitHub repository); any other address on that host goes to the general reader.
 - A failed read on the open web is written in the trail and the step's result in plain words, from `plainFailure`; an error that is not a `WebError` is only "could not read: the page could not be read", so no message of its own reaches the public repo. On the allowlist path the old wording stays.
@@ -98,6 +98,8 @@ Read on 8 December 2026, before any search code was written:
 **Lane B, `serve.ts`:** at start, when `v5.on` is set and `FORKLING_PUBLIC_ADDRESSES` is empty, log a plain warning: "the open web is on but FORKLING_PUBLIC_ADDRESSES is not set, so the address check cannot refuse this server's own address". The wiring line above spreads `deps.web`, which may hold the GitHub token in `authorization`; the fetcher never sends it when `open` is set, so the line stays as it is.
 
 **Lane H, `fast-forward-cli.ts`:** a real run (not `--dry-run`, no snapshot) passes no `fetchImpl` (today line 114 passes `(url, init) => fetch(url, init)`), so with v5 on every request takes the pinned path. Any `fetchImpl` other than the global `fetch` itself is taken for a fake and is not pinned.
+
+**Lane D, the site:** a quote kept from an open page is shown as "<host> says", not "someone said": the souvenir already stores `source.url` (and `source.title`), so the host is `new URL(source.url).hostname`; no new field is needed.
 
 **Lane B, search:** `tick/v5-seams.ts` can replace its `SearchSource` alias with `export type { SearchSource } from '../web/search.ts'`. In `serve.ts`, the deps get `search: createSearchSource({ llm, blocklist: config.blocklist })` when `config.v5.on` (imported from `./web/search.ts`). The wander step (lane A, slice 6) books each search's usage as a `search` call.
 

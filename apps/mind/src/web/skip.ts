@@ -21,7 +21,7 @@ export function skipReason(item: Item, readRecently: (url: string) => boolean = 
     if (item.code !== undefined) return 'a code item with no code'
     const words = wordCount(item.text)
     if (item.kind === 'record') return `a record with no image and under ${MIN_RECORD_WORDS} words (${words})`
-    const floor = item.tier === 'voices' ? MIN_VOICES_WORDS : MIN_PAGE_WORDS
+    const floor = item.tier === 'voices' && !item.open ? MIN_VOICES_WORDS : MIN_PAGE_WORDS
     return `a page under ${floor} words (${words})`
   }
   return null
@@ -31,6 +31,6 @@ export function skipReason(item: Item, readRecently: (url: string) => boolean = 
 export function readable(item: Item): boolean {
   if (item.code !== undefined) return hasCode(item)
   const words = wordCount(item.text)
-  if (item.kind === 'page') return words >= (item.tier === 'voices' ? MIN_VOICES_WORDS : MIN_PAGE_WORDS)
+  if (item.kind === 'page') return words >= (item.tier === 'voices' && !item.open ? MIN_VOICES_WORDS : MIN_PAGE_WORDS)
   return item.images.length > 0 || words >= MIN_RECORD_WORDS
 }
