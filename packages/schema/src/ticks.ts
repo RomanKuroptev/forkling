@@ -116,7 +116,17 @@ export const Health = z.object({
   /** Pet-era health files have it; nothing writes it any more. */
   needsCritical: z.record(z.string(), z.number().int().nonnegative()).default({}),
   mood: z.object({ label: z.string(), minutes: z.number().int().nonnegative() }),
-  spend: z.object({ monthUsd: z.number(), capUsd: z.number(), paceUsd: z.number(), moneyInUsd: z.number().optional() }),
+  spend: z.object({
+    monthUsd: z.number(),
+    capUsd: z.number(),
+    paceUsd: z.number(),
+    moneyInUsd: z.number().optional(),
+    /** Spec v5 (decided 6): the month's money by kind, the same numbers as `questSummary`. Absent while v5 is off. */
+    quest: z
+      .object({ earnedUsd: z.number().min(0), rentUsd: z.number().min(0), ownUsd: z.number().min(0), giftsUsd: z.number().min(0), spentUsd: z.number().min(0), capRaiseUsd: z.number().min(0) })
+      .strict()
+      .optional(),
+  }),
   openBuild: z.object({ id: z.string(), kind: z.string(), ageHours: z.number().nonnegative() }).nullable(),
   /** `empty` while the account's credit is out and model calls are backing off (Roman, 21 Nov), with when it began and the next try. Absent in older files. */
   credit: z.enum(['ok', 'empty']).optional(),

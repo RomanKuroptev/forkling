@@ -6,8 +6,8 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 
 | Slice | Branch | PR | State |
 |---|---|---|---|
-| 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | (this PR) | open |
-| 2. The ledger issue and the money in health | `claude/v5-C-ledger` | | next (safety review) |
+| 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | #513 | merged |
+| 2. The ledger issue and the money in health | `claude/v5-C-ledger` | (this PR) | open, waiting for the safety review |
 | 3. The act frame and powers, the tools check | `claude/v5-C-acts` | | (safety review) |
 | 4. The act queue and the send | `claude/v5-C-send` | | (safety review) |
 
@@ -34,19 +34,39 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
 - `readMoney(dir)` in `credits.ts` gives the plain list unless `mind/config.json` parses and has `v5.on`. With v5 on, it adds `forkling.json`'s time zone.
 - `builds/complete.ts` now reads `readMoney`, a one-line swap approved by the coordinator.
 
+## What slice 2 does
+
+- `parseLedgerComment(body)` reads the first line of a comment:
+  - `earned 3.50 <where> <note>`, `gift 5.00 <note>` or `spent 4.00 <what>`, in any case, with an optional `$`.
+  - The decimal point is `.` or `,`, with at most 2 decimals. So `1,000` is refused, not read as $1.
+  - The amount runs from $0.01 to $9,999.99. `earned` needs a `<where>`.
+- `syncLedger({issues, dir})` is one poll of the pinned ledger issue:
+  - It acts only on comments that are `OWNER` and do not carry `<!-- forkling -->`. Strangers, collaborators and the server's own comments are ignored and passed on to nothing.
+  - It books one credit per comment id, with `at` set to the comment's creation time, so the credit counts in the month of the comment.
+  - An edited comment is read again. A deleted comment, or one edited into something unreadable, loses its credit.
+  - The credits written by hand before v5 (those without a `comment`) stay as they are.
+  - It writes `brain/credits.json` only when something changed.
+  - It answers each version of a comment of Roman's once. The answer starts with "Merge (an AI) writes:", says what was booked or how to write the line, and carries the mark and a hidden key `re:<id>@<updatedAt>`. Because the key is on the issue itself, there is no state file. It answers at most 10 comments a poll.
+- Health: under v5, `spend.quest` holds `{earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd}`. These come from `questMoney`, which calls `questSummary` itself. A test pins that they equal each sample world's `now.json`. With v5 off the field is absent.
+
 ## Needs from other lanes
 
 - **Lane B, `tick/context.ts:149`:** `credits: readonly Credit[]` becomes `credits: Money` (`import type { Money } from '../budget.ts'`). After that, lane C swaps `readCredits(dir)` for `readMoney(dir)` in `readWorld`, with `WorldFiles.credits: Money`. Asked of the coordinator; until then readWorld is unchanged.
 - **Lane B, `serve.ts:146`:** `readCredits(dir)` becomes `readMoney(dir)`, imported from `./credits.ts`.
 - **Lane F, `builds/session-job.ts:53`:** `readCredits(dir)` becomes `readMoney(dir)`, imported from `../credits.ts`.
+- **Lane B, the poll:** `{module: 'credits.ts', function: 'syncLedger', list: V5_INTAKE, position: first}`. Call it as `await syncLedger({ issues: t.deps.issues, dir: t.dir })` when `issues` is set, `v5.on` is true and Merge is awake or asleep (it calls no model). Run it every 5 minutes on the loop's clock, not every tick. If it throws (GitHub is down), log a note and go on; the next poll retries. Its file change goes into the server's commit like every other.
 - **Callers of the v5 kinds (lanes A, B and F):** take the model from `modelFor(kind, t.budget, t.credits)`. Do not name it. The answer to a hint is a `reply` on Haiku (decided 4.3), and its caller names Haiku.
 
 ## Schema additions
 
-None yet. Slice 3 adds an optional `Act.reason` (≤140), as the coordinator approved.
+- `Health.spend.quest` (optional, strict): the month's money by kind under v5. It is added in slice 2.
+- Slice 3 adds an optional `Act.reason` (≤140), as the coordinator approved.
 
 ## Chosen by lane C
 
 - A search's $0.01 is added after the batch discount, so a batch never halves it.
 - `readMoney` falls back to the plain list when `mind/config.json` does not parse. This matches `readMindConfig`, where a broken config leaves every switch off.
 - An unset time zone reads as UTC, the schema's default for `forkling.json`.
+- Ledger amounts above $9,999.99 are refused as a typo. An `earned` line must name where.
+- The source of a gift is `roman`, and the source of spent money is `surplus`.
+- A ledger comment that cannot be read is answered once, with the three forms, and books nothing.

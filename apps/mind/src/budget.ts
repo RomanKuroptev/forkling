@@ -1,4 +1,4 @@
-import { BudgetLedger, earnedCapRaiseUsd, monthMoney, type BudgetCall, type Credit } from '@forkling/schema'
+import { BudgetLedger, earnedCapRaiseUsd, monthMoney, questSummary, type BudgetCall, type Credit, type QuestSummary } from '@forkling/schema'
 import { localDate } from '@forkling/sim'
 import type { V5_CALL_KINDS } from './llm.ts'
 
@@ -85,6 +85,15 @@ const creditsOf = (money: Money): readonly Credit[] => ('v5' in money ? money.cr
 export function effectiveCapUsd(ledger: Pick<BudgetLedger, 'capUsd' | 'month'>, money: Money = [], month: string = ledger.month): number {
   const extra = 'v5' in money ? monthMoney(money.credits, month, money.timezone).giftsUsd + earnedCapRaiseUsd(money.credits, month, money.timezone) : money.filter((c) => c.at.slice(0, 7) === month).reduce((n, c) => n + c.usd, 0)
   return Math.round((ledger.capUsd + extra) * 1e8) / 1e8
+}
+
+/** The money half of `questSummary` (decided 10.1): what health shows under v5, from the one source. */
+export type QuestMoney = Pick<QuestSummary, 'earnedUsd' | 'rentUsd' | 'ownUsd' | 'giftsUsd' | 'spentUsd' | 'capRaiseUsd'>
+
+/** The quest's money at `ms`, taken from `questSummary` itself so that health, `now.json` and the site never disagree. */
+export function questMoney(money: CapMoney, ms: number): QuestMoney {
+  const q = questSummary({ forkling: { timezone: money.timezone }, credits: money.credits, proposals: [], projects: [], goals: {} }, { ms })
+  return { earnedUsd: q.earnedUsd, rentUsd: q.rentUsd, ownUsd: q.ownUsd, giftsUsd: q.giftsUsd, spentUsd: q.spentUsd, capRaiseUsd: q.capRaiseUsd }
 }
 
 /** What the credits add to this month's cap, in dollars (zero with none). */
