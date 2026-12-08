@@ -177,19 +177,6 @@ Code enforces what code can: the blocklist, the address check, the adapters' lim
 6. **Merge sees its project.** Every build session can open the project in a phone-sized browser inside the sandbox and look at pictures of it. A session that never looked is marked in its result.
 7. **The big work.** Merge keeps one project marked as its big work, named in its long goal. It may change which, with a reason in the logbook. On a day when the rent has no next step, the big work is the next step.
 
-### 6.6 Roman's hints
-
-Roman wants to be able to push Merge softly in a direction (8 December). He does it in words, not in code or prompts.
-
-1. Roman writes a comment on the pinned hints issue: an idea, a doubt, something he noticed. One or two sentences.
-2. The server passes it to Merge as data, marked as from Roman, at the next decide call. It is information, like a visitor's note: Merge weighs it and may say no.
-3. **Merge answers every hint** within three days, in at most 60 words on the same issue: what it checked and what it will do, or why not. The logbook may tell it ("Roman suggested ads. I checked: ...").
-4. A hint never changes a rule, a limit or a power, and never skips the fact check. Those stay with labels and written decisions.
-5. The site shows hints and answers on the quest page, so a visitor can see what came from Roman and what was Merge's own.
-6. At most three hints a week are passed on; more wait. This keeps the days Merge's own.
-
-In the simulated week this worked with one hint: Merge checked Roman's ads idea against a real page, declined it with a reason and kept the finding as a belief.
-
 ### 6.5 The models
 
 Roman's judgement (6 December): finding and judging ways to earn, and planning the work, need a very good model; building from a good plan does not.
@@ -216,6 +203,19 @@ Roman's judgement (6 December): finding and judging ways to earn, and planning t
 | One pinned hints issue | The server, once | Comments a hint in his own words, when he has one (6.6) |
 
 The server reads the answers; it never acts on any other text in an issue. A comment is passed to Merge as data.
+
+### 6.6 Roman's hints
+
+Roman wants to be able to push Merge softly in a direction (8 December). He does it in words, not in code or prompts.
+
+1. Roman writes a comment on the pinned hints issue: an idea, a doubt, something he noticed. One or two sentences.
+2. The server passes it to Merge as data, marked as from Roman, at the next decide call. It is information, like a visitor's note: Merge weighs it and may say no.
+3. **Merge answers every hint** within three days, in at most 60 words on the same issue: what it checked and what it will do, or why not. The logbook may tell it ("Roman suggested ads. I checked: ...").
+4. A hint never changes a rule, a limit or a power, and never skips the fact check. Those stay with labels and written decisions.
+5. The site shows hints and answers on the quest page, so a visitor can see what came from Roman and what was Merge's own.
+6. At most three hints a week are passed on; more wait. This keeps the days Merge's own.
+
+In the simulated week this worked with one hint: Merge checked Roman's ads idea against a real page, declined it with a reason and kept the finding as a belief.
 
 ## 7. The front page
 
