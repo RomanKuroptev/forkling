@@ -30,8 +30,9 @@ const QUEST_KINDS: ReadonlySet<string> = new Set(['propose', 'scout', 'factcheck
 
 /** Every call to a model goes through here, so every one meets the same guards: prompt size, dry run, key, budget. */
 export function makeAsk(t: Tick): Ask {
-  return async (kind, model, user, schema, maxTokens = DECIDE_MAX_TOKENS) => {
-    const { deps, system, notes } = t
+  return async (kind, model, user, schema, maxTokens = DECIDE_MAX_TOKENS, opts = {}) => {
+    const { deps, notes } = t
+    const system = opts.system ?? t.system
     // A thought tick and a reflection run on their own clocks: their failures and times must not hold back or restart the decide cool-down.
     // Spec v5: the quest's own calls run on their own clocks too (the review of #543); a failed one never holds back a decide call.
     const decides = kind !== 'thought' && kind !== 'reflection' && !QUEST_KINDS.has(kind)
