@@ -78,3 +78,15 @@ describe('where a screen loads its picture from', () => {
     expect(worldFileUrl({ ref: { owner: 'a', repo: 'b' }, sha: 'abc' }, '../x.png', null)).toBeNull()
   })
 })
+
+describe('a project on a screen (spec v5 8.3)', () => {
+  it('shows the newest picture of the project, else its title', () => {
+    const place = workshop()
+    place.exhibits[0] = { ...place.exhibits[0]!, kind: 'project', ref: 'projects/pocket-toy', label: 'Pocket Toy: a toy' }
+    const withShot = screenFaces([place], kit, () => 0, new Set(), new Map([['pocket-toy', 'projects/pocket-toy/shots/4.png']])).find((f) => f.exhibitId === 'screen-with-thumb')!
+    expect(withShot.picture).toBe('projects/pocket-toy/shots/4.png')
+    const without = screenFaces([place], kit, () => 0, new Set()).find((f) => f.exhibitId === 'screen-with-thumb')!
+    expect(without.picture).toBeNull()
+    expect(without.title).toBe('Pocket Toy')
+  })
+})

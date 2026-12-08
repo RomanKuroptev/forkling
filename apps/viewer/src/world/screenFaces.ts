@@ -24,6 +24,9 @@ export interface ScreenFace {
 /** A work ref the picture path may be made from: `works/<id>`, nothing that climbs out. The refs are data. */
 const WORK_REF = /^works\/([a-z0-9][a-z0-9-]*)$/
 
+/** A project ref: `projects/<id>`. */
+const PROJECT_REF = /^projects\/([a-z0-9][a-z0-9-]*)$/
+
 /** A work's label often starts with its title ("Two Lamps Taking Turns: two lamps in a dark room..."); else the label is the words. */
 function titleOf(label: string): string {
   const head = /^([^:]{1,60}):\s/.exec(label)?.[1]?.trim()
@@ -32,16 +35,18 @@ function titleOf(label: string): string {
 
 /**
  * A face for every work or done project on a screen slot of a place: the work's thumbnail when the repo has one (`thumbs`, ids
- * from `works/<id>/thumb.png`), else its title. Before this a screen was only a lit panel in the palette's glow colour, so the
+ * from `works/<id>/thumb.png`; for a project, `shots`, its newest screenshot by project id), else its title. Before this a screen was only a lit panel in the palette's glow colour, so the
  * Workshop showed four plain blue boxes (issues 352, 341, 362).
  */
-export function screenFaces(places: readonly Place[], kit: Kit, baseOf: (place: Place) => number, thumbs: ReadonlySet<string>): ScreenFace[] {
+export function screenFaces(places: readonly Place[], kit: Kit, baseOf: (place: Place) => number, thumbs: ReadonlySet<string>, shots: ReadonlyMap<string, string> = new Map()): ScreenFace[] {
   const out: ScreenFace[] = []
   for (const place of places) {
     for (const spot of exhibitSpots(place, kit, baseOf(place))) {
       const e = spot.exhibit
       if (spot.slotKind !== 'screen' || (e.kind !== 'work' && e.kind !== 'project')) continue
       const id = e.kind === 'work' && e.ref ? WORK_REF.exec(e.ref)?.[1] : undefined
+      // A project on a screen shows the newest picture of its last runs (spec v5 8.3), when the repo has one.
+      const project = e.kind === 'project' && e.ref ? PROJECT_REF.exec(e.ref)?.[1] : undefined
       const [x, y, z] = spot.position
       out.push({
         key: `${place.id}/${e.id}`,
@@ -50,7 +55,7 @@ export function screenFaces(places: readonly Place[], kit: Kit, baseOf: (place: 
         position: [x + Math.sin(spot.rotY) * OUT, y, z + Math.cos(spot.rotY) * OUT],
         rotY: spot.rotY,
         size: [SCREEN_FACE.w, SCREEN_FACE.h],
-        picture: id && thumbs.has(id) ? `works/${id}/thumb.png` : null,
+        picture: id && thumbs.has(id) ? `works/${id}/thumb.png` : project ? (shots.get(project) ?? null) : null,
         title: titleOf(e.label),
       })
     }
