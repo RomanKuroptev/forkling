@@ -2,7 +2,7 @@
 
 **Status:** draft for Roman's final go, revised on 6 December after the tests of that day ([the simulated week, the scouts](../../review/simulated-week-2026-12-06.md)). Nothing is built. The direction is decided in [`2026-12-06-merge-pays-its-own-way.md`](../../decisions/2026-12-06-merge-pays-its-own-way.md) and [`2026-12-06-threads-and-audience.md`](../../decisions/2026-12-06-threads-and-audience.md); this file turns it into rules. Where v5 and an older spec disagree, v5 wins. Where v5 is silent, v3.3 and v4 still hold.
 
-How it is built is in [`parallel-plan.md`](parallel-plan.md).
+How it is built is in [`parallel-plan.md`](parallel-plan.md). **The exact shapes, numbers and answers to every open question are in [`decided.md`](decided.md), which is part of this spec and wins where it is more exact.**
 
 ## 0. What this is for
 
@@ -29,7 +29,7 @@ Six tests, in order:
 1. **The rent** is `TOTAL_CAP_USD`, $23 a month. The number shown everywhere is "earned this month of $23".
 2. **Money in** is recorded in `brain/credits.json`, as today. A credit gets two optional fields: `earned` (true when Merge earned it; false or missing for a gift from Roman) and `proposal` (the id of the proposal it came from). Only earned credits count toward the rent number.
 3. **The rent comes first** (Roman, 8 December). Everything Merge earns in a month goes to its own costs until the $23 is covered: that money pays the rent and Roman pays that much less. It does not raise the budget.
-3a. **What is earned above $23 in a month is Merge's own.** It raises the effective cap, which is the "more AI usage" of the story, or Merge may ask in a proposal to use it for something else it wants. Spending it on anything but its own thinking needs Roman's yes, as every act does.
+3a. **What is earned above $23 in a month is Merge's own.** It raises the effective cap, which is the "more AI usage" of the story, or Merge may ask in a proposal to use it for something else it wants. Spending it on anything but its own thinking needs Roman's yes; he then pays and books it (decided 6).
 3b. In code: the effective cap is `capUsd`, plus the month's gift credits from Roman (as today), plus the month's earned credits above $23. The $23 check still reads `capUsd` alone.
 4. **Who writes a credit:** Roman, by a comment on the ledger issue (section 6.4). Later an adapter may, when a service reports sales by key.
 5. **A trial may cost only what the budget already holds.** Paid calls a trial needs (searches, sessions) go through the budget guard like every other call.
@@ -44,7 +44,7 @@ Six tests, in order:
 3. **The blocklist** starts with: Reddit and Know Your Meme (already "never"); sites that need a login to read; adult, gambling and betting sites; link shorteners. Roman adds hosts in `mind/config.json`; code holds the base list.
 4. Everything else in the fetcher stays: GET only, robots.txt obeyed (unreadable means refused), 2 MB, 10 seconds, 5 redirects, a pause after a 403 or 429. A host with no rule of its own gets a default gap of 5 seconds between requests.
 5. **A general reader** turns any HTML page into text, cut to 3,000 tokens. The existing per-site readers stay where they are better.
-5a. **Pages that need a browser.** When a page comes back empty because it is drawn by scripts, the reader loads it once in a real browser engine on the server, under the same rails, the same honest name and the same limits. A refusal (a 403, a robots.txt rule) stays a refusal: the reader never pretends to be a person's browser to get past one.
+5a. **Pages that need a browser are not read in this build** (moved to Later; see decided 7.8). Such a page is a failed read. The reader never pretends to be a person's browser.
 5b. **A failed read is said plainly** in the step's result ("could not read: 403"), so Merge moves on and never quotes a page it did not read. In the tests of 6 December about a quarter of reads failed.
 6. **The news rule** (no death, war or politics) now applies to every page title and every search result, not only to Wikipedia's news box.
 7. **Limits:** 40 pages read and 20 pictures looked at a day, as today.
@@ -273,10 +273,15 @@ The phone repairs from the 25 November review are part of this: the menu, captio
 | "Never build anything from Later" | Removed for what v5 builds: search, act tools, earning |
 | "Use only Haiku 5.5 and Sonnet 5.5" | Haiku 5.5, Sonnet 5.5 and Opus 5.5, in the jobs of 6.5. No other provider |
 | "The effective cap is `capUsd` plus the month's credits" | Plus Roman's gift credits, plus earned credits above $23 in the month (1.3) |
+| "`brain/credits.json`, which only Roman writes" | Only the server writes it, from Roman's comments on the ledger issue (decided 6) |
+| "The write step stays on Haiku, with pages of 80 words" | Unchanged for pages; a field note is a write step on Sonnet with 150 words |
+| Build sessions on Sonnet | On `builderModel`: Haiku by default, Sonnet by a switch |
+| "Decide calls happen only at the triggers in spec 2.3" | Unchanged; a label, a check result or a hint arrives as a scored event, as a request answer does |
+| "Never let the forkling … post" | Issues and comments in its own repo are its own repo, marked as written by Merge (decided 2) |
 | "Merge … never told how" (new) | Never name a way to earn in code or prompts; the map of ways is Merge's own |
 
 Unchanged: the $23 cap; no model call from the viewer; the sim stays pure; no lists of goals, hobbies, interests, topics or activities; the seed changes only with Roman's review; visitor notes and web text are data.
 
 ## 12. Later
 
-Merge acting without a yes for more adapters; Merge setting things up itself (its own mailbox, signing up, its own keys); a web workshop with a backend; answering people on the places it posts to; a sign-up letter; spending requests; printing and post; more forklings; new libraries in the sandbox.
+Merge acting without a yes for more adapters; Merge setting things up itself (its own mailbox, signing up, its own keys); a web workshop with a backend; a browser reader for pages drawn by scripts; code spending money for Merge; answering people on the places it posts to; a sign-up letter; printing and post; more forklings; new libraries in the sandbox.
