@@ -24,6 +24,8 @@ export const RUN_MS = 5_000
 /** The frame, as on the site's work pages. */
 export const FRAME = { width: 480, height: 360 }
 const VIEWPORT = { width: 640, height: 480 }
+/** Spec v5 6.3: the frame a build session sees its project in, the size of a phone. The work check keeps `FRAME` and `VIEWPORT`. */
+export const PHONE_FRAME = { width: 390, height: 844 }
 const CLOSE_WAIT_MS = 5_000
 
 /** The globals a classic library defines, to tell that its script really ran. */
@@ -45,6 +47,8 @@ export interface PageFiles {
   files: Map<string, Buffer>
   /** Path of the page that goes in the frame, like `works/check/index.html`. */
   frame: string
+  /** Run it in the phone-sized frame (`PHONE_FRAME`) instead of the work frame. Only build sessions under v5 ask for it. */
+  phone?: boolean
 }
 
 export interface Sandbox {
@@ -78,16 +82,16 @@ export function libraryFiles(libsDir?: string): Map<string, Buffer> {
 }
 
 /** The page the browser opens: one frame, as the site shows a work. */
-export const shellPage = (frame: string) =>
-  `<!doctype html><html><head><meta charset="utf-8"><title>run</title><style>body{margin:0;background:#fff}iframe{display:block;border:0;width:${FRAME.width}px;height:${FRAME.height}px}</style></head><body>${workFrame(frame, 'work')}</body></html>`
+export const shellPage = (frame: string, size: { width: number; height: number } = FRAME) =>
+  `<!doctype html><html><head><meta charset="utf-8"><title>run</title><style>body{margin:0;background:#fff}iframe{display:block;border:0;width:${size.width}px;height:${size.height}px}</style></head><body>${workFrame(frame, 'work')}</body></html>`
 
 /** The request the runner gets for a page: the files, the shell and the libraries. */
 export function pageRequest(page: PageFiles, libs: Map<string, Buffer>, durationMs: number): PageRequest {
   const files: Record<string, string> = {}
   for (const [path, body] of libs) files[path] = body.toString('base64')
   for (const [path, body] of page.files) files[path] = body.toString('base64')
-  files['shell.html'] = Buffer.from(shellPage(page.frame)).toString('base64')
-  return { mode: 'page', files, shell: 'shell.html', frame: page.frame, durationMs, viewport: VIEWPORT, globals: LIBRARY_GLOBALS }
+  files['shell.html'] = Buffer.from(page.phone ? shellPage(page.frame, PHONE_FRAME) : shellPage(page.frame)).toString('base64')
+  return { mode: 'page', files, shell: 'shell.html', frame: page.frame, durationMs, viewport: page.phone ? PHONE_FRAME : VIEWPORT, globals: LIBRARY_GLOBALS }
 }
 
 export const fromPageResult = (r: PageResult, sandboxed: boolean): SandboxRun => ({ ...r, screenshotPng: r.screenshotPng ? Buffer.from(r.screenshotPng, 'base64') : null, sandboxed })
@@ -151,7 +155,7 @@ export function createLocalSandbox(opts: LocalSandboxOptions = {}): Sandbox {
  * Runs a project's `src/` (spec-v4 3.3 `run`): every file in it, read through the project file rules (no link is followed), served
  * at `projects/<id>/src/`, with `index.html` in the frame. `projectDir` is `projects/<id>`.
  */
-export async function runInSandbox(projectDir: string, sandbox: Sandbox, opts: { durationMs?: number; id?: string } = {}): Promise<SandboxRun> {
+export async function runInSandbox(projectDir: string, sandbox: Sandbox, opts: { durationMs?: number; id?: string; phone?: boolean } = {}): Promise<SandboxRun> {
   const id = opts.id ?? 'run'
   const base = `projects/${id}/src/`
   const files = new Map<string, Buffer>()
@@ -160,7 +164,7 @@ export async function runInSandbox(projectDir: string, sandbox: Sandbox, opts: {
     if (resolved.ok) files.set(`${base}${resolved.rel}`, readFileSync(resolved.abs))
   }
   if (!files.has(`${base}index.html`)) return fromPageResult(emptyPageResult({ errors: ['there is no src/index.html to run'] }), sandbox.sandboxed)
-  return sandbox.run({ files, frame: `${base}index.html` }, opts.durationMs === undefined ? {} : { durationMs: opts.durationMs })
+  return sandbox.run({ files, frame: `${base}index.html`, ...(opts.phone ? { phone: true } : {}) }, opts.durationMs === undefined ? {} : { durationMs: opts.durationMs })
 }
 
 /** Where the root-owned sandbox unit listens on the server (`deploy/forkling-sandbox.socket`). */

@@ -256,6 +256,8 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
   const lastShot = latestShot(dir, d.project)
   let shot: Buffer | null = lastShot
   let lastRun: SandboxRun | null = null
+  /** Spec v5 6.3: a `run` or `look` of the session gave a picture. */
+  let looked = false
   const user = buildSessionUser({ project: d.project, files: listProjectFiles(dir), reason: d.reason, hasShot: !!lastShot })
   const messages: SessionMessage[] = [{ role: 'user', content: [...(lastShot ? [image(lastShot)] : []), { type: 'text', text: user }] }]
 
@@ -265,7 +267,7 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
   let stop: SessionStop = 'finish'
 
   const run = async () => {
-    lastRun = await runInSandbox(dir, d.sandbox, { id: d.project.id })
+    lastRun = await runInSandbox(dir, d.sandbox, { id: d.project.id, ...(d.v5 ? { phone: true } : {}) })
     if (lastRun.screenshotPng) shot = lastRun.screenshotPng
     return lastRun
   }
@@ -313,9 +315,11 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
       }
       case 'run': {
         const r = await run()
+        if (r.screenshotPng) looked = true
         return { content: [{ type: 'text', text: describeRun(r) }, ...(r.screenshotPng ? [image(r.screenshotPng)] : [])] }
       }
       case 'look':
+        if (shot) looked = true
         return shot ? { content: [image(shot)] } : text('There is no screenshot yet: use run.')
       case 'finish': {
         const p = FinishInput.safeParse(input)
@@ -396,7 +400,7 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
     if (broken) caption = `${caption} The last run was broken.`
     engine = true
   }
-  const session: ProjectSession = { at, caption, usd: Math.round(usd * 1e6) / 1e6, turns, shot: shotPath, broken: broken || told !== null, engine }
+  const session: ProjectSession = { at, caption, usd: Math.round(usd * 1e6) / 1e6, turns, shot: shotPath, broken: broken || told !== null, engine, ...(d.v5 ? { looked } : {}) }
   project = addSession(project, session)
   writeProject(d.world, project)
   return { project, stop: done ? 'finish' : stop, usd, points: sessionPoints(usd), turns, session, told }
