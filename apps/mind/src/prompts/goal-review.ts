@@ -77,7 +77,7 @@ function questSection(q: GoalReviewV5): string[] {
     '## The rent and the big work',
     `${q.day ? (q.day > 30 ? 'The quest is in review. ' : `It is day ${q.day} of 30. `) : ''}This month you have earned ${dollars(q.earnedUsd)} toward the rent; Roman still pays ${dollars(q.rentUsd)}.`,
     '<data source="quest">',
-    ...(q.trials.length > 0 ? q.trials.map((t) => defang(`Trial, day ${t.day} of 30: ${t.title}. Measure: ${t.measure}`)) : ['No trial is running.']),
+    ...(q.trials.length > 0 ? q.trials.map((t) => defang(`Trial, ${t.day > 30 ? 'in review' : `day ${t.day} of 30`}: ${t.title}. Measure: ${t.measure}`)) : ['No trial is running.']),
     ...(q.waiting ? [defang(`Waiting for Roman: ${q.waiting}`)] : []),
     ...(q.bigWork ? [defang(`Big work: ${q.bigWork.name} (id ${q.bigWork.id}). Aim: ${q.bigWork.aim}`), ...(q.bigWork.sessions.length > 0 ? q.bigWork.sessions.map((s) => defang(`  ${s}`)) : ['  No session yet.'])] : ['No project is marked as the big work.']),
     ...(q.projects.length > 0 ? [defang(`Projects you are building: ${q.projects.map((p) => `${p.name} (id ${p.id})`).join(', ')}`)] : []),
