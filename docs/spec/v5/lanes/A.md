@@ -27,7 +27,7 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
 
 ## What other lanes import
 
-- **Lane B (fact check):** `createFetcher({ open: { blocklist, selfAddresses } })` from `web/fetch.ts` is the fetch that passes the rails. `readFullText(fetcher, url): Promise<{ url, title, text }>` from `web/sources/general.ts` (also exported from `web/sources/index.ts`) gives the whole cleaned page with no 3,000-token cut, up to the 2 MB limit; it throws a `WebError`, and `plainFailure(error)` from `web/fetch.ts` says it in plain words ("could not read: 403"). Lane B counts its own 15 check fetches a day.
+- **Lane B (fact check):** `createFetcher({ open: { blocklist, selfAddresses } })` from `web/fetch.ts` is the fetch that passes the rails. `readFullText(fetcher, url): Promise<{ url, title, text }>` from `web/sources/general.ts` (also exported from `web/sources/index.ts`) gives the whole cleaned page (up to 1 MiB of it) with no 3,000-token cut, for code to look for a quote in. **Its text never goes to a model whole:** a model is shown only `quoteWindow(text, quote, tokens = 1500)`, about 1,500 tokens around the quote (null when the quote is not there). It throws a `WebError`, and `plainFailure(error)` from `web/fetch.ts` says it in plain words ("could not read: 403"). Lane B counts its own 15 check fetches a day.
 - **Lane H:** from `web/address.ts`: `type Resolver = (host: string) => Promise<string[]>`, `isPublicAddress(ip)`, `staticResolver(map)`. `FetcherOptions.resolver` takes the fake resolver, and `FetcherOptions.fetchImpl` takes recorded pages for any host. With `open` set, the address check runs before every hop (robots.txt and pictures too), and `fetchImpl(url, init)` is called only after it passes. Pass `shared: createSharedWebState()` for a run of its own, or leave it out to share the process's state.
 
 ## Chosen by lane A
@@ -41,11 +41,15 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
 - On the open web robots.txt is obeyed for the `forkling` group (else `*`), and also for every group that names `claude-user`, `claudebot` or `anthropic-ai` exactly. A 404 or 410 means no rules.
 - The shared state keeps robots.txt for at most 500 hosts, dropping the oldest.
 - `pausedHosts` keeps the 200 pauses that end last.
-- The general reader takes the text, the links and the pictures from the page's first `<article>`, else `<main>`, else `<body>`, so menus and footers stay out. The `og:image` comes first among the pictures. Pictures carry no licence the code can read, so they can be looked at, never kept.
+- The general reader reads at most 512 KiB of a page, in one linear scan (`web/html-scan.ts`): a hostile page cannot hold up the mind (a 2 MB page of hostile markup reads in well under a second). The allowlisted readers keep `htmlToText` and clean exactly as before. It takes the text, the links and the pictures from the page's first `<article>`, else `<main>`, else `<body>`, so menus and footers stay out. The `og:image` comes first among the pictures. Pictures carry no licence the code can read, so they can be looked at, never kept. Links lose their tracking parameters.
+- Hidden text is dropped with its element: the `hidden` attribute, `aria-hidden="true"`, and an inline style with `display: none` or `visibility: hidden`. **Not caught:** text with no size, text the colour of its background, and text hidden by a stylesheet rule; such text could still become a word-for-word quote.
+- A response with no Content-Type is a page only when its bytes start like HTML. The page is decoded in the `charset=` of its Content-Type, or UTF-8 when it names none or one the runtime does not know.
+- A page whose few words only ask for JavaScript (or a browser check) is a failed read, "could not read: the page came back empty", not a skipped short page.
+- On the open web the read prompt puts the links' texts in a `<links>` data block too, and the system's data rule names both blocks (`DATA_RULE_OPEN`); an item says it is from the open web with `open: true`. An allowlisted page's prompt is byte for byte as before (the golden prompts are unchanged).
 - A general page is tier `reference` (a fact may be kept with its evidence). Plain text is read as it is, with no links. Any other content type is "not a page of text".
 - The full-text mode cleans the whole page, not only its main part, because a quote may sit anywhere on it.
 - On the open web a host's own adapter still reads the addresses it knows (a Wikipedia article, a GitHub repository); any other address on that host goes to the general reader.
-- A failed read on the open web is written in the trail and the step's result in plain words, from `plainFailure`. On the allowlist path the old wording stays.
+- A failed read on the open web is written in the trail and the step's result in plain words, from `plainFailure`; an error that is not a `WebError` is only "could not read: the page could not be read", so no message of its own reaches the public repo. On the allowlist path the old wording stays.
 - `apps/qa/src/sources` gains `sources.never-blocked`: reddit.com, redd.it and knowyourmeme.com (and their `www.`) must be refused by the blocklist.
 - Prediction markets with real money (polymarket.com, kalshi.com) are in the betting group, after spec v5 5 ("for now" rule 2).
 

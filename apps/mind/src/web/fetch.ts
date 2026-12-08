@@ -134,7 +134,8 @@ export interface Fetcher {
  * that is not a `WebError` is "could not read" with its message.
  */
 export function plainFailure(error: unknown): string {
-  if (!(error instanceof WebError)) return `could not read: ${((error as Error)?.message ?? 'unknown').slice(0, 120)}`
+  // Any other error's message could carry anything (a path, a host's words), and this line goes into the public repo.
+  if (!(error instanceof WebError)) return 'could not read: the page could not be read'
   switch (error.code) {
     case 'http':
       return `could not read: ${error.status ?? 'an error'}`

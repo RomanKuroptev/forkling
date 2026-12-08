@@ -36,6 +36,8 @@ export interface Item {
    * and non-empty, not by its word count (`readable` in `skip.ts`). Code is text here and never run outside the sandbox unit.
    */
   code?: string
+  /** From the open web (the general reader or a search, spec v5): its words, link texts included, are anyone's, and the read prompt wraps them all as data. */
+  open?: true
 }
 
 /** Only links the code may read (or that `ok` accepts), each once, at most `max`. Anything else is dropped, so the model is never offered it. */
