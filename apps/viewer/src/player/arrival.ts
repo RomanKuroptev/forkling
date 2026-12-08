@@ -1,11 +1,13 @@
 import type { Place } from '@forkling/schema'
-import { DOOR_HALF, isWalkable, lineOfSight, onQuestBoard, placeCentre, toLandPlace, type BodyWorld, type Point2, type QuestBoardSpot } from '@forkling/sim'
+import { isWalkable, lineOfSight, onQuestBoard, placeCentre, toLandPlace, type BodyWorld, type Point2, type QuestBoardSpot } from '@forkling/sim'
 
 /** Where a visitor first stands, and the way it faces (radians, 0 along +z, as `Player` reads it). */
 export interface Arrival {
   x: number
   z: number
   yaw: number
+  /** Radians up from level (negative looks down), so Merge sits in the middle of the first view, not at its foot. */
+  pitch: number
 }
 
 /** The nearest and the furthest the visitor starts from Merge, outdoors (meters; spec v5 8.1 says a few metres). */
@@ -15,10 +17,12 @@ export const ARRIVAL_MAX = 5
 const FLAT = 0.25
 /** How far past Merge the view is looked at for buildings (it should show sky and land, look.md). */
 const VIEW_PAST = 12
+/** How far the eyes are above Merge's middle (meters): the first view tilts down toward it. */
+const EYE_ABOVE_MERGE = 1
 /** Open ground kept from every footprint and from the board (meters). */
 const CLEAR = 1
-/** How far in front of a place's front wall the visitor stands at its door: far enough to see the whole front under its sky, with Merge through the doorway (meters). */
-const DOOR_STAND = 8
+/** How far in from a place's front edge the visitor stands at its door: the doorway's step, inside the wall ring (meters). */
+const DOOR_STAND = 0.4
 
 type Rect = { x0: number; x1: number; z0: number; z1: number }
 
@@ -38,20 +42,21 @@ export function placeAt(places: readonly Place[], p: Point2): Place | null {
 
 /**
  * Where a visitor stands to meet Merge (spec v5 8.1, decided 11.4). Pure.
- * - Merge inside a place: that place's door, just outside the doorway, facing in.
+ * - Merge inside a place: that place's doorway (on its step), turned toward Merge.
  * - Otherwise a flat, walkable cell 3 to 5 m from Merge, outside every footprint and the quest board, facing Merge; among those the
  *   one whose view past Merge meets the fewest buildings (so the picture has sky and land), then the nearest to 4 m. Same input,
  *   same answer.
  * Null when no such cell exists; the caller keeps the old start then.
  */
-export function arrivalNear(o: { merge: Point2; places: readonly Place[]; world: Pick<BodyWorld, 'grid' | 'heightAt'>; board: QuestBoardSpot | null }): Arrival | null {
-  const { merge, places, world, board } = o
+export function arrivalNear(o: { merge: Point2; places: readonly Place[]; world: Pick<BodyWorld, 'grid' | 'heightAt'>; board: QuestBoardSpot | null; heading?: number }): Arrival | null {
+  const { merge, places, world, board, heading } = o
   const here = placeAt(places, merge)
   if (here) {
     const [cx, cz] = placeCentre(toLandPlace(here))
     const front = cz + here.exterior.footprint[1] / 2
-    const spot = { x: cx, z: front + DOOR_STAND }
-    if (Math.abs(spot.x - cx) <= DOOR_HALF) return { ...spot, yaw: Math.PI }
+    // In the doorway, on its step (inside the front wall's ring), turned toward Merge: its face is in the first view.
+    const spot = { x: cx, z: front - DOOR_STAND }
+    if (isWalkable(world.grid, spot.x, spot.z)) return { ...spot, yaw: yawToward(spot, merge), pitch: 0 }
   }
   const rects = places.map((p) => rectOf(p, CLEAR))
   const open = (x: number, z: number) => isWalkable(world.grid, x, z) && !rects.some((r) => inside(r, x, z)) && !(board && onQuestBoard(board, x, z, CLEAR))
@@ -74,8 +79,10 @@ export function arrivalNear(o: { merge: Point2; places: readonly Place[]; world:
         const pz = z + Math.cos(yaw) * (radius + s)
         if (rects.some((q) => inside(q, px, pz))) blocked++
       }
-      const score = blocked * 10 + Math.abs(radius - 4) + r * 0.01
-      if (!best || score < best.score) best = { a: { x, z, yaw }, score }
+      // Merge's face is readable from the front: a cell in front of it is worth more than one behind it.
+      const off = heading === undefined ? 0 : Math.abs(Math.atan2(Math.sin(ang - heading), Math.cos(ang - heading)))
+      const score = blocked * 10 + off * 4 + Math.abs(radius - 4) + r * 0.01
+      if (!best || score < best.score) best = { a: { x, z, yaw, pitch: -Math.atan2(EYE_ABOVE_MERGE, radius) * 0.8 }, score }
     }
   }
   return best?.a ?? null
