@@ -1,5 +1,7 @@
 import type { SearchResult } from '@forkling/schema'
 import type { Usage } from '../budget.ts'
+import { writeText } from '../world.ts'
+import { proposalClockStep } from '../proposals/steps.ts'
 import type { SystemBlock, UserBlock } from '../prompts.ts'
 import type { Tick, TickDeps } from './context.ts'
 
@@ -17,7 +19,10 @@ export type V5Step = (t: Tick) => void | Promise<void>
  * Code-only steps that take in what arrived since the last tick, before the plan is looked at (`route`): Roman's labels and comments,
  * check results, hints, ledger comments, act states. No model call here.
  */
-export const V5_INTAKE: V5Step[] = []
+export const V5_INTAKE: V5Step[] = [
+  // Lane B: what time alone does to proposals (decided 3.2.7, 3.2.9).
+  proposalClockStep,
+]
 
 /** Steps that do the work of a step that landed (after the reply step): propose, the map, field notes, acts. */
 export const V5_WORK: V5Step[] = []
@@ -34,6 +39,13 @@ export const v5On = (t: Pick<Tick, 'config'>): boolean => t.config.v5.on
 export async function runV5(t: Tick, steps: readonly V5Step[]): Promise<void> {
   if (!v5On(t)) return
   for (const step of steps) await step(t)
+}
+
+/** Writes the files the v5 steps queued, last one per path winning. Nothing in a dry run. Returns the paths that changed. */
+export function writeV5(t: Pick<Tick, 'dir' | 'deps' | 'v5Writes'>): string[] {
+  if (t.deps.dryRun || t.v5Writes.length === 0) return []
+  const last = new Map(t.v5Writes.map((w) => [w.path, w.text]))
+  return [...last].filter(([path, text]) => writeText(t.dir, path, text)).map(([path]) => path)
 }
 
 /** What each registered builder gives, the nulls left out. */
