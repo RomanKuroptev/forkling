@@ -34,6 +34,8 @@ export interface GoalReviewInput {
 }
 
 export const GOAL_REVIEW_MAX_TOKENS = 1500
+/** Under v5 the answer also carries `moved` (150 words) and `project`. */
+export const GOAL_REVIEW_MAX_TOKENS_V5 = 2500
 
 /**
  * The user turn of the goal review: every 3 days, between the Sunday reviews, Merge is asked the weekly review's own question about
@@ -73,7 +75,7 @@ const dollars = (n: number) => `$${n.toFixed(2)}`
 function questSection(q: GoalReviewV5): string[] {
   return [
     '## The rent and the big work',
-    `${q.day ? `It is day ${q.day}. ` : ''}This month it has earned ${dollars(q.earnedUsd)} toward the rent; ${dollars(q.rentUsd)} is still paid by Roman.`,
+    `${q.day ? (q.day > 30 ? 'The quest is in review. ' : `It is day ${q.day} of 30. `) : ''}This month you have earned ${dollars(q.earnedUsd)} toward the rent; Roman still pays ${dollars(q.rentUsd)}.`,
     '<data source="quest">',
     ...(q.trials.length > 0 ? q.trials.map((t) => defang(`Trial, day ${t.day} of 30: ${t.title}. Measure: ${t.measure}`)) : ['No trial is running.']),
     ...(q.waiting ? [defang(`Waiting for Roman: ${q.waiting}`)] : []),
@@ -89,9 +91,9 @@ function questSection(q: GoalReviewV5): string[] {
 function v5Tasks(q: GoalReviewV5, hasGoal: boolean): string[] {
   return [
     ...(hasGoal ? [] : ['  (You have no long goal. Say "continue" with no text to go on without one, or "change" with the text of a new one.)']),
-    `- moved: what moved in these days, in at most ${MOVED_WORDS} words: toward the rent, on the big work, and what was only fiddling. Say whether your field notes still serve the story, and how the days were shared between the rent and the big work. Be hard on yourself: name what you only fiddled with. This is a note to your next morning; nothing is changed because of it.`,
+    `- moved: what moved in these days, in at most ${MOVED_WORDS} words: toward the rent, on the big work, and what was only fiddling. Say whether your field notes still say something worth reading about what you are trying, and how the days were shared between the rent and the big work. Be hard on yourself: say plainly what did not move, and name anything you only fiddled with. Do not make up what did not happen. This is a note to your next morning; nothing is changed because of it.`,
     q.bigWork || q.projects.length > 0
-      ? '- project: the id of the project that is your big work from now on (one you are building, from the list above), or null to leave it as it is. If you change it, say why in your reason.'
+      ? `- project: the id of the project that is your big work from now on (one you are building, from the list above), or null to leave it as it is.${hasGoal ? '' : ' (The big work is kept on your long goal, so name one only together with "change".)'} If you change it, say why in your reason.`
       : '- project: null (you have no project to name).',
   ]
 }
