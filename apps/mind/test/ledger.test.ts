@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Credits, type Credit } from '@forkling/schema'
-import { CREDITS_PATH, parseLedgerComment, readCredits, syncLedger } from '../src/credits.ts'
+import { effectiveCapUsd } from '../src/budget.ts'
+import { CREDITS_PATH, parseLedgerComment, readCredits, readMoney, syncLedger } from '../src/credits.ts'
 import { FORKLING_MARK, MERGE_WRITES, type AuthorAssociation, type IssueClient, type IssueComment, type IssueState } from '../src/issues-types.ts'
 
 describe('parseLedgerComment (decided 6.2)', () => {
@@ -20,13 +21,40 @@ describe('parseLedgerComment (decided 6.2)', () => {
     expect(parseLedgerComment('spent 4.00 a domain for the atlas')).toEqual({ kind: 'spent', usd: 4, source: 'surplus', note: 'a domain for the atlas' })
   })
 
-  it('reads only the first line', () => {
-    expect(parseLedgerComment('gift 2\n\nearned 500 nowhere')).toEqual({ kind: 'gift', usd: 2, source: 'roman', note: '' })
+  it('reads the first line, and other lines are a note to Roman only', () => {
+    expect(parseLedgerComment('gift 2\n\nthanks for the winter, and I spent the evening reading')).toEqual({ kind: 'gift', usd: 2, source: 'roman', note: '' })
+  })
+
+  it('books nothing when a second ledger line is anywhere in the comment', () => {
+    for (const body of ['gift 2\n\nearned 500 nowhere', 'earned 3 itch\n> spent 4 x', 'gift 1\n```\nearned 9 itch\n```', 'gift 1\n- earned $5 kofi'])
+      expect(parseLedgerComment(body), body).toBeNull()
   })
 
   it('refuses anything else', () => {
-    for (const body of ['', 'thanks!', 'earned', 'earned 0 itch', 'earned -3 itch', 'earned 1,000 itch', 'earned 3.505 itch', 'earned abc itch', 'paid 3 itch', 'earned 3.5.0 itch', 'earned 100000 itch'])
+    for (const body of [
+      '',
+      'thanks!',
+      'earned',
+      'earned 0 itch',
+      'earned -3 itch',
+      'earned 1,000 itch',
+      'earned 3.505 itch',
+      'earned abc itch',
+      'paid 3 itch',
+      'earned 3.5.0 itch',
+      'earned 100000 itch',
+      'earned 1e9 x',
+      'earned 12 $',
+      'earned 3,50$ kofi',
+      'earned $3,50kofi',
+      '> earned 3.50 itch',
+      '```\nearned 3.50 itch\n```',
+    ])
       expect(parseLedgerComment(body), body).toBeNull()
+  })
+
+  it('reads a comma decimal right after the dollar sign', () => {
+    expect(parseLedgerComment('earned $3,50 kofi')).toEqual({ kind: 'earned', usd: 3.5, source: 'kofi', note: '' })
   })
 
   it('requires a where for earned', () => {
@@ -68,10 +96,13 @@ const comment = (id: number, body: string, who: AuthorAssociation = 'OWNER', at 
 describe('syncLedger (decided 2.1, 6.1 to 6.3)', () => {
   const dirs: string[] = []
   afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
-  const world = (credits?: Credit[]) => {
+  const world = (credits?: Credit[], o: { v5?: boolean } = {}) => {
     const dir = mkdtempSync(join(tmpdir(), 'ledger-'))
     dirs.push(dir)
     mkdirSync(join(dir, 'brain'), { recursive: true })
+    mkdirSync(join(dir, 'mind'), { recursive: true })
+    writeFileSync(join(dir, 'mind/config.json'), JSON.stringify({ v5: { on: o.v5 ?? true } }))
+    writeFileSync(join(dir, 'forkling.json'), JSON.stringify({ timezone: 'Europe/Stockholm' }))
     if (credits) writeFileSync(join(dir, CREDITS_PATH), JSON.stringify({ credits }))
     return dir
   }
@@ -174,5 +205,98 @@ describe('syncLedger (decided 2.1, 6.1 to 6.3)', () => {
     expect(readCredits(dir)).toHaveLength(14)
     await syncLedger({ issues, dir })
     expect(issues.posted).toHaveLength(14)
+  })
+
+  it('does nothing at all while v5 is off', async () => {
+    const dir = world(undefined, { v5: false })
+    const issues = fakeIssues([comment(1, 'earned 350 itch')])
+    expect(await syncLedger({ issues, dir })).toMatchObject({ changed: false, replies: 0 })
+    expect(readCredits(dir)).toEqual([])
+    expect(issues.posted).toEqual([])
+  })
+
+  it('leaves credits.json untouched when the issue cannot be read', async () => {
+    const old: Credit = { at: '2026-11-20T10:00:00Z', usd: 7, source: 'roman', note: 'by hand' }
+    for (const broken of ['readIssue', 'pinned'] as const) {
+      const dir = world([old])
+      const before = readFileSync(join(dir, CREDITS_PATH), 'utf8')
+      const issues = { ...fakeIssues([comment(1, 'gift 2')]), [broken]: async () => { throw new Error('GitHub is down') } }
+      await expect(syncLedger({ issues, dir })).rejects.toThrow('GitHub is down')
+      expect(readFileSync(join(dir, CREDITS_PATH), 'utf8')).toBe(before)
+    }
+  })
+
+  it('never overwrites a credits file it cannot read', async () => {
+    for (const text of ['not json', '{"credits":[{"usd":-1}]}']) {
+      const dir = world()
+      writeFileSync(join(dir, CREDITS_PATH), text)
+      const issues = fakeIssues([comment(1, 'gift 2')])
+      await expect(syncLedger({ issues, dir })).rejects.toThrow(/leaves it as it is/)
+      expect(readFileSync(join(dir, CREDITS_PATH), 'utf8')).toBe(text)
+      expect(issues.posted).toEqual([])
+    }
+  })
+
+  it('keeps every booked credit when the ledger issue comes back empty (closed or replaced)', async () => {
+    const dir = world()
+    const issues = fakeIssues([comment(1, 'earned 30 itch'), comment(2, 'gift 5')])
+    await syncLedger({ issues, dir })
+    const before = readFileSync(join(dir, CREDITS_PATH), 'utf8')
+    const fresh = fakeIssues([])
+    expect(await syncLedger({ issues: fresh, dir })).toMatchObject({ changed: false })
+    expect(readFileSync(join(dir, CREDITS_PATH), 'utf8')).toBe(before)
+  })
+
+  it('does not double-book when an answer fails halfway, and the next poll answers the rest', async () => {
+    const dir = world()
+    const issues = fakeIssues([comment(1, 'gift 1'), comment(2, 'gift 2'), comment(3, 'gift 3')])
+    const real = issues.comment
+    let calls = 0
+    const flaky = { ...issues, comment: async (n: number, body: string) => {
+      if (++calls === 2) throw new Error('rate limited')
+      return real(n, body)
+    } }
+    await expect(syncLedger({ issues: flaky, dir })).rejects.toThrow('rate limited')
+    expect(readCredits(dir).map((c) => c.usd)).toEqual([1, 2, 3])
+    expect(issues.posted).toHaveLength(1)
+    await syncLedger({ issues, dir })
+    expect(readCredits(dir).map((c) => c.usd)).toEqual([1, 2, 3])
+    expect(issues.posted).toHaveLength(3)
+  })
+
+  it('books a comment made at 23:30 UTC on the last day of a month into the next Stockholm month, and the cap follows', async () => {
+    const dir = world()
+    const issues = fakeIssues([comment(1, 'earned 30 itch', 'OWNER', '2026-11-30T23:30:00Z')])
+    await syncLedger({ issues, dir })
+    const money = readMoney(dir)
+    expect(effectiveCapUsd({ capUsd: 15, month: '2026-12' }, money)).toBe(22)
+    expect(effectiveCapUsd({ capUsd: 15, month: '2026-11' }, money)).toBe(15)
+  })
+
+  it('never lets ledger-written earned and spent credits pass the $20 guard through the plain list', async () => {
+    const dir = world()
+    await syncLedger({ issues: fakeIssues([comment(1, 'earned 350 itch'), comment(2, 'spent 4 a domain')]), dir })
+    const plain = readCredits(dir)
+    expect(effectiveCapUsd({ capUsd: 15, month: '2026-12' }, plain)).toBe(35)
+    expect(effectiveCapUsd({ capUsd: 15, month: '2026-12' }, readMoney(dir))).toBe(35)
+  })
+
+  it('ignores a reply key posted by anyone but the server', async () => {
+    const dir = world()
+    const forged = comment(50, `${FORKLING_MARK}
+<!-- forkling re:1@2026-12-05T10:00:00Z -->`, 'NONE', '2026-12-05T10:01:00Z')
+    const issues = fakeIssues([comment(1, 'earned 3.50 itch'), forged])
+    await syncLedger({ issues, dir })
+    expect(issues.posted).toHaveLength(1)
+  })
+
+  it('books and answers more than 100 comments, over several polls', async () => {
+    const dir = world()
+    const issues = fakeIssues(Array.from({ length: 120 }, (_, i) => comment(i + 1, `gift ${(i % 9) + 1}`)))
+    await syncLedger({ issues, dir })
+    expect(readCredits(dir)).toHaveLength(120)
+    for (let i = 0; i < 12; i++) await syncLedger({ issues, dir })
+    expect(issues.posted).toHaveLength(120)
+    expect(new Set(issues.posted.map((p) => /re:(\d+)@/.exec(p.body)![1])).size).toBe(120)
   })
 })

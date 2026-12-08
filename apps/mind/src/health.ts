@@ -130,7 +130,7 @@ export function buildHealth(prev: Health | null, line: TickLine, ctx: HealthCont
   // The cap shown is the effective one (spec v4 5.3); money that came in this month is its own line, and absent when none did.
   const moneyIn = moneyInUsd(budget, ctx.credits)
   // Under v5 the month's money by kind is its own block, from `questSummary`, so health and now.json say the same (decided 10.1).
-  const quest = ctx.credits && 'v5' in ctx.credits ? { quest: questMoney(ctx.credits, ctx.nowMs) } : {}
+  const quest = ctx.credits && 'v5' in ctx.credits ? { quest: questMoney(ctx.credits, budget.month) } : {}
   const spend = { monthUsd: budget.spentUsd, capUsd: effectiveCapUsd(budget, ctx.credits), paceUsd: paceUsd(budget, ctx.today, ctx.credits), ...(moneyIn > 0 ? { moneyInUsd: moneyIn } : {}), ...quest }
   // The one that has waited longest: an object, or a coded project waiting for a person to read it.
   const waiting = [mind.openBuild, mind.openCode].filter((b) => b !== null).sort((a, b) => Date.parse(a.requestedAt) - Date.parse(b.requestedAt))[0]

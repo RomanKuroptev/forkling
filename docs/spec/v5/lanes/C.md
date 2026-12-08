@@ -47,7 +47,15 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
   - The credits written by hand before v5 (those without a `comment`) stay as they are.
   - It writes `brain/credits.json` only when something changed.
   - It answers each version of a comment of Roman's once. The answer starts with "Merge (an AI) writes:", says what was booked or how to write the line, and carries the mark and a hidden key `re:<id>@<updatedAt>`. Because the key is on the issue itself, there is no state file. It answers at most 10 comments a poll.
-- Health: under v5, `spend.quest` holds `{earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd}`. These come from `questMoney`, which calls `questSummary` itself. A test pins that they equal each sample world's `now.json`. With v5 off the field is absent.
+- After the safety review of #522:
+  - **The plain list holds the guard too.** Through the plain list (v5 off, a reader not yet on `readMoney`, or a rollback), `effectiveCapUsd` now adds only gifts, plus `earnedCapRaiseUsd` in UTC. So `earned 350` adds at most $20 and `spent` is never added. Credits from before v5 have no kind and read as gifts, so today's number is unchanged, and a test pins that.
+  - **`syncLedger` does nothing unless the world's money is v5.**
+  - **A credits file it cannot read stops it** before anything is written. It writes to `credits.json.tmp`, renames that over the file, and runs `Credits.parse` first.
+  - **An empty or replaced ledger issue keeps the booked credits:** with no comment of Roman's on the issue while the file holds booked credits, the file is left as it is.
+  - **Only the server's own answers carry a reply key that counts.** They must be `OWNER` and carry the mark.
+  - **A second ledger line anywhere** (quoted, fenced or in a list) makes the whole comment unreadable, and it is answered as such. A quoted or fenced first line is refused. An `earned` line's where must start with a letter or a digit.
+  - `questMoney(money, month)` takes the budget's month, which is also the cap's month. A test checks it against `questSummary`'s numbers in every sample world, and that each sample world's time zone is Europe/Stockholm.
+- Health: under v5, `spend.quest` holds `{earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd}`. These come from `questMoney`, which uses the same `monthMoney` and formulas as `questSummary`. A test pins that they equal each sample world's `now.json`. With v5 off the field is absent.
 
 ## Needs from other lanes
 

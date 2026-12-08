@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Credits, MindConfig, type Credit, type CreditKind } from '@forkling/schema'
 import type { Money } from './budget.ts'
@@ -49,25 +49,30 @@ export interface LedgerEntry {
 }
 
 const LEDGER_LINE = /^(earned|gift|spent)\s+\$?(\d{1,4}(?:[.,]\d{1,2})?)(?:\s+(.*))?$/i
+/** A line anywhere that looks like a ledger line, quoted or fenced or not. A second one makes the whole comment unreadable. */
+const LOOKS_LIKE_A_LINE = /^[\s>`*_-]*(earned|gift|spent)\s+\$?\d/i
 
 /**
  * One ledger comment (decided 6.2), read from its first line: `earned 3.50 <where> <note>`, `gift 5.00 <note>` or `spent 4.00 <what>`, in
- * US dollars after fees, with `.` or `,` as the decimal point. Anything else is null.
+ * US dollars after fees, with `.` or `,` as the decimal point. Anything else is null: a first line that is quoted or fenced, an `earned`
+ * line whose where does not start with a letter or digit, and a comment with a second ledger line anywhere in it (nothing is booked then,
+ * rather than one line silently dropped).
  */
 export function parseLedgerComment(body: string): LedgerEntry | null {
-  const first = body.trim().split(/\r?\n/)[0]!.trim()
-  const m = LEDGER_LINE.exec(first)
+  const [first, ...rest] = body.trim().split(/\r?\n/).map((l) => l.trim())
+  if (rest.some((l) => LOOKS_LIKE_A_LINE.test(l))) return null
+  const m = LEDGER_LINE.exec(first ?? '')
   if (!m) return null
   const kind = m[1]!.toLowerCase() as CreditKind
   const usd = Number(m[2]!.replace(',', '.'))
   if (!(usd > 0) || usd > LEDGER_MAX_USD) return null
-  const rest = (m[3] ?? '').trim()
+  const tail = (m[3] ?? '').trim()
   if (kind === 'earned') {
-    if (!rest) return null
-    const [where, ...note] = rest.split(/\s+/)
-    return { kind, usd, source: where!.slice(0, 60), note: note.join(' ').slice(0, 300) }
+    const [where, ...note] = tail.split(/\s+/)
+    if (!where || !/^[\p{L}\p{N}]/u.test(where)) return null
+    return { kind, usd, source: where.slice(0, 60), note: note.join(' ').slice(0, 300) }
   }
-  return { kind, usd, source: kind === 'gift' ? 'roman' : 'surplus', note: rest.slice(0, 300) }
+  return { kind, usd, source: kind === 'gift' ? 'roman' : 'surplus', note: tail.slice(0, 300) }
 }
 
 const replyKey = (c: IssueComment) => `<!-- forkling re:${c.id}@${c.updatedAt} -->`
@@ -87,34 +92,64 @@ function replyText(c: IssueComment, entry: LedgerEntry | null): string {
 
 /** A comment the server may act on (decided 2.1): by the owner, and not one of its own. */
 const fromRoman = (c: IssueComment) => c.authorAssociation === 'OWNER' && !c.body.includes(FORKLING_MARK)
+/** One of the server's own answers: posted with the owner's token, and marked. Nobody else's comment can carry a reply key that counts. */
+const ownAnswer = (c: IssueComment) => c.authorAssociation === 'OWNER' && c.body.includes(FORKLING_MARK)
+
+/** `brain/credits.json` for the one writer: missing is empty; a file that cannot be read stops the step, so it is never overwritten. */
+function readCreditsStrict(dir: string): Credit[] {
+  const full = join(dir, CREDITS_PATH)
+  if (!existsSync(full)) return []
+  let raw: unknown
+  try {
+    raw = JSON.parse(readFileSync(full, 'utf8'))
+  } catch {
+    throw new Error(`${CREDITS_PATH} is not valid JSON, so the ledger step leaves it as it is`)
+  }
+  const parsed = Credits.safeParse(raw)
+  if (!parsed.success) throw new Error(`${CREDITS_PATH} does not fit its shape, so the ledger step leaves it as it is`)
+  return parsed.data.credits
+}
+
+/** Written whole or not at all: a temporary file renamed over the old one. */
+function writeCreditsAtomic(dir: string, credits: Credit[]): void {
+  const checked = Credits.parse({ credits })
+  const full = join(dir, CREDITS_PATH)
+  mkdirSync(join(dir, 'brain'), { recursive: true })
+  writeFileSync(`${full}.tmp`, `${JSON.stringify(checked, null, 2)}\n`)
+  renameSync(`${full}.tmp`, full)
+}
 
 /**
- * The ledger step (decided 6.1 to 6.3), run by the server on its poll. It reads the pinned ledger issue and books one credit per comment
- * of Roman's: an edited comment is read again, a deleted one (or one edited into something unreadable) loses its credit, and the credits
- * written by hand before v5 (those without a `comment`) stay. Every other comment is ignored and never passed on. It writes
- * `brain/credits.json`, of which it is the only writer, when something changed, and answers each comment of Roman's once per version,
- * which it knows from the hidden key in its own answers, so it keeps no state of its own.
+ * The ledger step (decided 6.1 to 6.3), run by the server on its poll, only under v5. It reads the pinned ledger issue and books one
+ * credit per comment of Roman's: an edited comment is read again, a deleted one (or one edited into something unreadable) loses its
+ * credit, and the credits written by hand before v5 (those without a `comment`) stay. Every other comment is ignored and never passed on.
+ * It writes `brain/credits.json`, of which it is the only writer, when something changed, and answers each comment of Roman's once per
+ * version, which it knows from the hidden key in its own answers, so it keeps no state of its own.
+ *
+ * It never loses money it booked by mistake: a credits file it cannot read stops it before anything is written, and an issue with no
+ * comment of Roman's while the file holds booked credits (a closed or replaced ledger issue) leaves the file as it is.
  */
 export async function syncLedger(o: { issues: IssueClient; dir: string }): Promise<{ changed: boolean; credits: Credit[]; replies: number }> {
+  if (!('v5' in readMoney(o.dir))) return { changed: false, credits: readCredits(o.dir), replies: 0 }
+  const before = readCreditsStrict(o.dir)
   const { number } = await o.issues.pinned('ledger')
   const issue = await o.issues.readIssue(number)
-  const ownAnswers = issue.comments.filter((c) => c.body.includes(FORKLING_MARK)).map((c) => c.body)
+  const roman = issue.comments.filter(fromRoman)
+  if (roman.length === 0 && before.some((c) => c.comment !== undefined)) return { changed: false, credits: before, replies: 0 }
+  const answered = issue.comments.filter(ownAnswer).map((c) => c.body)
 
   const booked: Credit[] = []
   const toAnswer: { c: IssueComment; entry: LedgerEntry | null }[] = []
-  for (const c of issue.comments.filter(fromRoman)) {
+  for (const c of roman) {
     const entry = parseLedgerComment(c.body)
     if (entry) booked.push({ at: c.at, usd: entry.usd, source: entry.source, note: entry.note, kind: entry.kind, ...(entry.kind === 'earned' ? { earned: true } : {}), comment: c.id })
-    if (!ownAnswers.some((body) => body.includes(replyKey(c)))) toAnswer.push({ c, entry })
+    if (!answered.some((body) => body.includes(replyKey(c)))) toAnswer.push({ c, entry })
   }
 
-  const before = readCredits(o.dir)
   const credits = [...before.filter((c) => c.comment === undefined), ...booked.sort((a, b) => a.at.localeCompare(b.at) || a.comment! - b.comment!)]
   const changed = JSON.stringify(before) !== JSON.stringify(credits)
-  if (changed) {
-    mkdirSync(join(o.dir, 'brain'), { recursive: true })
-    writeFileSync(join(o.dir, CREDITS_PATH), `${JSON.stringify({ credits }, null, 2)}\n`)
-  }
+  // The credits are written before any answer, so an answer that fails halfway never books twice; the next poll answers the rest.
+  if (changed) writeCreditsAtomic(o.dir, credits)
 
   let replies = 0
   for (const { c, entry } of toAnswer.slice(0, LEDGER_REPLIES_PER_SYNC)) {

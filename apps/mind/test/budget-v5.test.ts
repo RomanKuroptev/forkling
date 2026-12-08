@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BudgetLedger, type Credit } from '@forkling/schema'
+import { BudgetLedger, localDateIn, type Credit } from '@forkling/schema'
 import { V5_CALL_KINDS } from '../src/llm.ts'
 import { readMoney } from '../src/credits.ts'
 import { SAMPLE_WORLDS, sampleClock, sampleNow, sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
@@ -35,11 +35,19 @@ describe('a search is in the cost (spec v5 2.2.5)', () => {
   })
 })
 
-describe('the effective cap with v5 off is exactly today\'s', () => {
-  it('reads every credit as money in, by its UTC month, whatever its kind', () => {
-    const credits = [c(undefined, 5), c('earned', 30), c('spent', 4), c(undefined, 2, '2026-11-30T23:30:00Z')]
-    expect(effectiveCapUsd(ledger(), credits)).toBe(15 + 5 + 30 + 4)
-    expect(moneyInUsd(ledger(), credits)).toBe(39)
+describe('the effective cap from the plain list (v5 off, or a reader that missed the time zone)', () => {
+  it("is exactly today's for credits from before v5: every one counts, by its UTC month", () => {
+    const credits = [c(undefined, 5), c(undefined, 2.5), c(undefined, 2, '2026-11-30T23:30:00Z')]
+    expect(effectiveCapUsd(ledger(), credits)).toBe(22.5)
+    expect(moneyInUsd(ledger(), credits)).toBe(7.5)
+  })
+
+  it('adds at most $20 for earned 350, and never adds spent', () => {
+    expect(effectiveCapUsd(ledger(), [c('earned', 350)])).toBe(35)
+    expect(effectiveCapUsd(ledger(), [c('earned', 10)])).toBe(15)
+    expect(effectiveCapUsd(ledger(), [c('spent', 4)])).toBe(15)
+    expect(effectiveCapUsd(ledger(), [c('earned', 30), c('spent', 4)])).toBe(18)
+    expect(effectiveCapUsd(ledger(), [c('gift', 5), c('earned', 30)])).toBe(27)
   })
 })
 
@@ -167,7 +175,9 @@ describe('questMoney: health and now.json say the same (decided 10.1)', () => {
       const money = readMoney(sampleWorldDir(name))
       if (!('v5' in money)) throw new Error(`${name} is not v5 on`)
       const { earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd } = sampleNow(name).quest!
-      expect(questMoney(money, Date.parse(sampleClock(name))), name).toEqual({ earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd })
+      const month = localDateIn(money.timezone, Date.parse(sampleClock(name))).slice(0, 7)
+      expect(questMoney(money, month), name).toEqual({ earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd })
+      expect(money.timezone, name).toBe('Europe/Stockholm')
     }
   })
 })
