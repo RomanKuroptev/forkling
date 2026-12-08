@@ -1,14 +1,14 @@
-import { SourceStats, TOTAL_CAP_USD, type BudgetLedger, type Credit, type Goals, type Health, type MindState, type TickLine } from '@forkling/schema'
+import { SourceStats, TOTAL_CAP_USD, type BudgetLedger, type Goals, type Health, type MindState, type TickLine } from '@forkling/schema'
 import { DAILY_POINTS, MAX_POINTS_IN_HAND, doorStats, drawStats, placeNovelty, textNovelty, weeklyHealthWarnings, workNovelty, type DiaryLike, type DoorDay, type PlaceNudgeLike, type PlaceNudgeRequest, type PlaceNudgeStep, type TextLike, type WorkLike } from '@forkling/sim'
-import { daysInMonth, effectiveCapUsd, moneyInUsd, paceAhead, paceUsd } from './budget.ts'
+import { daysInMonth, effectiveCapUsd, moneyInUsd, paceAhead, paceUsd, questMoney, type Money } from './budget.ts'
 import { creditWarning } from './credit.ts'
 import { topHostShare } from './web/stats.ts'
 import { MAX_READS_PER_DAY } from './web/trip.ts'
 
 /** What the health summary needs besides the tick line: the world as the tick left it. */
 export interface HealthContext {
-  /** Money Roman has added (spec v4 5.3), or none. */
-  credits?: readonly Credit[]
+  /** The credits (spec v4 5.3), or none; under v5 with the world's time zone (`Money` in `budget.ts`). */
+  credits?: Money
   /** The forkling's local date. */
   today: string
   nowMs: number
@@ -129,7 +129,9 @@ export function buildHealth(prev: Health | null, line: TickLine, ctx: HealthCont
   const web: Health['web'] = { pausedHosts, topHost: topHostShare(ctx.sources ?? SourceStats.parse({}), ctx.today) }
   // The cap shown is the effective one (spec v4 5.3); money that came in this month is its own line, and absent when none did.
   const moneyIn = moneyInUsd(budget, ctx.credits)
-  const spend = { monthUsd: budget.spentUsd, capUsd: effectiveCapUsd(budget, ctx.credits), paceUsd: paceUsd(budget, ctx.today, ctx.credits), ...(moneyIn > 0 ? { moneyInUsd: moneyIn } : {}) }
+  // Under v5 the month's money by kind is its own block, from `questSummary`, so health and now.json say the same (decided 10.1).
+  const quest = ctx.credits && 'v5' in ctx.credits ? { quest: questMoney(ctx.credits, budget.month) } : {}
+  const spend = { monthUsd: budget.spentUsd, capUsd: effectiveCapUsd(budget, ctx.credits), paceUsd: paceUsd(budget, ctx.today, ctx.credits), ...(moneyIn > 0 ? { moneyInUsd: moneyIn } : {}), ...quest }
   // The one that has waited longest: an object, or a coded project waiting for a person to read it.
   const waiting = [mind.openBuild, mind.openCode].filter((b) => b !== null).sort((a, b) => Date.parse(a.requestedAt) - Date.parse(b.requestedAt))[0]
   const openBuild = waiting ? { id: waiting.id, kind: waiting.kind, ageHours: Math.max(0, Math.round((ctx.nowMs - Date.parse(waiting.requestedAt)) / 3_600_000)) } : null

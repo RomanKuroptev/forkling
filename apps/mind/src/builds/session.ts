@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'nod
 import { join } from 'node:path'
 import { z } from 'zod'
 import type Anthropic from '@anthropic-ai/sdk'
-import { type BudgetCall, type BudgetLedger, type Project, type ProjectSession } from '@forkling/schema'
+import { PROJECT_EXTENSIONS, PROJECT_EXTENSIONS_V5, type BudgetCall, type BudgetLedger, type Project, type ProjectSession } from '@forkling/schema'
 import { cutAtWord } from '@forkling/sim'
 import { canSpend, costUsd, estimateCallUsd, estimateTokens, MAX_PROMPT_TOKENS, sessionPoints, type ModelId, type Usage } from '../budget.ts'
 import { IMAGE_TOKENS } from '../llm.ts'
@@ -31,6 +31,8 @@ export interface SessionLimits {
   startPoints: number
 }
 export const SESSION_LIMITS: Readonly<SessionLimits> = { turns: 25, usd: 1.5, minutes: 90, startPoints: 300 }
+/** Spec v5 6.3: under v5 a session may run 40 turns. The $1.50 limit stays. */
+export const SESSION_LIMITS_V5: Readonly<SessionLimits> = { ...SESSION_LIMITS, turns: 40 }
 /** The most one turn may write: room for a whole file of code. */
 const TURN_MAX_TOKENS = 8_000
 /** A file read back to the model is cut here, so a session's prompt stays far under 100K tokens. */
@@ -60,6 +62,8 @@ export interface SessionTurnRequest {
   messages: readonly SessionMessage[]
   tools: readonly SessionTool[]
   maxTokens: number
+  /** Under v5 (spec 6.3): the call streams and keeps the final message. Left off, the call is made exactly as before. */
+  stream?: boolean
 }
 export interface SessionTurnResult {
   content: SessionBlock[]
@@ -75,14 +79,16 @@ export function anthropicSessionModel(client: Anthropic): SessionModel {
   return {
     async turn(r) {
       const messages = r.messages.map((m, i) => (i === r.messages.length - 1 ? withCacheMark(m) : m))
-      const response = await client.messages.create({
+      const params = {
         model: r.model,
         max_tokens: r.maxTokens,
         system: [{ type: 'text', text: r.system, cache_control: { type: 'ephemeral' } }],
         messages: messages as Anthropic.MessageParam[],
         tools: r.tools as Anthropic.Tool[],
         output_config: { effort: 'medium' },
-      } as Anthropic.MessageCreateParamsNonStreaming)
+      } as Anthropic.MessageCreateParamsNonStreaming
+      // Streamed with `messages.stream(...).finalMessage()`, as every call in llm.ts is, so a long turn is not cut by a request timeout.
+      const response = r.stream ? await client.messages.stream(params).finalMessage() : await client.messages.create(params)
       const u = response.usage
       return {
         content: response.content as unknown as SessionBlock[],
@@ -191,6 +197,10 @@ export interface SessionDeps {
   pointsInHand: number
   now: () => number
   limits?: Partial<SessionLimits>
+  /** The model of the turns: `SESSION_MODEL` when left out. Under v5 it is `config.builderModel`. */
+  modelId?: ModelId
+  /** Spec v5 on: streaming calls and the v5 file kinds. Left out, a session is exactly as in v4. */
+  v5?: boolean
 }
 
 export interface SessionOutcome {
@@ -218,7 +228,10 @@ const STOPPED: Record<Exclude<SessionStop, 'finish'>, string> = {
   quiet: 'Stopped without a caption.',
 }
 
-const tokensOf = (system: string, messages: readonly SessionMessage[]) => {
+/** Spec v5: a 390 by 844 picture is about 440 tokens, not the 350 of `IMAGE_TOKENS` (which v5 off keeps). */
+export const PHONE_IMAGE_TOKENS = 450
+
+const tokensOf = (system: string, messages: readonly SessionMessage[], imageTokens: number = IMAGE_TOKENS) => {
   let images = 0
   const plain = JSON.stringify(messages, (key, value: unknown) => {
     if (key === 'source' && value && typeof value === 'object' && (value as { type?: string }).type === 'base64') {
@@ -227,12 +240,14 @@ const tokensOf = (system: string, messages: readonly SessionMessage[]) => {
     }
     return value
   })
-  return estimateTokens(system) + estimateTokens(plain) + images * IMAGE_TOKENS
+  return estimateTokens(system) + estimateTokens(plain) + images * imageTokens
 }
 
 /** Runs one session to its end and saves the project. Never throws for what the model does. */
 export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
-  const limits = { ...SESSION_LIMITS, ...d.limits }
+  const limits = { ...(d.v5 ? SESSION_LIMITS_V5 : SESSION_LIMITS), ...d.limits }
+  const modelId = d.modelId ?? SESSION_MODEL
+  const extensions = d.v5 ? PROJECT_EXTENSIONS_V5 : PROJECT_EXTENSIONS
   const refuse = (why: string): SessionOutcome => ({ refused: why, project: d.project, stop: 'finish', usd: 0, points: 0, turns: 0, session: null, told: null })
   if (d.requireSandbox && !d.sandbox.sandboxed) return refuse('the sandbox is missing on this server, so no session can run (/health says sandbox: missing)')
   if (d.project.status !== 'building') return refuse(`the project ${d.project.id} is ${d.project.status}`)
@@ -240,10 +255,12 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
 
   const dir = projectDir(d.world, d.project.id)
   const started = d.now()
-  const system = buildSessionSystem({ seed: d.seed, page: d.page, limits: { turns: limits.turns, usd: limits.usd, minutes: limits.minutes } })
+  const system = buildSessionSystem({ seed: d.seed, page: d.page, limits: { turns: limits.turns, usd: limits.usd, minutes: limits.minutes }, ...(d.v5 ? { v5: true } : {}) })
   const lastShot = latestShot(dir, d.project)
   let shot: Buffer | null = lastShot
   let lastRun: SandboxRun | null = null
+  /** Spec v5 6.3: a `run` or `look` of the session gave a picture. */
+  let looked = false
   const user = buildSessionUser({ project: d.project, files: listProjectFiles(dir), reason: d.reason, hasShot: !!lastShot })
   const messages: SessionMessage[] = [{ role: 'user', content: [...(lastShot ? [image(lastShot)] : []), { type: 'text', text: user }] }]
 
@@ -253,7 +270,7 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
   let stop: SessionStop = 'finish'
 
   const run = async () => {
-    lastRun = await runInSandbox(dir, d.sandbox, { id: d.project.id })
+    lastRun = await runInSandbox(dir, d.sandbox, { id: d.project.id, ...(d.v5 ? { phone: true } : {}) })
     if (lastRun.screenshotPng) shot = lastRun.screenshotPng
     return lastRun
   }
@@ -268,7 +285,7 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
       case 'read_file': {
         const p = PathInput.safeParse(input)
         if (!p.success) return text('read_file needs a path', true)
-        const r = resolveProjectPath(dir, p.data.path)
+        const r = resolveProjectPath(dir, p.data.path, extensions)
         if (!r.ok) return text(r.reason, true)
         let body: string
         try {
@@ -281,7 +298,7 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
       case 'write_file': {
         const p = WriteInput.safeParse(input)
         if (!p.success) return text('write_file needs a path and the content', true)
-        const r = resolveProjectPath(dir, p.data.path)
+        const r = resolveProjectPath(dir, p.data.path, extensions)
         if (!r.ok) return text(r.reason, true)
         const body = r.rel.endsWith('.html') ? withPolicy(p.data.content) : p.data.content
         const fits = checkWrite(listProjectFiles(dir), r.rel, Buffer.byteLength(body, 'utf8'))
@@ -293,7 +310,7 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
       case 'delete_file': {
         const p = PathInput.safeParse(input)
         if (!p.success) return text('delete_file needs a path', true)
-        const r = resolveProjectPath(dir, p.data.path)
+        const r = resolveProjectPath(dir, p.data.path, extensions)
         if (!r.ok) return text(r.reason, true)
         if (!listProjectFiles(dir).some((f) => f.path === r.rel)) return text(`there is no file ${r.rel}`, true)
         rmSync(r.abs)
@@ -301,9 +318,11 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
       }
       case 'run': {
         const r = await run()
+        if (r.screenshotPng) looked = true
         return { content: [{ type: 'text', text: describeRun(r) }, ...(r.screenshotPng ? [image(r.screenshotPng)] : [])] }
       }
       case 'look':
+        if (shot) looked = true
         return shot ? { content: [image(shot)] } : text('There is no screenshot yet: use run.')
       case 'finish': {
         const p = FinishInput.safeParse(input)
@@ -318,11 +337,13 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
   }
 
   while (!finish) {
+    let tokens = 0
+    let estimate = 0
     if (turns >= limits.turns) stop = 'turns'
     else if (d.now() - started >= limits.minutes * 60_000) stop = 'time'
     else {
-      const tokens = tokensOf(system, messages)
-      const estimate = estimateCallUsd(SESSION_MODEL, tokens, TURN_MAX_TOKENS)
+      tokens = tokensOf(system, messages, d.v5 ? PHONE_IMAGE_TOKENS : IMAGE_TOKENS)
+      estimate = estimateCallUsd(modelId, tokens, TURN_MAX_TOKENS)
       if (tokens > PROMPT_STOP_TOKENS) stop = 'size'
       else if (usd + estimate > limits.usd + 1e-9) stop = 'usd'
       else if (sessionPoints(usd + estimate) > d.pointsInHand) stop = 'points'
@@ -332,15 +353,20 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
 
     let answer: SessionTurnResult
     try {
-      answer = await d.model.turn({ model: SESSION_MODEL, system, messages, tools: SESSION_TOOLS, maxTokens: TURN_MAX_TOKENS })
+      answer = await d.model.turn({ model: modelId, system, messages, tools: SESSION_TOOLS, maxTokens: TURN_MAX_TOKENS, ...(d.v5 ? { stream: true } : {}) })
     } catch {
+      // Under v5 a turn that fails (a cut stream) is not free: its estimate is booked, as a turn that was paid for.
+      if (d.v5) {
+        usd += estimate
+        d.book({ at: new Date(d.now()).toISOString(), kind: 'session', model: modelId, input: tokens, cacheRead: 0, cacheWrite: 0, output: 0, usd: estimate })
+      }
       stop = 'model'
       break
     }
     turns++
-    const cost = costUsd(SESSION_MODEL, answer.usage)
+    const cost = costUsd(modelId, answer.usage)
     usd += cost
-    d.book({ at: new Date(d.now()).toISOString(), kind: 'session', model: SESSION_MODEL, ...answer.usage, usd: cost })
+    d.book({ at: new Date(d.now()).toISOString(), kind: 'session', model: modelId, ...answer.usage, usd: cost })
     messages.push({ role: 'assistant', content: answer.content })
 
     const uses = answer.content.filter((b): b is { type: 'tool_use'; id: string; name: string; input: unknown } => b.type === 'tool_use' && typeof (b as { id?: unknown }).id === 'string')
@@ -373,7 +399,7 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
     if (done.aim?.trim()) project = { ...project, aim: cutAtWord(done.aim.trim(), 140) }
     if (done.outcome === 'abandon') project = endProject(project, 'abandoned', done.reason ?? '')
     else if (done.outcome === 'done') {
-      const check = projectStaticCheck(readTextFiles(dir))
+      const check = projectStaticCheck(readTextFiles(dir, extensions))
       const reasons = [...check.reasons, ...(broken ? [describeRun(final).split('\n')[0]!] : [])]
       if (reasons.length === 0) project = endProject(project, 'done', done.reason ?? '')
       else told = `${project.name} is not done yet: it did not pass the work check (${reasons.slice(0, 3).join('; ')}). It stays a project you are building.`
@@ -384,17 +410,17 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
     if (broken) caption = `${caption} The last run was broken.`
     engine = true
   }
-  const session: ProjectSession = { at, caption, usd: Math.round(usd * 1e6) / 1e6, turns, shot: shotPath, broken: broken || told !== null, engine }
+  const session: ProjectSession = { at, caption, usd: Math.round(usd * 1e6) / 1e6, turns, shot: shotPath, broken: broken || told !== null, engine, ...(d.v5 ? { looked } : {}) }
   project = addSession(project, session)
   writeProject(d.world, project)
   return { project, stop: done ? 'finish' : stop, usd, points: sessionPoints(usd), turns, session, told }
 }
 
 /** The files of src/ that a check reads as text. */
-function readTextFiles(dir: string): Map<string, string> {
+function readTextFiles(dir: string, extensions: readonly string[]): Map<string, string> {
   const out = new Map<string, string>()
   for (const f of listProjectFiles(dir)) {
-    const r = resolveProjectPath(dir, f.path)
+    const r = resolveProjectPath(dir, f.path, extensions)
     if (r.ok) out.set(r.rel, readFileSync(r.abs, 'utf8'))
   }
   return out
