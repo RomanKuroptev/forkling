@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { buildRunReport, formatRunReport } from '../src/run-report.ts'
+import { sampleNow, sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
 
 const roots: string[] = []
 afterAll(() => {
@@ -273,5 +274,39 @@ describe('run report arguments', () => {
     const text = formatRunReport(buildRunReport(world(), { from: '2026-11-20', to: '2026-11-20' }))
     expect(text).toContain('Things made: 0')
     expect(text).toContain('2026-11-20: unknown')
+  })
+})
+
+describe('run report on a v5 world (decided 14: the quest in plain words)', () => {
+  const v5Dir = sampleWorldDir('day-20')
+  const r = buildRunReport(v5Dir, { from: '2026-12-27', to: '2026-12-29', git: false })
+
+  it('gives the rent number at the end of the run, from questSummary', () => {
+    expect(r.quest?.rent).toEqual({ day: sampleNow('day-20').quest!.day, earnedUsd: 31, rentUsd: 0, ownUsd: 8, giftsUsd: 5 })
+  })
+
+  it('lists the proposals with their facts checked, the map, the hints and the field notes', () => {
+    expect(r.quest!.proposals.map((p) => p.id).sort()).toEqual(['ads-on-my-site', 'pattern-mugs', 'pocket-jam-entry', 'puzzle-letter', 'tiny-prints'])
+    expect(r.quest!.facts.checked).toBeGreaterThan(0)
+    expect(r.quest!.hints).toEqual({ total: 2, passed: 2, answered: 2 })
+    expect(r.quest!.fieldNotes).toEqual([expect.objectContaining({ id: 'jams-say-yes', state: 'published' })])
+    expect(r.quest!.map?.ways).toBeGreaterThan(0)
+    expect(r.quest!.rules).toBeNull()
+  })
+
+  it('says it in plain words Roman can read, with the rules when a run filled them in', () => {
+    const text = formatRunReport({ ...r, quest: { ...r.quest!, rules: [{ rule: 'no act is sent without the owner\'s yes', ok: false, notes: ['the act a1 was sent without the owner\'s yes'] }, { rule: 'hints answered in 72 hours', ok: true, notes: [], pending: true }] } })
+    expect(text).toContain('$31.00 of $23 earned this month; Roman pays the rest, $0.00; +$8.00 of its own; gifts from Roman: $5.00')
+    expect(text).toMatch(/Proposals: 5/)
+    expect(text).toContain("Roman's hints: 2, passed on to Merge 2, answered 2")
+    expect(text).toContain('The rules of the run: 1 of 2 kept')
+    expect(text).toContain("  BROKEN: no act is sent without the owner's yes")
+    expect(text).toContain('  not judged yet: hints answered in 72 hours')
+  })
+
+  it('has no quest part for a world with v5 off', () => {
+    const off = mkdtempSync(join(tmpdir(), 'rr-off-'))
+    expect(buildRunReport(off, { from: '2026-12-27', to: '2026-12-29', git: false }).quest).toBeNull()
+    expect(formatRunReport(buildRunReport(off, { from: '2026-12-27', to: '2026-12-29', git: false }))).not.toContain('The rent')
   })
 })
