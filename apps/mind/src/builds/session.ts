@@ -228,7 +228,10 @@ const STOPPED: Record<Exclude<SessionStop, 'finish'>, string> = {
   quiet: 'Stopped without a caption.',
 }
 
-const tokensOf = (system: string, messages: readonly SessionMessage[]) => {
+/** Spec v5: a 390 by 844 picture is about 440 tokens, not the 350 of `IMAGE_TOKENS` (which v5 off keeps). */
+export const PHONE_IMAGE_TOKENS = 450
+
+const tokensOf = (system: string, messages: readonly SessionMessage[], imageTokens: number = IMAGE_TOKENS) => {
   let images = 0
   const plain = JSON.stringify(messages, (key, value: unknown) => {
     if (key === 'source' && value && typeof value === 'object' && (value as { type?: string }).type === 'base64') {
@@ -237,7 +240,7 @@ const tokensOf = (system: string, messages: readonly SessionMessage[]) => {
     }
     return value
   })
-  return estimateTokens(system) + estimateTokens(plain) + images * IMAGE_TOKENS
+  return estimateTokens(system) + estimateTokens(plain) + images * imageTokens
 }
 
 /** Runs one session to its end and saves the project. Never throws for what the model does. */
@@ -256,6 +259,8 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
   const lastShot = latestShot(dir, d.project)
   let shot: Buffer | null = lastShot
   let lastRun: SandboxRun | null = null
+  /** Spec v5 6.3: a `run` or `look` of the session gave a picture. */
+  let looked = false
   const user = buildSessionUser({ project: d.project, files: listProjectFiles(dir), reason: d.reason, hasShot: !!lastShot })
   const messages: SessionMessage[] = [{ role: 'user', content: [...(lastShot ? [image(lastShot)] : []), { type: 'text', text: user }] }]
 
@@ -265,7 +270,7 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
   let stop: SessionStop = 'finish'
 
   const run = async () => {
-    lastRun = await runInSandbox(dir, d.sandbox, { id: d.project.id })
+    lastRun = await runInSandbox(dir, d.sandbox, { id: d.project.id, ...(d.v5 ? { phone: true } : {}) })
     if (lastRun.screenshotPng) shot = lastRun.screenshotPng
     return lastRun
   }
@@ -313,9 +318,11 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
       }
       case 'run': {
         const r = await run()
+        if (r.screenshotPng) looked = true
         return { content: [{ type: 'text', text: describeRun(r) }, ...(r.screenshotPng ? [image(r.screenshotPng)] : [])] }
       }
       case 'look':
+        if (shot) looked = true
         return shot ? { content: [image(shot)] } : text('There is no screenshot yet: use run.')
       case 'finish': {
         const p = FinishInput.safeParse(input)
@@ -335,7 +342,7 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
     if (turns >= limits.turns) stop = 'turns'
     else if (d.now() - started >= limits.minutes * 60_000) stop = 'time'
     else {
-      tokens = tokensOf(system, messages)
+      tokens = tokensOf(system, messages, d.v5 ? PHONE_IMAGE_TOKENS : IMAGE_TOKENS)
       estimate = estimateCallUsd(modelId, tokens, TURN_MAX_TOKENS)
       if (tokens > PROMPT_STOP_TOKENS) stop = 'size'
       else if (usd + estimate > limits.usd + 1e-9) stop = 'usd'
@@ -403,7 +410,7 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
     if (broken) caption = `${caption} The last run was broken.`
     engine = true
   }
-  const session: ProjectSession = { at, caption, usd: Math.round(usd * 1e6) / 1e6, turns, shot: shotPath, broken: broken || told !== null, engine }
+  const session: ProjectSession = { at, caption, usd: Math.round(usd * 1e6) / 1e6, turns, shot: shotPath, broken: broken || told !== null, engine, ...(d.v5 ? { looked } : {}) }
   project = addSession(project, session)
   writeProject(d.world, project)
   return { project, stop: done ? 'finish' : stop, usd, points: sessionPoints(usd), turns, session, told }

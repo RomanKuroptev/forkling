@@ -1,0 +1,56 @@
+# Lane H: harness
+
+Lane H builds the fast-forward's v5 rules (decided 14), the simulated Roman, the fakes, the run report's new parts, the second fresh start and the qa fixtures. Every rule is proven on a planted world before the behaviour it judges lands.
+
+## Slices
+
+| Slice | Branch | PR | State |
+|---|---|---|---|
+| 1. The switch and the changed old rules | `claude/v5-H-rules` | #531 | merged |
+| 2, 4, 5. The simulated Roman, one judge per row of the table, the run report's quest part | `claude/v5-H-roman` | | open |
+| 6. `migrate-fresh` to `archive/v2`, with `dayOne` | `claude/v5-H-fresh` | | next |
+| 3. Fakes: new call kinds, recorded pages and search, resolver, adapter, crash hook | `claude/v5-H-fakes` | | waits for seams (below) |
+| 7. qa fixtures with the v5 files; then T1 and the 35-day dry run (on the coordinator's word) | `claude/v5-H-qa-fixtures` | | |
+
+Slices 2, 4 and 5 went in one PR because the run wires all three into the same lines of `fast-forward.ts`.
+
+## Slice 1 (merged)
+
+- A run reads `v5.on` from its world's `mind/config.json`. Off: every rule is as before.
+- On: Opus is allowed; spend is judged over the whole run (each day's share of its month's effective cap, plus `PACE_AHEAD_SHARE`); a session, a proposal or its revision, a field note or a map revision counts as made; the off-allowlist rail is off; the run writes `forkling.dayOne` as its first day.
+- Every call's tools are recorded and judged.
+
+## Slices 2, 4, 5
+
+- `fast-forward-issues.ts`: the fake `IssueClient` with a simulated Roman (`--roman yes|no|mixed|silent`, seeded per issue, answering as the owner at the next 09:00), `--money "<day>:<usd> ..."`, `--hints <file>` and a planted stranger (`earned 500` on the ledger, a hint, a `yes` label on every issue). The server's own comments show as the owner's, as on GitHub, so only the mark tells them apart.
+- `fast-forward-judges.ts`: one pure judge per row of decided 14, each tested failing on a planted bad run and passing on a good one.
+- `fast-forward-v5.ts`: the recorder (proposal states, map revisions, started steps with their plain line, each call's model, tools and what the month had left) and `judgeV5Run`, which gives every row a result. A row whose behaviour is not in the run yet is "not judged", never passed.
+- The run report gains the quest (rent, proposals and facts, the map, searches, acts, hints, field notes) and the rules, in plain words. With v5 off it reads as before.
+- A v5 dry run now fails until lanes A, B, C and F have landed the behaviour: the map on day 1, the logbook and the plain line are judged already.
+
+## Which lane's merge each rule needs to run for real
+
+- The map, the checked proposal, unchecked main claims, waiting and trials, later and no answer, trial end, field notes, hints, strangers: B.
+- Acts, powers, the crash hook, ledger money, near the cap: C (money also needs B's polling).
+- Tools: S (merged); a real search call needs A.
+- The web: A.
+- The day: F (logbook merged) and B (the plain line in the decide answer). The 3-day review: F, once its file has a name.
+- Building: F.
+
+## Needs from other lanes
+
+- A: `FetcherOptions.resolve?: (host) => Promise<string[]>`, called before every hop (robots and pictures too); `fetchImpl` called per hop only after the check; a pure exported `isPublicAddress(ip)`; the blocklist's `isBlocked(host)`. The run's web row is "not judged" until then.
+- B: fake answers need the answer shapes of propose, scout, factcheck (S has `ProposalReview`), notecheck, trialreview and fieldnote. `TickDeps.issues`, `search` and `pageReader` are in (#516); the run passes `issues`.
+- C: the `Adapter` type (`AdapterSeam` is `unknown` today) and a hook point between `sending` committed and the result recorded. The acts row is "not judged" until then.
+- F: the file the 3-day review writes, so the run can find its dates; sessions writing `looked`, `PLAN.md` and `REVIEW.md`.
+
+## Chosen by lane H
+
+- The v5 effective cap the run judges spend by is computed from lane S's `monthMoney` and `earnedCapRaiseUsd`, apart from lane C's guard, so the run checks the guard rather than repeating it.
+- Map revisions, proposal states and started steps are sampled by the run once a simulated minute, since the world keeps only the latest.
+- A proposal counts as made on its `createdAt` and on each history entry in `draft` or `checking`.
+- `--roman silent` (never answers) is added for the 7-day rule. `mixed` draws yes, no, later or silence for a proposal, and yes, yes or no for an act.
+- Roman answers a trial review when the server posts a marked comment at least 29 days after his yes. He books money and hints at 09:00 on their run day.
+- A deadline rule allows 2 hours on top (the 5-minute issue poll and the tick).
+- `--money` takes payments separated by spaces or `;`, since `,` may be the decimal mark.
+- The logbook judge reads the entry without its heading and date lines. It judges every day of the run but the last (the entry is written at night).
