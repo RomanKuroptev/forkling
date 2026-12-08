@@ -1,0 +1,18 @@
+{
+  "weeks": [
+    {
+      "week": "2026-W51",
+      "visitors": 9,
+      "returning": 2,
+      "notes": 1,
+      "byMark": {}
+    },
+    {
+      "week": "2026-W52",
+      "visitors": 14,
+      "returning": 4,
+      "notes": 2,
+      "byMark": {}
+    }
+  ]
+}

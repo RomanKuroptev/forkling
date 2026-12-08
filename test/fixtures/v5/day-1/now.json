@@ -1,0 +1,25 @@
+{
+  "updatedAt": "2026-12-10T14:00:00+01:00",
+  "asleep": false,
+  "step": {
+    "verb": "wander",
+    "target": "who pays for small things an AI makes",
+    "reason": "The map of ways is empty, and I want to start it with real places.",
+    "until": "2026-12-10T14:20:00+01:00"
+  },
+  "thought": "The jam rules again. Short and kind.",
+  "mood": "steady, curious",
+  "plain": "searching for ways to earn",
+  "quest": {
+    "day": 1,
+    "earnedUsd": 0,
+    "rentUsd": 23,
+    "ownUsd": 0,
+    "giftsUsd": 0,
+    "spentUsd": 0,
+    "capRaiseUsd": 0,
+    "trials": [],
+    "waiting": null,
+    "trying": "searching for ways to earn"
+  }
+}

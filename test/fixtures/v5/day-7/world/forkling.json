@@ -1,0 +1,24 @@
+{
+  "name": "Merge",
+  "species": "cat",
+  "seed": 20260101,
+  "position": [
+    8,
+    0,
+    16
+  ],
+  "mood": 0,
+  "energy": 0.5,
+  "intention": {
+    "type": "mind_write",
+    "startedAt": "2026-12-16T14:00:00+01:00",
+    "seed": 20260101,
+    "reason": "Working at the desk.",
+    "goalRef": "today:0",
+    "plain": "building the jam toy"
+  },
+  "lastTickAt": "2026-12-16T14:00:00+01:00",
+  "asleep": false,
+  "timezone": "Europe/Stockholm",
+  "dayOne": "2026-12-10"
+}

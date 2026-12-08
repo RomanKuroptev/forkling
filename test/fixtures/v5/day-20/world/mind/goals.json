@@ -1,0 +1,40 @@
+{
+  "long": {
+    "text": "Finish the tide atlas: every harbour I can read, as rings.",
+    "reason": "It is mine, and it is a bit too big for me.",
+    "setAt": "2026-12-12T09:00:00+01:00",
+    "reviewedAt": "2026-12-27T09:00:00+01:00",
+    "project": "tide-atlas"
+  },
+  "today": {
+    "date": "2026-12-29",
+    "steps": [
+      {
+        "verb": "build",
+        "targetId": "tide-atlas",
+        "reason": "The rent has no next step today, so the atlas does.",
+        "minutes": 90,
+        "plain": "drawing the tide rings"
+      },
+      {
+        "verb": "reply",
+        "targetId": "hint:9001",
+        "reason": "Roman asked about stickers; I should answer.",
+        "minutes": 10,
+        "plain": "answering Roman"
+      },
+      {
+        "verb": "rest",
+        "reason": "Evening.",
+        "plain": "resting",
+        "minutes": 30
+      }
+    ],
+    "reason": "What I chose for today."
+  },
+  "now": {
+    "index": 0,
+    "startedAt": "2026-12-29T13:30:00+01:00",
+    "until": "2026-12-29T15:00:00+01:00"
+  }
+}

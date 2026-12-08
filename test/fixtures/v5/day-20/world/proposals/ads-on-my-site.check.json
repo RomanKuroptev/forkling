@@ -1,0 +1,29 @@
+{
+  "proposal": "ads-on-my-site",
+  "checkedAt": "2026-12-19T14:00:00+01:00",
+  "facts": [
+    {
+      "url": "https://ads.example.org/pay",
+      "found": true,
+      "readError": null
+    }
+  ],
+  "review": {
+    "facts": [
+      {
+        "supports": "yes",
+        "why": "The page says this in its own words."
+      }
+    ],
+    "unsupported": [],
+    "ruleBroken": {
+      "rule": null,
+      "forGood": false
+    },
+    "moreThanOneSetup": false,
+    "mainClaimChecked": true,
+    "romanPartMissing": "",
+    "measurable": true,
+    "verdict": "send"
+  }
+}

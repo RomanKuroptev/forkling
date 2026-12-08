@@ -1,0 +1,40 @@
+{
+  "updatedAt": "2026-12-29T14:00:00+01:00",
+  "asleep": false,
+  "step": {
+    "verb": "build",
+    "target": "tide-atlas",
+    "reason": "The rent has no next step today, so the atlas does.",
+    "until": "2026-12-29T15:00:00+01:00"
+  },
+  "thought": "The jam rules again. Short and kind.",
+  "mood": "steady, curious",
+  "plain": "drawing the tide rings",
+  "quest": {
+    "day": 20,
+    "earnedUsd": 31,
+    "rentUsd": 0,
+    "ownUsd": 8,
+    "giftsUsd": 5,
+    "spentUsd": 0,
+    "capRaiseUsd": 8,
+    "trials": [
+      {
+        "id": "pocket-jam-entry",
+        "title": "Enter the Pocket Jam with one small toy",
+        "measure": "Plays on the jam page after 30 days, as Roman reads them off the page.",
+        "day": 17,
+        "project": "pocket-toy"
+      },
+      {
+        "id": "tiny-prints",
+        "title": "Sell tiny printable puzzles",
+        "measure": "Sales counted on the shop page after 30 days, reported by Roman.",
+        "day": 13,
+        "project": "puzzle-sheet"
+      }
+    ],
+    "waiting": null,
+    "trying": "Enter the Pocket Jam with one small toy; Sell tiny printable puzzles"
+  }
+}

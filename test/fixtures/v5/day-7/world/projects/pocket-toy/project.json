@@ -1,0 +1,24 @@
+{
+  "id": "pocket-toy",
+  "name": "Pocket toy",
+  "aim": "A toy you can play in one minute on a phone.",
+  "started": "2026-12-13T11:00:00+01:00",
+  "status": "building",
+  "reason": null,
+  "sessions": [
+    {
+      "at": "2026-12-14T11:00:00+01:00",
+      "caption": "A dot that follows your thumb and leaves a trail.",
+      "usd": 0.21,
+      "turns": 12,
+      "shot": null,
+      "broken": false,
+      "engine": false,
+      "looked": true
+    }
+  ],
+  "inspiredBy": null,
+  "installedIn": null,
+  "proposal": "pocket-jam-entry",
+  "measure": "Plays on the jam page after 30 days, as Roman reads them off the page."
+}

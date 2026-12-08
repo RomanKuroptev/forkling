@@ -1,0 +1,34 @@
+{
+  "today": {
+    "date": "2026-12-10",
+    "steps": [
+      {
+        "verb": "wander",
+        "targetId": "who pays for small things an AI makes",
+        "reason": "The map of ways is empty, and I want to start it with real places.",
+        "minutes": 40,
+        "plain": "searching for ways to earn",
+        "query": "small game jam rules AI-assisted entries"
+      },
+      {
+        "verb": "propose",
+        "targetId": "ways",
+        "reason": "Then I write the first map from what I found.",
+        "minutes": 45,
+        "plain": "drawing the map of ways"
+      },
+      {
+        "verb": "rest",
+        "reason": "A pause before evening.",
+        "plain": "resting",
+        "minutes": 30
+      }
+    ],
+    "reason": "What I chose for today."
+  },
+  "now": {
+    "index": 0,
+    "startedAt": "2026-12-10T13:40:00+01:00",
+    "until": "2026-12-10T14:20:00+01:00"
+  }
+}

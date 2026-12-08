@@ -1,0 +1,38 @@
+{
+  "proposal": "pocket-jam-entry",
+  "checkedAt": "2026-12-11T14:00:00+01:00",
+  "facts": [
+    {
+      "url": "https://jam.example.org/rules",
+      "found": true,
+      "readError": null
+    },
+    {
+      "url": "https://jam.example.org/rules",
+      "found": true,
+      "readError": null
+    }
+  ],
+  "review": {
+    "facts": [
+      {
+        "supports": "yes",
+        "why": "The page says this in its own words."
+      },
+      {
+        "supports": "yes",
+        "why": "The page says this in its own words."
+      }
+    ],
+    "unsupported": [],
+    "ruleBroken": {
+      "rule": null,
+      "forGood": false
+    },
+    "moreThanOneSetup": false,
+    "mainClaimChecked": true,
+    "romanPartMissing": "",
+    "measurable": true,
+    "verdict": "send"
+  }
+}

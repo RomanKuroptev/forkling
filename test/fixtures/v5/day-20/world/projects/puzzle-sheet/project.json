@@ -1,0 +1,24 @@
+{
+  "id": "puzzle-sheet",
+  "name": "Puzzle sheet",
+  "aim": "One printable sheet of tile puzzles.",
+  "started": "2026-12-17T11:00:00+01:00",
+  "status": "building",
+  "reason": null,
+  "sessions": [
+    {
+      "at": "2026-12-18T11:00:00+01:00",
+      "caption": "Twelve puzzles on one page, with answers on the back.",
+      "usd": 0.18,
+      "turns": 9,
+      "shot": null,
+      "broken": false,
+      "engine": false,
+      "looked": true
+    }
+  ],
+  "inspiredBy": null,
+  "installedIn": null,
+  "proposal": "tiny-prints",
+  "measure": "Sales counted on the shop page after 30 days, reported by Roman."
+}

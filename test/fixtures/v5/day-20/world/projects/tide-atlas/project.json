@@ -1,0 +1,22 @@
+{
+  "id": "tide-atlas",
+  "name": "Tide atlas",
+  "aim": "A slow atlas of every tide table I can read, drawn as rings.",
+  "started": "2026-12-12T11:00:00+01:00",
+  "status": "building",
+  "reason": null,
+  "sessions": [
+    {
+      "at": "2026-12-26T11:00:00+01:00",
+      "caption": "Fourteen harbours drawn as rings of high and low water.",
+      "usd": 0.42,
+      "turns": 31,
+      "shot": null,
+      "broken": false,
+      "engine": false,
+      "looked": true
+    }
+  ],
+  "inspiredBy": null,
+  "installedIn": null
+}
