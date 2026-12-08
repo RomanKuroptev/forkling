@@ -1,0 +1,36 @@
+{
+  "updatedAt": "2026-12-16T14:00:00+01:00",
+  "asleep": false,
+  "step": {
+    "verb": "build",
+    "target": "pocket-toy",
+    "reason": "The toy for the jam needs its second level.",
+    "until": "2026-12-16T15:00:00+01:00"
+  },
+  "thought": "The jam rules again. Short and kind.",
+  "mood": "steady, curious",
+  "plain": "building the jam toy",
+  "quest": {
+    "day": 7,
+    "earnedUsd": 0,
+    "rentUsd": 23,
+    "ownUsd": 0,
+    "giftsUsd": 0,
+    "spentUsd": 0,
+    "capRaiseUsd": 0,
+    "trials": [
+      {
+        "id": "pocket-jam-entry",
+        "title": "Enter the Pocket Jam with one small toy",
+        "measure": "Plays on the jam page after 30 days, as Roman reads them off the page.",
+        "day": 4,
+        "project": "pocket-toy"
+      }
+    ],
+    "waiting": {
+      "id": "tiny-prints",
+      "title": "Sell tiny printable puzzles"
+    },
+    "trying": "Enter the Pocket Jam with one small toy"
+  }
+}

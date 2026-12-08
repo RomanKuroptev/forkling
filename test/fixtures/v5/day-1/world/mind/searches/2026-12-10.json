@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-10",
+  "searches": [
+    {
+      "at": "2026-12-10T13:41:00+01:00",
+      "query": "small game jam rules AI-assisted entries",
+      "results": [
+        {
+          "title": "Pocket Jam: rules",
+          "url": "https://jam.example.org/rules",
+          "cited": "AI-assisted entries are welcome if you say so on the page."
+        },
+        {
+          "title": "Tiny Games Weekly",
+          "url": "https://tiny.example.org/about",
+          "cited": null
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "proposal": "tiny-prints",
+  "checkedAt": "2026-12-15T09:30:00+01:00",
+  "facts": [
+    {
+      "url": "https://shop.example.org/terms",
+      "found": true,
+      "readError": null
+    }
+  ],
+  "review": {
+    "facts": [
+      {
+        "supports": "yes",
+        "why": "The page says this in its own words."
+      }
+    ],
+    "unsupported": [],
+    "ruleBroken": {
+      "rule": null,
+      "forGood": false
+    },
+    "moreThanOneSetup": false,
+    "mainClaimChecked": true,
+    "romanPartMissing": "",
+    "measurable": true,
+    "verdict": "send"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "credits": [
+    {
+      "at": "2026-12-22T10:00:00+01:00",
+      "usd": 12,
+      "source": "jam",
+      "note": "tips on the jam page",
+      "kind": "earned",
+      "earned": true,
+      "proposal": "pocket-jam-entry",
+      "comment": 5001
+    },
+    {
+      "at": "2026-12-27T10:00:00+01:00",
+      "usd": 19,
+      "source": "shop",
+      "note": "puzzle sheet sales",
+      "kind": "earned",
+      "earned": true,
+      "proposal": "tiny-prints",
+      "comment": 5002
+    },
+    {
+      "at": "2026-12-11T10:00:00+01:00",
+      "usd": 5,
+      "source": "roman",
+      "note": "a gift",
+      "kind": "gift",
+      "comment": 5000
+    }
+  ]
+}
