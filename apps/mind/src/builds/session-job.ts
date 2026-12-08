@@ -13,7 +13,7 @@ import { createProject, findProject, PROJECTS_DIR, readProject, readProjects } f
 import { makeTimelapse, type TimelapseOptions } from './timelapse.ts'
 import type { Sandbox } from './sandbox-run.ts'
 import { readMindConfig } from '../tick/variety.ts'
-import { BUILD_CALL_LIMIT_USD, changedFiles, mattersProject, PLAN_FILE, readPlan, readReview, snapshotSrc, writePlan, writeReview } from './build-plan.ts'
+import { BUILD_CALL_LIMIT_USD, changedFiles, isPlainFile, mattersProject, PLAN_FILE, readPlan, readReview, snapshotSrc, writePlan, writeReview } from './build-plan.ts'
 import { commitSession, runSession, SESSION_LIMITS_V5, type SessionModel } from './session.ts'
 
 /**
@@ -110,7 +110,10 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       if (!planned || !planDir || !planProject) return
       try {
         const to = join(world, PROJECTS_DIR, planProject)
+        // A link in place of PLAN.md is never copied or written through.
+        if (!isPlainFile(join(planDir, PLAN_FILE))) return
         mkdirSync(to, { recursive: true })
+        if (existsSync(join(to, PLAN_FILE)) && !isPlainFile(join(to, PLAN_FILE))) rmSync(join(to, PLAN_FILE))
         cpSync(join(planDir, PLAN_FILE), join(to, PLAN_FILE))
       } catch {
         // the plan is lost; the spend is still booked
@@ -144,7 +147,8 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       // Plan, build, review (spec v5 6.3): for the big work and for a trial's project.
       const projDir = join(scratch, PROJECTS_DIR, project.id)
       planDir = projDir
-      planProject = project.id
+      // A plan is only kept in the world for a project that is already there; a new one has no folder to put it in.
+      planProject = found ? project.id : null
       const matters = v5 && mattersProject(project, bigWorkOf(world))
       // The night rule (decided 8.9): no plan or review call while Merge is in bed.
       const calling = { dir: projDir, model: o.model, ledger, money: readMoney(world), book: (call: BudgetCall) => calls.push(call), now: o.now, asleep: () => asleepAt(world, o.now()) }
@@ -185,7 +189,8 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       if (matters && before && r.session) {
         const { changed, deleted } = changedFiles(before, snapshotSrc(projDir))
         // The review is paid in points like a session: it is skipped when what is left would not cover its estimate.
-        if (changed.length + deleted.length > 0) await writeReview(calling, { plan: readPlan(projDir), changed, deleted, shot: r.session.shot, earlierShot, sessionNumber: r.project.sessions.length, pointsLeft: Math.max(0, points - r.points) })
+        // A review that throws must not cost the session its work: the files are put back below either way.
+        if (changed.length + deleted.length > 0) await writeReview(calling, { plan: readPlan(projDir), changed, deleted, shot: r.session.shot, earlierShot, sessionNumber: r.project.sessions.length, pointsLeft: Math.max(0, points - r.points) }).catch(() => null)
       }
 
       const target = join(world, PROJECTS_DIR, project.id)

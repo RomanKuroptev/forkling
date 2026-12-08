@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BudgetCall, BudgetLedger, Project } from '@forkling/schema'
 import { canSpend, costUsd, estimateCallUsd, modelFor, sessionPoints, type ModelId, type Money } from '../budget.ts'
@@ -17,9 +17,9 @@ import { PHONE_IMAGE_TOKENS, type SessionModel } from './session.ts'
 export const BUILD_CALL_LIMIT_USD = 0.3
 export const PLAN_MAX_TOKENS = 6_000
 export const REVIEW_MAX_TOKENS = 4_000
-/** The most of the changed files the review reads (decided 8.6): 40,000 tokens, counted as one token to 2 bytes of UTF-8 (base64 data and non-ASCII text can run under 2.3 bytes to a token), and never over 80 KB. */
+/** The most of the changed files the review reads (decided 8.6): 40,000 tokens, counted as one token to 2 bytes of UTF-8 (base64 data and non-ASCII text can run under 2.3 bytes to a token), and never over 60 KB (the worst case of 80 KB was about 95K tokens, too near the 100K rule). */
 export const REVIEW_FILE_TOKENS = 40_000
-export const REVIEW_FILE_BYTES = 80_000
+export const REVIEW_FILE_BYTES = 60_000
 /** PLAN.md and REVIEW.md are kept at most this long. */
 export const DOC_MAX_CHARS = 16_000
 const tokensOfText = (text: string): number => Math.ceil(Buffer.byteLength(text, 'utf8') / 2)
@@ -46,8 +46,18 @@ export interface BuildCallDeps {
   asleep?: () => boolean
 }
 
+/** PLAN.md and REVIEW.md are plain files: a symlink in their place is never read, written through or copied. */
+export const isPlainFile = (path: string): boolean => {
+  try {
+    return lstatSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
 const readDoc = (dir: string, file: string): string => {
   try {
+    if (!isPlainFile(join(dir, file))) return ''
     return readFileSync(join(dir, file), 'utf8')
   } catch {
     return ''
@@ -65,7 +75,12 @@ export function readReview(dir: string): string {
   }
   return out.join('\n').trim().slice(0, REVIEW_SHOWN_CHARS)
 }
-const writeDoc = (dir: string, file: string, text: string) => writeFileSync(join(dir, file), `${text.slice(0, DOC_MAX_CHARS).trimEnd()}\n`)
+const writeDoc = (dir: string, file: string, text: string) => {
+  // Never write through a link: it is removed and a plain file takes its place.
+  if (existsSync(join(dir, file)) && !isPlainFile(join(dir, file))) rmSync(join(dir, file))
+  writeFileSync(join(dir, file), `${text.slice(0, DOC_MAX_CHARS).trimEnd()}
+`)
+}
 
 export type Content = Array<{ type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: 'image/png'; data: string } }>
 
@@ -174,9 +189,9 @@ export async function writeReview(d: BuildCallDeps, o: { plan: string; changed: 
   for (const limit of [REVIEW_FILE_TOKENS, 30_000, 20_000, 10_000, 4_000]) {
     const user = buildReviewUser({ plan: o.plan, files, changed: filesForReview(d.dir, o.changed, limit), deleted: o.deleted ?? [], pictures: pictures.length })
     content = [...images, { type: 'text', text: user }]
-    if (affordable(d, 'buildreview', buildReviewSystem(), content, REVIEW_MAX_TOKENS, pictures.length, o.pointsLeft)) break
+    if (affordable(d, 'buildreview', buildReviewSystem(o.plan.trim() !== ''), content, REVIEW_MAX_TOKENS, pictures.length, o.pointsLeft)) break
   }
-  const r = await ask(d, 'buildreview', buildReviewSystem(), content, REVIEW_MAX_TOKENS, pictures.length, o.pointsLeft)
+  const r = await ask(d, 'buildreview', buildReviewSystem(o.plan.trim() !== ''), content, REVIEW_MAX_TOKENS, pictures.length, o.pointsLeft)
   if (!r) return stale(), null
   writeDoc(d.dir, REVIEW_FILE, `# Review after session ${o.sessionNumber}\n\n${r.text}`)
   return sessionPoints(r.usd)
