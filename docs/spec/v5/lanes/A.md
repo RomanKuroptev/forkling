@@ -7,8 +7,8 @@ Lane A builds the open web of spec v5 2.1 to 2.3 to the rules of decided section
 | Slice | Branch | PR | State |
 |---|---|---|---|
 | 1. The blocklist, the credential rule, tracking parameters | `claude/v5-A-blocklist` | #511 | open, for Roman's look |
-| 2. The address check, the pinned connection, the shared gaps and robots | `claude/v5-A-address` (stacked on slice 1) | (this PR) | open, for the safety review |
-| 3. The general reader, the full-text mode, pictures from any allowed host | `claude/v5-A-reader` | | |
+| 2. The address check, the pinned connection, the shared gaps and robots | `claude/v5-A-address` (stacked on slice 1) | #519 | open, for the safety review |
+| 3. The general reader, the full-text mode, pictures from any allowed host | `claude/v5-A-reader` (stacked on slice 2) | (this PR) | open, for the safety review |
 | 4. The narrow news rule | `claude/v5-A-news` | | |
 | 5. Search | `claude/v5-A-search` | | |
 | 6. A wander step with a query | `claude/v5-A-wander-query` | | |
@@ -27,7 +27,7 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
 
 ## What other lanes import
 
-- **Lane B (fact check):** `createFetcher({ open: { blocklist, selfAddresses } })` from `web/fetch.ts` is the fetch that passes the rails. The full-text reader comes in slice 3.
+- **Lane B (fact check):** `createFetcher({ open: { blocklist, selfAddresses } })` from `web/fetch.ts` is the fetch that passes the rails. `readFullText(fetcher, url): Promise<{ url, title, text }>` from `web/sources/general.ts` (also exported from `web/sources/index.ts`) gives the whole cleaned page (up to 1 MiB of it) with no 3,000-token cut, for code to look for a quote in. **Its text never goes to a model whole:** a model is shown only `quoteWindow(text, quote, tokens = 1500)`, about 1,500 tokens around the quote (null when the quote is not there). It throws a `WebError`, and `plainFailure(error)` from `web/fetch.ts` says it in plain words ("could not read: 403"). Lane B counts its own 15 check fetches a day.
 - **Lane H:** from `web/address.ts`: `type Resolver = (host: string) => Promise<string[]>`, `isPublicAddress(ip)`, `staticResolver(map)`. `FetcherOptions.resolver` takes the fake resolver, and `FetcherOptions.fetchImpl` takes recorded pages for any host. With `open` set, the address check runs before every hop (robots.txt and pictures too), and `fetchImpl(url, init)` is called only after it passes. Pass `shared: createSharedWebState()` for a run of its own, or leave it out to share the process's state.
 
 ## Chosen by lane A
@@ -41,6 +41,17 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
 - On the open web robots.txt is obeyed for the `forkling` group (else `*`), and also for every group that names `claude-user`, `claudebot` or `anthropic-ai` exactly. A 404 or 410 means no rules.
 - The shared state keeps robots.txt for at most 500 hosts, dropping the oldest.
 - `pausedHosts` keeps the 200 pauses that end last.
+- The general reader reads at most 512 KiB of a page, in one linear scan (`web/html-scan.ts`): a hostile page cannot hold up the mind (a 2 MB page of hostile markup reads in well under a second). The allowlisted readers keep `htmlToText` and clean exactly as before. It takes the text, the links and the pictures from the page's first `<article>`, else `<main>`, else `<body>`, so menus and footers stay out. The `og:image` comes first among the pictures. Pictures carry no licence the code can read, so they can be looked at, never kept. Links lose their tracking parameters.
+- Hidden text is dropped with its element: the `hidden` attribute, `aria-hidden="true"`, and an inline style with `display: none` or `visibility: hidden`. **Not caught:** text with no size (`font-size: 0`), text the colour of its background, `opacity: 0`, text moved off-screen (`position: absolute; left: -9999px`, `text-indent: -9999px`), text cut away by `clip` or `clip-path`, and anything hidden by a stylesheet rule rather than an inline style; such text could still become a word-for-word quote.
+- A response with no Content-Type is a page only when its bytes start like HTML. The page is decoded in the `charset=` of its Content-Type, or UTF-8 when it names none or one the runtime does not know.
+- A page whose few words only ask for JavaScript (or a browser check) is a failed read, "could not read: the page came back empty", not a skipped short page.
+- On the open web the read prompt puts the links' texts in a `<links>` data block too, and the system's data rule names both blocks (`DATA_RULE_OPEN`); an item says it is from the open web with `open: true`. An allowlisted page's prompt is byte for byte as before (the golden prompts are unchanged).
+- After the second review of #523: `quoteWindow` lowers the text one character at a time and keeps a character whose lower case is longer (`İ`), so the place it finds is the place it slices. Every data block breaks `page`, `links` and `data` tags inside it, spaced forms (`< /page`, `</ page`) too, with a regular expression that cannot backtrack. On an open page the host is only in the page block's attributes (`host="…"`); the prompt's own words say "the open web" and "the host in the page block".
+- A general page is tier `voices` (the coordinator's decision after the #523 review): a wander souvenir from an unknown host is only ever a quote, never a stated fact; quest facts go through lane B's fact check with its source window. It keeps the 300-word floor (`skip.ts`, through `item.open`), not the 120 of a voices site. Its read prompt says the quote will be shown as said by the host in the page block (open items only; the allowlisted prompts are unchanged). Plain text is read as it is, with no links. Any other content type is "not a page of text".
+- The full-text mode cleans the whole page, not only its main part, because a quote may sit anywhere on it.
+- On the open web a host's own adapter still reads the addresses it knows (a Wikipedia article, a GitHub repository); any other address on that host goes to the general reader.
+- A failed read on the open web is written in the trail and the step's result in plain words, from `plainFailure`; an error that is not a `WebError` is only "could not read: the page could not be read", so no message of its own reaches the public repo. On the allowlist path the old wording stays.
+- `apps/qa/src/sources` gains `sources.never-blocked`: reddit.com, redd.it and knowyourmeme.com (and their `www.`) must be refused by the blocklist.
 - Prediction markets with real money (polymarket.com, kalshi.com) are in the betting group, after spec v5 5 ("for now" rule 2).
 
 - After the safety review of #519: robots.txt patterns are matched without a regular expression; only a group that names `forkling` exactly is Merge's own; the robots.txt kept per host is cut to 500 KiB and reduced to the groups of `forkling`, `*` and Claude's three agents; the shared gap table keeps the last 1,000 hosts; a lookup has 5 seconds; the server's own address is compared in canonical form, with the IPv4 inside a mapped answer; no `Authorization` header is ever sent on the open web.
@@ -62,6 +73,8 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
 **Lane H, `fast-forward.ts` and `fast-forward-cli.ts`:** on the open web the fetcher is now pinned by default: any `fetchImpl` (the wrapper `watchedFetch` at `fast-forward.ts:349`, the real `fetch` at `fast-forward-cli.ts:126`) is not called for an open request, only for allowlisted hosts. When you pass `open` to the fetcher: a `--dry-run` or snapshot run (`fakeFetch`, `snapshotFetch`) adds `unpinnedForTests: true` to the same options, so the fake answers after the address check; a real run must not set it. `watchedFetch`'s off-list check then does not see open requests of a real run: count them from `fetcher.log` instead, or keep the real run on the allowlist.
 
 **Coordinator, `apps/qa`:** `qa/src/live/sources.ts:180` and `qa/src/snapshot/record.ts:98` pass a `fetchImpl` but no `open`, so they stay on the allowlist path and nothing changes for them. If either is ever given `open`, a real run must not set `unpinnedForTests`; a recorded snapshot read back may.
+
+**Lane D, the site:** a quote kept from an open page is shown as "<host> says", not "someone said": the souvenir already stores `source.url` (and `source.title`), so the host is `new URL(source.url).hostname`; no new field is needed.
 
 **Coordinator, `docs/decisions.md`:** "Lane A adds `undici` (v8) to `apps/mind` for the open web's pinned connection: its own `fetch` with an `Agent` whose socket lookup returns only the address the check passed, so decompression, the size and time limits stay with a maintained client (decided 7.2)."
 

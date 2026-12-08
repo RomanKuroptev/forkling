@@ -23,7 +23,7 @@ const MAX_GAP_HOSTS = 1000
 export type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>
 
 /** `address`: the host is written as an address, does not resolve, or resolves to an address that is not public. `login`: the page needs a login. Both only on the open web. */
-export type WebErrorCode = 'not-allowed' | 'redirect-not-allowed' | 'too-many-redirects' | 'paused' | 'timeout' | 'network' | 'too-big' | 'http' | 'robots' | 'address' | 'login'
+export type WebErrorCode = 'not-allowed' | 'redirect-not-allowed' | 'too-many-redirects' | 'paused' | 'timeout' | 'network' | 'too-big' | 'http' | 'robots' | 'address' | 'login' | 'empty' | 'not-a-page'
 
 export class WebError extends Error {
   readonly code: WebErrorCode
@@ -131,6 +131,44 @@ export interface Fetcher {
   /** Hosts paused right now, with when each pause ends. */
   pausedHosts(): Record<string, string>
   readonly log: FetchLine[]
+  /** The open web's options when this fetcher reads it (v5), so a reader knows which rule a link must pass. */
+  readonly open?: OpenWeb
+}
+
+/**
+ * A failed read in plain words, for the step's result and the trail (spec v5 2.1 item 5b): "could not read: 403". Anything
+ * that is not a `WebError` is "could not read" with its message.
+ */
+export function plainFailure(error: unknown): string {
+  // Any other error's message could carry anything (a path, a host's words), and this line goes into the public repo.
+  if (!(error instanceof WebError)) return 'could not read: the page could not be read'
+  switch (error.code) {
+    case 'http':
+      return `could not read: ${error.status ?? 'an error'}`
+    case 'login':
+      return 'could not read: needs a login'
+    case 'empty':
+      return 'could not read: the page came back empty'
+    case 'not-a-page':
+      return 'could not read: not a page of text'
+    case 'not-allowed':
+    case 'redirect-not-allowed':
+      return 'could not read: the address may not be read'
+    case 'address':
+      return 'could not read: the address is not a public one'
+    case 'robots':
+      return 'could not read: the site asks readers like me not to'
+    case 'paused':
+      return 'could not read: the site asked me to wait'
+    case 'timeout':
+      return 'could not read: it took too long'
+    case 'too-big':
+      return 'could not read: the page is too big'
+    case 'too-many-redirects':
+      return 'could not read: too many redirects'
+    default:
+      return 'could not read: the site did not answer'
+  }
 }
 
 const hostOf = (url: string): string => {
@@ -411,6 +449,7 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
 
   return {
     log,
+    ...(open ? { open } : {}),
     pausedHosts: () =>
       Object.fromEntries(
         [...pausedUntil]
