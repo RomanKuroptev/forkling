@@ -18,6 +18,8 @@ import type { LlmClient } from './llm.ts'
 import { localMidnight } from './fast-forward-clock.ts'
 import { fakeIssues, type FakeIssues, type PlannedHint, type PlannedMoney, type RomanMode } from './fast-forward-issues.ts'
 import { createV5Recorder, judgeV5Run } from './fast-forward-v5.ts'
+import type { FullPageReader } from './proposals/reader.ts'
+import type { SearchSource } from './tick/v5-seams.ts'
 import { allowedModels, capOfWorld, judgeRunSpend, judgeTools, type CallTools, setDayOne, v5MadeByDate, v5On } from './fast-forward-rules.ts'
 import { buildRunReport, formatRunReport, type RunReport } from './run-report.ts'
 import type { SpeciesPack, MicroBehavior } from '@forkling/schema'
@@ -79,6 +81,11 @@ export interface FastForwardOptions {
    * he gives, by run day. A planted stranger comments and labels too. Default: yes to everything, no money, no hints. Ignored with v5 off.
    */
   roman?: { mode: RomanMode; money?: readonly PlannedMoney[]; hints?: readonly PlannedHint[] }
+  /**
+   * The v5 web of the run (decided 14), for a world with v5 on: the search call, the fact check's page reader, and the fake resolver whose
+   * addresses the run records beside each request. Absent, Merge cannot search and a check waits, as on a server without them.
+   */
+  v5Web?: { search?: SearchSource; pageReader?: FullPageReader; resolver?: { addressesOf: (host: string) => string[] } }
   /** Which of the v5 rules judge the run (decided 14), by their words. Default all; one left out is listed as not judged. For tests. */
   ruleFilter?: (rule: string) => boolean
 }
@@ -346,13 +353,27 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
   const capped = cappedModel(o.capturePrompts ? capturingModel(watched, join(outDir, 'prompts.jsonl'), clock) : watched, o.capUsd)
   const railsBroken: string[] = []
   const offList: string[] = []
-  const web = { fetchImpl: watchedFetch(o.fetchImpl, offList, o.realSleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))) }
+  // Under v5 every request that reaches the network layer is recorded, with the addresses the fake resolver gives its name (decided 14).
+  const resolver = o.v5Web?.resolver
+  const recordedFetch: FetchImpl = recorder
+    ? (url, init) => {
+        let host = ''
+        try {
+          host = new URL(url).hostname
+        } catch {
+          // Not a URL: the fetcher refuses it anyway.
+        }
+        recorder.records.fetches.push({ at: new Date(now).toISOString(), url, addresses: resolver && host ? resolver.addressesOf(host) : null })
+        return o.fetchImpl(url, init)
+      }
+    : o.fetchImpl
+  const web = { fetchImpl: watchedFetch(recordedFetch, offList, o.realSleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))) }
 
   const loop = createLoop({
     dir: o.dir,
     clock,
     git: null,
-    deps: { llm: capped.client, ...(o.sessions ? { sessions: o.sessions.model !== null } : {}), pack: o.pack, behaviors: o.behaviors, speciesPersona: o.speciesPersona, workCheck: o.workCheck, web, outsideCalls: () => [], visits: simulatedVisits({ clock, timezone, placeIds: () => placeIdsIn(o.dir) }), engine: o.engine, ...(issues ? { issues: issues.client } : {}) },
+    deps: { llm: capped.client, ...(o.sessions ? { sessions: o.sessions.model !== null } : {}), pack: o.pack, behaviors: o.behaviors, speciesPersona: o.speciesPersona, workCheck: o.workCheck, web, outsideCalls: () => [], visits: simulatedVisits({ clock, timezone, placeIds: () => placeIdsIn(o.dir) }), engine: o.engine, ...(issues ? { issues: issues.client } : {}), ...(v5 && o.v5Web?.search ? { search: o.v5Web.search } : {}), ...(v5 && o.v5Web?.pageReader ? { pageReader: o.v5Web.pageReader } : {}) },
   })
   const stats: SessionStats = { runs: [], failures: [], waited: 0 }
   const projectsBefore = new Set(readProjects(o.dir).projects.map((p) => p.id))
