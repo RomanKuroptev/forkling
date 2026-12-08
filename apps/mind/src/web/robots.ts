@@ -46,21 +46,50 @@ interface Group {
   rules: Rule[]
 }
 
+/** Line ends a robots.txt may use: CRLF, CR alone, LF, and the Unicode line and paragraph separators. */
+const LINE_END = /\r\n|[\r\n\u2028\u2029]/
+
+/**
+ * A path or a rule in one form for comparing (RFC 9309 2.2.2): `%xx` of an unreserved character is that character, any other
+ * `%xx` is upper case, and characters beyond ASCII are percent-encoded as UTF-8. `/%7Ea` and `/~a` compare equal.
+ */
+export function normalPath(s: string): string {
+  const decoded = s.replace(/%([0-9a-fA-F]{2})/g, (_, hex: string) => {
+    const c = String.fromCharCode(parseInt(hex, 16))
+    return /[A-Za-z0-9\-._~]/.test(c) ? c : `%${hex.toUpperCase()}`
+  })
+  let out = ''
+  for (const ch of decoded) {
+    if (ch.charCodeAt(0) < 0x80) out += ch
+    else {
+      try {
+        out += encodeURIComponent(ch)
+      } catch {
+        // A lone surrogate cannot be encoded; it can match nothing real, so it is kept as it is.
+        out += ch
+      }
+    }
+  }
+  return out
+}
+
+/** The groups of a robots.txt, parsed without a regular expression on a line, so a hostile line cannot stall it. */
 function groupsOf(robots: string): Group[] {
   const groups: Group[] = []
   let last: 'agent' | 'rule' | null = null
-  for (const raw of robots.split(/\r?\n/)) {
-    const line = raw.replace(/#.*/, '').trim()
-    const m = /^([a-z-]+)\s*:\s*(.*)$/i.exec(line)
-    if (!m) continue
-    const key = m[1]!.toLowerCase()
-    const value = m[2]!.trim()
+  for (const raw of robots.split(LINE_END)) {
+    const hash = raw.indexOf('#')
+    const line = hash >= 0 ? raw.slice(0, hash) : raw
+    const colon = line.indexOf(':')
+    if (colon < 0) continue
+    const key = line.slice(0, colon).trim().toLowerCase()
+    const value = line.slice(colon + 1).trim()
     if (key === 'user-agent') {
       if (last === 'agent') groups.at(-1)!.agents.push(value.toLowerCase())
       else groups.push({ agents: [value.toLowerCase()], rules: [] })
       last = 'agent'
     } else if ((key === 'allow' || key === 'disallow') && groups.length > 0) {
-      groups.at(-1)!.rules.push({ allow: key === 'allow', pattern: value })
+      groups.at(-1)!.rules.push({ allow: key === 'allow', pattern: normalPath(value) })
       last = 'rule'
     }
   }
@@ -77,7 +106,8 @@ function rulesFor(robots: string): Rule[] {
 }
 
 /** The longest matching rule wins, and Allow wins a tie. No matching rule allows. */
-function decide(rules: readonly Rule[], path: string): boolean {
+function decide(rules: readonly Rule[], rawPath: string): boolean {
+  const path = normalPath(rawPath)
   let best: Rule | null = null
   for (const rule of rules) {
     if (!matches(rule.pattern, path)) continue
