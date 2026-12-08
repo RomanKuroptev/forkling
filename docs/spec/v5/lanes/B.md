@@ -13,7 +13,7 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 | 4. The fact check and the second reader | | | |
 | 5. The issue queue | | | |
 | 6. Trials | | | |
-| 7. Field notes | | | |
+| 7. Field notes | `claude/v5-B-fieldnotes` (on slice 3) | | open, prompt review |
 | 8. Roman's hints | | | |
 | 9. The purpose in the system prompt | | | |
 
@@ -58,4 +58,5 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The map's "allows AI" quote is first matched against what Merge already holds (a souvenir, or a search result's cited line). Only otherwise is the page fetched, through the fact check's reader, at most 5 pages per map. A page that is not read gives `found: null` ("page not read").
 - A `needs` entry that is not a known adapter is left out of `needs`, and Merge is told why. Until lane C's adapters land, the only adapters are those in `deps.adapters`.
 - Merge ending its own trial (a propose step on a running trial's id) needs no call: the state becomes `ended`, and the step's reason is the `endReason`.
+- A field note's `targetId` is `ways` or a proposal id: the quest event it starts from. Its sources must be quotes Merge already holds of that address: the proposal's facts, the map's quotes, its souvenirs and search results. A source that is not held drops the note before the check call. The check (`notecheck`) never falls back: when it cannot be paid for, the note is not started. A dropped note that fits its form is kept with state `dropped`.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
