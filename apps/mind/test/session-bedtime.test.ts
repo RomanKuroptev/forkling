@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Forkling, SessionJob } from '@forkling/schema'
 import { sleepWindow } from '@forkling/sim'
+import { createBuildWorker } from '../src/build-worker.ts'
 import { readProject } from '../src/builds/projects.ts'
 import type { Sandbox, SandboxRun } from '../src/builds/sandbox-run.ts'
 import { emptyPageResult } from '../src/builds/sandbox-runner.ts'
@@ -57,8 +58,6 @@ const handler = (model: SessionModel, now: () => number) => createSessionHandler
 
 describe('a session at night', () => {
   const night = () => bedMs + 30 * 60_000
-  const finish = [[use('write_file', { path: 'index.html', content: PAGE })], [use('finish', { caption: 'a pool', outcome: 'continue' })]]
-
   it('with v5 on, a job picked up while Merge is asleep waits and makes no call', async () => {
     v5(true)
     const { model, requests } = recorder(finish)
@@ -73,6 +72,17 @@ describe('a session at night', () => {
     expect((await handler(model, () => at)(jobAt(at), { dir: world, nowMs: at })).status).toBe('done')
     expect(requests.length).toBeGreaterThan(0)
   })
+  it('with v5 on and forkling.json missing or corrupt, Merge is treated as asleep: the job waits and nothing is called', async () => {
+    v5(true)
+    for (const damage of ['missing', 'corrupt'] as const) {
+      if (damage === 'missing') rmSync(join(world, 'forkling.json'))
+      else writeFileSync(join(world, 'forkling.json'), '{ not json')
+      const at = wakeMs + 3 * 3_600_000
+      const { model, requests } = recorder(finish)
+      expect(await handler(model, () => at)(jobAt(at), { dir: world, nowMs: at })).toMatchObject({ status: 'later', reason: 'asleep' })
+      expect(requests).toHaveLength(0)
+    }
+  })
   it('with v5 off the night changes nothing: the session runs as it does today', async () => {
     v5(false)
     const { model, requests } = recorder(finish)
@@ -81,6 +91,9 @@ describe('a session at night', () => {
     expect(requests.length).toBeGreaterThan(0)
   })
 })
+
+const FLIP = 4
+const finish = [[use('write_file', { path: 'index.html', content: PAGE })], [use('finish', { caption: 'a pool', outcome: 'continue' })]]
 
 describe('a running session at bedtime', () => {
   const run = async (on: boolean) => {
@@ -100,9 +113,63 @@ describe('a running session at bedtime', () => {
     const project = readProject(world, 'tide-clock')!
     expect(project.sessions.at(-1)!.caption).toContain('bedtime')
     expect(project.status).toBe('building')
+    // The turn in flight is booked, and the session is recorded as one the engine ended.
+    expect((out.extra!.calls as { kind: string }[]).filter((c) => c.kind === 'session')).toHaveLength(1)
+    expect(project.sessions.at(-1)!.engine).toBe(true)
+  })
+  it('bedtime before the first turn leaves no empty session: the job waits (later) and the project is untouched', async () => {
+    v5(true)
+    const awake = bedMs - 5 * 60_000
+    let calls = 0
+    const now = () => (++calls <= FLIP ? awake : bedMs + 60_000)
+    const { model, requests } = recorder(finish)
+    const out = await handler(model, now)(jobAt(awake), { dir: world, nowMs: awake })
+    expect(out).toMatchObject({ status: 'later', reason: 'asleep' })
+    expect(requests).toHaveLength(0)
+    expect(existsSync(join(world, 'projects/tide-clock'))).toBe(false)
   })
   it('with v5 off it goes on past bedtime, as today', async () => {
     const { requests } = await run(false)
     expect(requests.length).toBeGreaterThan(1)
+  })
+})
+
+describe('the points at pickup (v5)', () => {
+  const state = (points: number) => {
+    mkdirSync(join(world, 'mind'), { recursive: true })
+    writeFileSync(join(world, 'mind/state.json'), JSON.stringify({ allowance: { points, day: '2026-12-08' } }))
+  }
+  it('a job written with 900 points runs on what the allowance holds now', async () => {
+    const at = wakeMs + 3 * 3_600_000
+    v5(true)
+    state(50)
+    const low = recorder(finish)
+    const out = await handler(low.model, () => at)(jobAt(at), { dir: world, nowMs: at })
+    expect(out.status).toBe('failed')
+    expect(low.requests).toHaveLength(0)
+    rmSync(join(world, 'projects'), { recursive: true, force: true })
+    v5(false)
+    const off = recorder(finish)
+    expect((await handler(off.model, () => at)(jobAt(at), { dir: world, nowMs: at })).status).toBe('done')
+  })
+})
+
+describe('a job that waits for the morning, through the build worker', () => {
+  it('stays pending at night and runs once Merge is awake', async () => {
+    v5(true)
+    let now = bedMs + 30 * 60_000
+    const requestedAt = new Date(now).toISOString()
+    mkdirSync(join(world, 'mind/builds'), { recursive: true })
+    writeFileSync(join(world, 'mind/builds/session-20261208100000.json'), JSON.stringify(jobAt(now)))
+    const { model, requests } = recorder(finish)
+    const worker = createBuildWorker({ dir: world, now: () => now, handlers: { session: handler(model, () => now) } })
+    expect((await worker.tick()).ran).toBeNull()
+    expect(existsSync(join(world, 'mind/builds/session-20261208100000.result.json'))).toBe(false)
+    expect(requests).toHaveLength(0)
+    now = wakeMs + 24 * 3_600_000 + 3 * 3_600_000
+    expect(requestedAt).toBeTruthy()
+    expect((await worker.tick()).ran).toBe('session-20261208100000')
+    expect(existsSync(join(world, 'mind/builds/session-20261208100000.result.json'))).toBe(true)
+    expect(requests.length).toBeGreaterThan(0)
   })
 })

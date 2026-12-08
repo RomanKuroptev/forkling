@@ -72,6 +72,12 @@ describe('fitLogbook (decided 8.1)', () => {
     expect(fitLogbook(['Day 9: I made a thing.'], 4).text).toBe('Day 4. I made a thing.')
     expect(fitLogbook(['day 4 - I made a thing.'], 4).text).toBe('Day 4. I made a thing.')
   })
+  it('takes a spelled-out number as the opening too, and leaves other words after "Day" alone', () => {
+    expect(fitLogbook(['Day three, I made a thing.'], 4).text).toBe('Day 4. I made a thing.')
+    expect(fitLogbook(['Day twenty-one: I made a thing.'], 21).text).toBe('Day 21. I made a thing.')
+    expect(fitLogbook(['Day broke over the fog.'], 4).text).toBe('Day 4. Day broke over the fog.')
+    expect(fitLogbook(['Day 3rd of fog.'], 4).text).toBe('Day 4. Day 3rd of fog.')
+  })
   it('cuts at 80 words, at a sentence end when that keeps half, else at a word', () => {
     const a = fitLogbook([long], 2)
     expect(a.cut).toBe(true)
@@ -94,6 +100,28 @@ describe('the logbook in the sleep rewrite', () => {
     expect(v5).not.toContain('up to 3 lines')
   })
 
+
+  /** The world as a switch and a day one leave it. */
+  const setWorld = (o: { v5: boolean; dayOne?: boolean }) => {
+    if (o.v5) writeFileSync(file('mind/config.json'), JSON.stringify({ v5: { on: true } }))
+    else rmSync(file('mind/config.json'), { force: true })
+    const f = { ...json('forkling.json') }
+    delete f.dayOne
+    writeFileSync(file('forkling.json'), JSON.stringify(o.dayOne === false || !o.v5 ? f : { ...f, dayOne: '2026-11-01' }))
+  }
+  /** Send the rewrite under one setting, and let it land under another. */
+  const cycle = async (o: { submit: { v5: boolean; dayOne?: boolean }; apply: { v5: boolean; dayOne?: boolean }; parsed?: SleepRewriteAnswer }) => {
+    let outcome: BatchOutcome = { status: 'pending' }
+    const { llm, submitted } = mk(() => outcome)
+    const night = window().bedMs + 10 * 60_000
+    setWorld(o.submit)
+    await runTick(dir, deps(llm, night))
+    setWorld(o.apply)
+    outcome = { status: 'done', parsed: o.parsed ?? answer(long), usage }
+    const result = await runTick(dir, deps(llm, night + 6 * 60_000))
+    return { submitted, text: readFileSync(file(`journal/${DAY}.md`), 'utf8'), parts: result.summary ?? '', state: MindState.parse(json('mind/state.json')) }
+  }
+
   const run = async (v5: boolean) => {
     if (v5) {
       writeFileSync(file('mind/config.json'), JSON.stringify({ v5: { on: true } }))
@@ -115,9 +143,40 @@ describe('the logbook in the sleep rewrite', () => {
     expect(body).toMatch(/^Day 3\. /)
     expect(body.split(/\s+/).length).toBeLessThanOrEqual(80)
   })
-  it('with v5 off, the diary is as it was', async () => {
-    const { submitted, text } = await run(false)
+  it('with v5 off, the diary is as it was: at most 3 lines, no "Day N"', async () => {
+    const five = { ...answer('x'), diary: { title: 'A foggy day', paragraphs: Array.from({ length: 5 }, (_, n) => ({ text: `Line ${n} about the fog.`, refs: [`${DAY}#1`] })) } }
+    const { submitted, text, parts } = await cycle({ submit: { v5: false }, apply: { v5: false }, parsed: five })
     expect(submitted[0]!.user).toContain('up to 3 lines')
-    expect(text).not.toContain('Day ')
+    expect(parts).toContain('wrote the diary')
+    const body = text.split('\n\n').slice(2).filter((l) => l.trim())
+    expect(body).toHaveLength(3)
+    expect(body.join(' ')).not.toMatch(/\bDay \d/)
+  })
+  it('with v5 on but no dayOne, it asks for the v4 diary and keeps it', async () => {
+    const { submitted, text, parts } = await cycle({ submit: { v5: true, dayOne: false }, apply: { v5: true, dayOne: false } })
+    expect(submitted[0]!.user).toContain('up to 3 lines')
+    expect(submitted[0]!.user).not.toContain('Day ')
+    expect(parts).toContain('wrote the diary')
+    expect(text).not.toMatch(/\bDay \d/)
+  })
+  it('keeps the day stored when the rewrite was sent, whatever the switch says when it lands', async () => {
+    const on = await cycle({ submit: { v5: true }, apply: { v5: false } })
+    expect(on.state.sleepRewrite).toBeNull()
+    expect(on.text.split('\n\n').slice(2).join(' ')).toMatch(/^Day 3\. /)
+    expect(on.parts).toContain('wrote the logbook')
+  })
+  it('a rewrite sent with v5 off stays a v4 diary when the switch is flipped on before it lands', async () => {
+    const five = { ...answer('x'), diary: { title: 'T', paragraphs: Array.from({ length: 5 }, (_, n) => ({ text: `Line ${n} about the fog.`, refs: [`${DAY}#1`] })) } }
+    const off = await cycle({ submit: { v5: false }, apply: { v5: true }, parsed: five })
+    expect(off.parts).toContain('wrote the diary')
+    expect(off.text.split('\n\n').slice(2).filter((l) => l.trim())).toHaveLength(3)
+  })
+  it('stores the day with the pending rewrite', async () => {
+    let outcome: BatchOutcome = { status: 'pending' }
+    const { llm } = mk(() => outcome)
+    setWorld({ v5: true, dayOne: true })
+    await runTick(dir, deps(llm, window().bedMs + 10 * 60_000))
+    expect(MindState.parse(json('mind/state.json')).sleepRewrite).toMatchObject({ date: DAY, logbookDay: 3 })
+    outcome = { status: 'pending' }
   })
 })
