@@ -54,3 +54,18 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - `searchAvailable` is true when `deps.search` is set and fewer than 20 searches are in today's search file. Lane A may narrow it ("search is off").
 - The loop passes its clock to the tick as `deps.clock`. The quest prefixes (`proposals/`, `quest/`, `fieldnotes/`, `acts/`, `outbox/`) count as something Merge made, for the loop's quick commit.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
+
+## Schema additions
+
+All are optional and additive, so an existing world and the three sample worlds parse unchanged. Lane S is finished, so lane B adds its own fields (the coordinator's word).
+
+- `Proposal.comments`: Roman's own comments on its issue, the newest 20, as `{id, at (creation time), text}`. Quoted lines are taken out. The site never shows them.
+- `Proposal.sentHash`: the hash of the text sent to Roman. An answer counts only while the proposal still has this hash.
+- `Proposal.grantedNeeds`: the needs as they stood at Roman's yes. Lane C grants powers from these, not from `needs`.
+- In `formatProposal`'s `KEYS`, `comments`, `sentHash` and `grantedNeeds` come after `history`.
+- `ProposalCheck.hash`: the hash of the proposal text that was checked.
+- `MindState.quest` (`QuestMindState`):
+  - `polls`: the last run of each poll, by name;
+  - `fetches`: the check fetches of one local date;
+  - `tries`: paid calls whose answer was not usable, by key, with the day's tries, the total and the next allowed try.
+  - Nothing of the quest is kept in process memory.
