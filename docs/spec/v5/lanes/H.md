@@ -43,7 +43,7 @@ Slices 2, 4 and 5 went in one PR because the run wires all three into the same l
 - Acts, powers, the crash hook, ledger money, near the cap: C (money also needs B's polling).
 - Tools: S (merged); a real search call needs A.
 - The web: A.
-- The day: F (logbook merged) and B (the plain line in the decide answer). The 3-day review: F, once its file has a name.
+- The day: F (the logbook and the 3-day review are merged) and B (the plain line in the decide answer).
 - Building: F.
 
 ## Needs from other lanes
@@ -51,7 +51,7 @@ Slices 2, 4 and 5 went in one PR because the run wires all three into the same l
 - A: `FetcherOptions.resolve?: (host) => Promise<string[]>`, called before every hop (robots and pictures too); `fetchImpl` called per hop only after the check; a pure exported `isPublicAddress(ip)`; the blocklist's `isBlocked(host)`. The run's web row is "not judged" until then.
 - B: fake answers need the answer shapes of propose, scout, factcheck (S has `ProposalReview`), notecheck, trialreview and fieldnote. `TickDeps.issues`, `search` and `pageReader` are in (#516); the run passes `issues`.
 - C: the `Adapter` type (`AdapterSeam` is `unknown` today) and a hook point between `sending` committed and the result recorded. The acts row is "not judged" until then.
-- F: the file the 3-day review writes, so the run can find its dates; sessions writing `looked`, `PLAN.md` and `REVIEW.md`.
+- F: sessions writing `looked`, `PLAN.md` and `REVIEW.md` in the run. (The 3-day review's file, `mind/reviews/<date>.md`, is in since #525 and is judged: from the 4th day on, the last 3 days hold one.)
 
 ## Chosen by lane H
 

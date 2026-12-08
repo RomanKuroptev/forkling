@@ -482,7 +482,7 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
   const v5Made = recorder ? v5MadeByDate(o.dir, timezone, recorder.records.mapRevisions) : null
   if (recorder && issues) {
     const keep = o.ruleFilter ?? (() => true)
-    const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: null, web: null, reviews: null, sessions: !!o.sessions }).map((x) =>
+    const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: null, web: null, sessions: !!o.sessions }).map((x) =>
       keep(x.rule) ? x : { rule: x.rule, ok: true, notes: ['left out of this run'], pending: true },
     )
     for (const x of rules) if (!x.ok) reasons.push(`${x.rule}: ${x.notes.slice(0, 3).join('; ')}`)
