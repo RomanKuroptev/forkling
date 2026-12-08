@@ -27,6 +27,8 @@ const BOARD_IN_VIEW = (25 * Math.PI) / 180
 const CLEAR = 1
 /** How far in from a place's front edge the visitor stands at its door: the doorway's step, inside the wall ring (meters). */
 const DOOR_STAND = 0.4
+/** How far right of the door's middle the first indoor view stands. */
+const DOOR_SIDE = 0.45
 
 type Rect = { x0: number; x1: number; z0: number; z1: number }
 
@@ -59,7 +61,8 @@ export function arrivalNear(o: { merge: Point2; places: readonly Place[]; world:
     const [cx, cz] = placeCentre(toLandPlace(here))
     const front = cz + here.exterior.footprint[1] / 2
     // In the doorway, on its step (inside the front wall's ring), turned toward Merge: its face is in the first view.
-    const spot = { x: cx, z: front - DOOR_STAND }
+    // A little to the right of the door's middle: a bench or shelf beside the door is then not cut by the edge of the first picture.
+    const spot = { x: cx + DOOR_SIDE, z: front - DOOR_STAND }
     if (isWalkable(world.grid, spot.x, spot.z)) return { ...spot, yaw: yawToward(spot, merge), pitch: INDOOR_PITCH }
   }
   const rects = places.map((p) => rectOf(p, CLEAR))

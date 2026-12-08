@@ -104,13 +104,13 @@ function paintBoard(lines: readonly BoardLine[], height: number): THREE.CanvasTe
 }
 
 /** How strong the night glow round the board is (0 to 1 of its picture). */
-const HALO_NIGHT = 0.6
+const HALO_NIGHT = 1
 /** A soft round-edged glow in the board's frame colour, fading to nothing at its sides. */
 function haloTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas')
   c.width = c.height = 128
   const g = c.getContext('2d')!
-  const r = g.createRadialGradient(64, 64, 20, 64, 64, 64)
+  const r = g.createRadialGradient(64, 64, 8, 64, 64, 64)
   r.addColorStop(0, COLORS.hotPink)
   r.addColorStop(1, 'rgb(0,0,0)')
   g.fillStyle = r
@@ -182,7 +182,7 @@ export function QuestBoard() {
       </mesh>
       {/* A soft glow in the air round the board, only at night: the bloom alone gave it too little halo from far away. */}
       <mesh position={[0, LEG + height / 2, -0.2]} raycast={() => null} renderOrder={2}>
-        <planeGeometry args={[BOARD_W + 3.2, height + 3.2]} />
+        <planeGeometry args={[BOARD_W + 7, height + 7]} />
         <meshBasicMaterial ref={haloMat} map={halo} transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </mesh>
       <mesh name="quest-board-face" position={[0, LEG + height / 2, SLAB / 2 + 0.005]} raycast={() => null}>
