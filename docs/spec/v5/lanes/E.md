@@ -6,8 +6,8 @@ Lane E builds the world side of v5 in `apps/viewer/**` and `apps/qa/src/world/**
 
 | Slice | Branch | PR | State |
 |---|---|---|---|
-| 1. Arrival beside Merge, "Take me to Merge", the grid's `questBoard` flag, `world.board-path` | `claude/v5-E-arrival` | open | waiting for the look reviewer |
-| 2. The quest board | | | next |
+| 1. Arrival beside Merge, "Take me to Merge", the grid's `questBoard` flag, `world.board-path` | `claude/v5-E-arrival` | #514 | waiting for the look reviewer |
+| 2. The quest board | `claude/v5-E-board` (stacked on slice 1) | open | waiting for the look reviewer |
 | 3. The Workshop's screens | | | |
 | 4. The pink wall | | | |
 
@@ -24,3 +24,6 @@ Lane E builds the world side of v5 in `apps/viewer/**` and `apps/qa/src/world/**
 ## Needs from other lanes
 
 - Coordinator, for `apps/viewer/CLAUDE.md`: the `?dayOne` fixture flag; the arrival and the button; later, the board.
+- The board: a slab 2.4 m wide on two legs, as tall as `frontHeight` of the Workshop's body (never under 4 m), its face painted like a small window titled `rent.exe`. Day, money and up to two trying lines; with no quest data the day and NO SIGNAL.
+- Quest numbers: the server's `now.json`, else `quest.json` in the site root, polled every 60 s. For a local or fixture world the viewer's own address stands in for the server.
+- Sample worlds in a browser: `VITE_SAMPLE=day-20 pnpm dev`, then `/?world=local&at=<the sample's clock>`. A dev-only Vite plugin (`apply: 'serve'`) serves `test/fixtures/v5/<name>/`; it is not in any build. The audit harness's server also serves a `now.json` that sits beside the world folder.
