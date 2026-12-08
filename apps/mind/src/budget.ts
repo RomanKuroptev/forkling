@@ -1,4 +1,4 @@
-import { BudgetLedger, earnedCapRaiseUsd, monthMoney, type BudgetCall, type Credit } from '@forkling/schema'
+import { BudgetLedger, creditKind, earnedCapRaiseUsd, monthMoney, RENT_USD, type BudgetCall, type Credit, type QuestSummary } from '@forkling/schema'
 import { localDate } from '@forkling/sim'
 import type { V5_CALL_KINDS } from './llm.ts'
 
@@ -78,13 +78,32 @@ const creditsOf = (money: Money): readonly Credit[] => ('v5' in money ? money.cr
 /**
  * The model cap of a month. Every place that reads the cap reads this one: the guard, the pace rule, the fallbacks, the daily points
  * formula and the health file. The check that `capUsd` plus the server stays within $23 reads `capUsd` alone.
- * - With v5 off (spec v4 5.3): `capUsd` plus every credit of that month, a credit's month being the first 7 characters of its time (UTC).
  * - Under v5 (decided 6.4 to 6.6): `capUsd` plus the month's gifts, plus what was earned above the $23 rent after what was spent, at most
  *   $20, each credit in the month of its local time. The numbers come from `@forkling/schema`, the same as `questSummary`.
+ * - With the plain list (v5 off, or a reader that has not moved to `readMoney`): the same rule, with a credit's month taken from its UTC
+ *   time as in v4. Every credit from before v5 has no kind and reads as a gift, so v4's number is unchanged; but credits the ledger step
+ *   wrote (earned, spent) can never raise the cap past the $20 guard through a reader that missed the time zone, or after a rollback.
  */
 export function effectiveCapUsd(ledger: Pick<BudgetLedger, 'capUsd' | 'month'>, money: Money = [], month: string = ledger.month): number {
-  const extra = 'v5' in money ? monthMoney(money.credits, month, money.timezone).giftsUsd + earnedCapRaiseUsd(money.credits, month, money.timezone) : money.filter((c) => c.at.slice(0, 7) === month).reduce((n, c) => n + c.usd, 0)
+  const extra =
+    'v5' in money
+      ? monthMoney(money.credits, month, money.timezone).giftsUsd + earnedCapRaiseUsd(money.credits, month, money.timezone)
+      : money.filter((c) => c.at.slice(0, 7) === month && creditKind(c) === 'gift').reduce((n, c) => n + c.usd, 0) + earnedCapRaiseUsd(money, month, 'UTC')
   return Math.round((ledger.capUsd + extra) * 1e8) / 1e8
+}
+
+/** The money half of `questSummary` (decided 10.1): what health shows under v5, from the one source. */
+export type QuestMoney = Pick<QuestSummary, 'earnedUsd' | 'rentUsd' | 'ownUsd' | 'giftsUsd' | 'spentUsd' | 'capRaiseUsd'>
+
+/**
+ * The quest's money in one month (local, `YYYY-MM`) of the world's time zone: the same formulas as `questSummary`, from the same
+ * `monthMoney`, so health, `now.json` and the site never disagree. A test pins it equal to `questSummary` on the sample worlds.
+ */
+export function questMoney(money: CapMoney, month: string): QuestMoney {
+  const m = monthMoney(money.credits, month, money.timezone)
+  const cents = (usd: number) => Math.round(usd * 100) / 100
+  const own = cents(Math.max(0, m.earnedUsd - RENT_USD - m.spentUsd))
+  return { earnedUsd: m.earnedUsd, rentUsd: cents(Math.max(0, RENT_USD - m.earnedUsd)), ownUsd: own, giftsUsd: m.giftsUsd, spentUsd: m.spentUsd, capRaiseUsd: earnedCapRaiseUsd(money.credits, month, money.timezone) }
 }
 
 /** What the credits add to this month's cap, in dollars (zero with none). */

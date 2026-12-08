@@ -47,6 +47,7 @@ import type { VisitSource } from '../visits.ts'
 import type { readWorld } from '../world.ts'
 import type { IssueClient } from '../issues-types.ts'
 import type { FullPageReader } from '../proposals/reader.ts'
+import type { QuestState, V5Write } from '../proposals/quest-state.ts'
 import type { AdapterSeam, SearchSource } from './v5-seams.ts'
 
 export interface TickDeps {
@@ -105,6 +106,8 @@ export interface TickDeps {
   search?: SearchSource
   /** The granted kinds of act (spec v5 4.1), by adapter id. The fake adapter is passed only by tests and fast-forward runs (decided 5.9). */
   adapters?: Readonly<Record<AdapterId, AdapterSeam>>
+  /** The loop's clock (ms), for work that outlives the tick (the fact check, decided 3.4.5). Absent, the tick's `now`. Never `Date.now()` in a test. */
+  clock?: () => number
 }
 
 /** What a tick gives back to the loop: the result, and `now.json` as the tick left the world. */
@@ -268,4 +271,9 @@ export interface Tick {
   planPage: boolean
   journal: { date: string; text: string } | null
   summaryNext: string | null
+
+  /** Spec v5, null while v5 is off: the quest's files as the tick leaves them. */
+  quest: QuestState | null
+  /** Spec v5: files the v5 steps changed, written with the rest of the world (never in a dry run). */
+  v5Writes: V5Write[]
 }

@@ -6,9 +6,9 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 
 | Slice | Branch | PR | State |
 |---|---|---|---|
-| 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | | open |
-| 1. The issue client | `claude/v5-B-issues` | | next |
-| 2. Proposal states and the plan context | | | |
+| 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | #516 | merged |
+| 1. The issue client | `claude/v5-B-issues` | #521 | merged |
+| 2. Proposal states and the plan context | `claude/v5-B-states` | | open |
 | 3. The propose step and the map | | | |
 | 4. The fact check and the second reader | | | |
 | 5. The issue queue | | | |
@@ -34,6 +34,8 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 
 ## Needs from other lanes
 
+- Lane S (asked through the coordinator): `Proposal.comments` (Roman's own comments from the issue, data for Merge) and `MindState.quest` (`polledAt`, `checkDay`, `checkFetches`). Until `comments` exists, `romanCommented` is always false, so a waiting proposal cannot be revised yet.
+
 - Lane A: the exact type names for `SearchSource`, `Resolver`, `FetcherOptions.open` and `readFullText`, and the lines for `serve.ts` (`FORKLING_PUBLIC_ADDRESSES`).
 - Lane C: the `Adapter` type.
 
@@ -43,3 +45,12 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - A user block's tag is lowercase letters and dashes, at most 40 characters. A block with any other tag, or with no lines, is left out.
 - The fact check's reader is `FullPageReader` in `proposals/reader.ts`, with `fakePageReader` for tests. A failed read is a result, not an exception.
 - `think.ts` is changed only to pick the decide schema and to add the user blocks.
+- The issue client posts with the API version `2022-11-28`, the same as `builds/github.ts`. It reads at most 100 pages of 100 events or comments per issue. Who set a label is the actor of the last `labeled` event for that name, and the owner is the repo's owner login, compared case-insensitively.
+- `ownerComments` and `ownerLabels` in `issues.ts` are the one filter for decided 2.1 and 2.2. A comment by the owner that carries the mark is the server's own and is left out.
+- `pinned()` finds the oldest open issue with the label `ledger` or `hints`. If there is none, it opens one with that label and locks it. The bodies of these two issues are in `issues.ts`.
+- `openIssue` refuses at run time any kind other than `proposal` or `act`. The type already does, but this way an answer label cannot reach GitHub as a kind.
+- The quest's files are read once per tick into `t.quest` (null while v5 is off). Steps change them and queue `t.v5Writes`, and `runTick` writes those after `writeWorld`, never in a dry run. A quest file that does not fit is a note in the tick log, and the tick goes on.
+- The day's slots (one proposal and one map revision a day) are counted from the propose steps started today and from the files (a draft or a map written today), whichever is more. This needs no new state.
+- `searchAvailable` is true when `deps.search` is set and fewer than 20 searches are in today's search file. Lane A may narrow it ("search is off").
+- The loop passes its clock to the tick as `deps.clock`. The quest prefixes (`proposals/`, `quest/`, `fieldnotes/`, `acts/`, `outbox/`) count as something Merge made, for the loop's quick commit.
+- `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.

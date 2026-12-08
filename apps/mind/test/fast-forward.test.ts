@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import type { WorkChecker } from '../src/builds/browser-check.ts'
 import type { SessionModel } from '../src/builds/session.ts'
 import { fakeFetch, fakeModel, fakeSandbox, fakeSessionModel } from '../src/fast-forward-fakes.ts'
-import { cappedModel, capturingModel, localMidnight, remotesOf, runFastForward, SIMULATED_VISITS_A_DAY, simulatedVisits, watchedFetch, type FastForwardOptions } from '../src/fast-forward.ts'
+import { cappedModel, capturingModel, localMidnight, remotesOf, runFastForward, SIMULATED_VISITS_A_DAY, simulatedVisits, toolsWatch, watchedFetch, type FastForwardOptions } from '../src/fast-forward.ts'
 import type { LlmRequest } from '../src/llm.ts'
 import { loadSpecies } from '../src/species.ts'
 
@@ -124,6 +124,26 @@ describe('the cap for the run', () => {
     await expect(capped.client.complete(req)).rejects.toThrow(/cap/)
     expect(capped.refused).toBe(1)
   })
+  it('counts the searches a call ran at their price (decided 14: searches are in the cap)', async () => {
+    const model = fakeModel()
+    const searching = { ...model, complete: (async () => ({ parsed: {}, stopReason: 'end_turn', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, searches: 2 } })) as unknown as typeof model.complete }
+    const capped = cappedModel(searching, 1)
+    await capped.client.complete({ kind: 'search', model: 'claude-haiku-5-5', system: '', user: '', maxTokens: 10, effort: 'low', schema: null } as unknown as LlmRequest)
+    expect(capped.spentUsd).toBeCloseTo(0.02, 9)
+  })
+})
+
+describe('the tools of each call', () => {
+  it('notes the kind and the tools of every call, and passes the call on', async () => {
+    const record: { at: string; kind: string; tools: readonly string[] }[] = []
+    const watched = toolsWatch(fakeModel(), record, () => 0)
+    await watched.complete({ kind: 'search', model: 'claude-haiku-5-5', system: '', user: '', maxTokens: 10, effort: 'low', schema: null, tools: ['web_search'] } as unknown as LlmRequest)
+    await watched.complete({ kind: 'decide', model: 'claude-haiku-5-5', system: '', user: '', maxTokens: 10, effort: 'low', schema: null } as unknown as LlmRequest)
+    expect(record).toEqual([
+      { at: '1970-01-01T00:00:00.000Z', kind: 'search', tools: ['web_search'] },
+      { at: '1970-01-01T00:00:00.000Z', kind: 'decide', tools: [] },
+    ])
+  })
 })
 
 describe('the web during a run', () => {
@@ -166,6 +186,10 @@ describe('a short run with the fakes', () => {
     expect(result.report.made.items.length).toBeGreaterThan(0)
     expect(result.reasons).toEqual([])
     expect(result.pass).toBe(true)
+    // A world with v5 off is judged as before v5 and gets no day counter.
+    expect(result.v5).toBe(false)
+    expect(result.issues).toBeNull()
+    expect((JSON.parse(readFileSync(join(dir, 'forkling.json'), 'utf8')) as { dayOne?: string }).dayOne).toBeUndefined()
     // 14 hours of ticks every 10 s awake and 60 s asleep, not real time.
     expect(result.ticks).toBeGreaterThan(14 * 60)
     expect(result.ticks).toBeLessThan(14 * 360)
@@ -173,6 +197,7 @@ describe('a short run with the fakes', () => {
     const summary = readFileSync(result.summaryPath, 'utf8')
     expect(summary).toContain('# Fast-forward: PASS')
     expect(summary).toContain('Engine: test-engine-abc123')
+    expect(summary).toContain('- Rules: as before v5')
     expect(summary).toContain('## Spend per simulated day')
     expect(summary).toMatch(/## Screenshots: [1-9]/)
     expect(existsSync(join(o.outDir, 'run-report.txt'))).toBe(true)
@@ -203,6 +228,39 @@ describe('a short run with the fakes', () => {
     expect(result.pass).toBe(false)
     expect(result.reasons).toContain('2026-11-03: nothing visual made')
   }, 300_000)
+})
+
+describe('a run on a v5 world (decided 14)', () => {
+  /** The template world with v5 switched on. */
+  const v5World = () => {
+    const dir = world()
+    mkdirSync(join(dir, 'mind'), { recursive: true })
+    writeFileSync(join(dir, 'mind/config.json'), '{"v5":{"on":true}}\n')
+    return dir
+  }
+
+  it('is judged by the v5 rules, starts the day counter at its first day, and passes with the fakes', async () => {
+    const dir = v5World()
+    // The rows whose behaviour the other lanes have not built yet are left out here; T1 runs with every row.
+    const ruleFilter = (rule: string) => !/^the map on day 1|^a logbook entry|^every owner's ledger comment/.test(rule)
+    const result = await runFastForward(options(dir, { roman: { mode: 'mixed', money: [{ day: 1, usd: 10 }], hints: [{ day: 1, text: 'A hint.' }] }, ruleFilter }))
+    expect(result.v5).toBe(true)
+    expect(result.reasons).toEqual([])
+    expect(result.pass).toBe(true)
+    expect((JSON.parse(readFileSync(join(dir, 'forkling.json'), 'utf8')) as { dayOne?: string }).dayOne).toBe('2026-11-03')
+    expect(readFileSync(result.summaryPath, 'utf8')).toContain('- Rules: v5')
+    // The simulated Roman sits behind the fake issue client the loop is given (decided 14).
+    expect(result.issues).not.toBeNull()
+    // Every row of decided 14 is in the report, judged or said not to be.
+    const rules = result.report.quest!.rules!
+    expect(rules.length).toBeGreaterThanOrEqual(14)
+    expect(rules.filter((x) => !x.ok)).toEqual([])
+    const stranger = rules.find((x) => x.rule.startsWith('a stranger'))!
+    expect(stranger.ok).toBe(true)
+    expect(stranger.pending).toBeUndefined()
+    expect(readFileSync(result.summaryPath, 'utf8')).toMatch(/## The v5 rules: \d+ kept, 0 broken, \d+ not judged/)
+    expect(readFileSync(result.summaryPath, 'utf8')).toContain('- Simulated Roman: mixed; money: $10 on day 1; hints: 1; a stranger comments and labels too')
+  }, 900_000)
 })
 
 describe('a run with build sessions', () => {

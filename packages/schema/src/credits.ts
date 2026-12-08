@@ -26,6 +26,8 @@ export const Credit = z.object({
   proposal: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/).optional(),
   /** The ledger issue comment it was booked from: one credit per comment (decided 6.3). */
   comment: z.number().int().positive().optional(),
+  /** The ledger issue that comment is on. A booked credit is dropped only when its comment is gone from this same issue (decided 6.3). */
+  issue: z.number().int().positive().optional(),
 })
 export type Credit = z.infer<typeof Credit>
 
