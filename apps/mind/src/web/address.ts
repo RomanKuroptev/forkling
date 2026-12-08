@@ -10,8 +10,23 @@ import { isIP } from 'node:net'
 /** Resolves a host name to its addresses. Injected in tests and the fast-forward; `systemResolver` is the real one. */
 export type Resolver = (host: string) => Promise<string[]>
 
-/** The operating system's resolver: every A and AAAA address, in the order it gives them. */
-export const systemResolver: Resolver = async (host) => (await lookup(host, { all: true, order: 'verbatim' })).map((a) => a.address)
+/** How long a lookup may take before the host counts as not resolving. */
+export const RESOLVE_TIMEOUT_MS = 5_000
+
+/** A lookup raced against a time limit: a slow resolver cannot hold up the mind. */
+export function withTimeout(resolver: Resolver, ms = RESOLVE_TIMEOUT_MS): Resolver {
+  return (host) =>
+    new Promise<string[]>((resolve, reject) => {
+      const timer = setTimeout(() => reject(Object.assign(new Error(`the lookup of ${host} took over ${ms / 1000} s`), { code: 'ETIMEOUT' })), ms)
+      resolver(host).then(
+        (a) => (clearTimeout(timer), resolve(a)),
+        (e) => (clearTimeout(timer), reject(e)),
+      )
+    })
+}
+
+/** The operating system's resolver: every A and AAAA address, in the order it gives them, within 5 seconds. */
+export const systemResolver: Resolver = withTimeout(async (host) => (await lookup(host, { all: true, order: 'verbatim' })).map((a) => a.address))
 
 /** A resolver from a fixed table, for tests and the fast-forward. A host not in it does not resolve. */
 export function staticResolver(map: Readonly<Record<string, readonly string[]>>): Resolver {
@@ -145,6 +160,25 @@ export function isPublicAddress(ip: string): boolean {
   return !V6_PRIVATE.some(([prefix, bits]) => inPrefix(g, prefix, bits))
 }
 
+/**
+ * The canonical forms of an address, for comparing it with the server's own: `4:<number>` for IPv4, `6:<eight groups>` for
+ * IPv6, and for an IPv6 address that carries an IPv4 one (mapped, compatible, NAT64 or 6to4) also that IPv4 form. So
+ * `::ffff:203.0.113.9`, `::FFFF:cb00:7109` and `203.0.113.9` all meet. Not an address: none.
+ */
+export function addressKeys(ip: string): string[] {
+  const bare = ip.trim().replace(/^\[|\]$/g, '')
+  const kind = isIP(bare)
+  if (kind === 4) return [`4:${v4Number(bare)}`]
+  if (kind !== 6) return []
+  const g = v6Groups(bare)
+  if (!g) return []
+  const keys = [`6:${g.join(':')}`]
+  const v4At = (i: number) => g[i]! * 65536 + g[i + 1]!
+  if (inPrefix(g, [0, 0, 0, 0, 0, 0xffff], 96) || inPrefix(g, [0, 0, 0, 0, 0, 0], 96) || inPrefix(g, [0x0064, 0xff9b, 0, 0, 0, 0], 96)) keys.push(`4:${v4At(6)}`)
+  if (inPrefix(g, [0x2002], 16)) keys.push(`4:${v4At(1)}`)
+  return keys
+}
+
 /** One address as a socket wants it. */
 export interface CheckedAddress {
   address: string
@@ -166,10 +200,11 @@ export async function checkHost(host: string, resolver: Resolver, selfAddresses:
     return { ok: false, reason: `${host} did not resolve (${(error as Error).message.slice(0, 80)})` }
   }
   if (addresses.length === 0) return { ok: false, reason: `${host} did not resolve` }
-  const self = new Set(selfAddresses.map((a) => a.toLowerCase()))
+  // Compared in canonical form, both sides parsed, with the IPv4 inside a mapped answer too.
+  const self = new Set(selfAddresses.flatMap(addressKeys))
   for (const a of addresses) {
     if (!isPublicAddress(a)) return { ok: false, reason: `${host} resolves to an address that is not public` }
-    if (self.has(a.toLowerCase())) return { ok: false, reason: `${host} resolves to this server` }
+    if (addressKeys(a).some((k) => self.has(k))) return { ok: false, reason: `${host} resolves to this server` }
   }
   const first = addresses[0]!
   return { ok: true, address: { address: first, family: isIP(first) === 6 ? 6 : 4 } }

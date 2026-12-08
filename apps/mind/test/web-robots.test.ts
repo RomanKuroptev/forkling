@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest'
+import { matches, MAX_ROBOTS_CHARS, robotsAllows, robotsAllowsOpen, slimRobots } from '../src/web/robots.ts'
+
+describe('a robots.txt pattern (safety review of #519)', () => {
+  it('matches ordinary rules as before: a prefix, `*` for anything, `$` for the end', () => {
+    expect(matches('/wiki/', '/wiki/Moth')).toBe(true)
+    expect(matches('/wiki/', '/w/index.php')).toBe(false)
+    expect(matches('/*.php', '/w/index.php?x=1')).toBe(true)
+    expect(matches('/*.php$', '/w/index.php?x=1')).toBe(false)
+    expect(matches('/*.php$', '/w/index.php')).toBe(true)
+    expect(matches('/a*b*c', '/axxbyyc')).toBe(true)
+    expect(matches('/a*b*c', '/axxcyyb')).toBe(false)
+    expect(matches('/a*', '/a')).toBe(true)
+    expect(matches('/*', '/')).toBe(true)
+    expect(matches('/x$', '/x')).toBe(true)
+    expect(matches('/x$', '/xy')).toBe(false)
+    expect(matches('/a*ab$', '/aab')).toBe(true)
+    expect(matches('/a*ab$', '/ab')).toBe(false)
+    expect(matches('/*a*$', '/bab')).toBe(true)
+    expect(matches('', '/x')).toBe(false)
+  })
+
+  it('does not stall on a hostile pattern with many `*`', () => {
+    const rule = `/${'*a'.repeat(40)}*b`
+    const robots = `User-agent: *\nDisallow: ${rule}\n`
+    const path = `/${'a'.repeat(5000)}`
+    const started = performance.now()
+    expect(robotsAllows(robots, path)).toBe(true)
+    expect(robotsAllowsOpen(robots, `${path}b`)).toBe(false)
+    expect(performance.now() - started).toBeLessThan(200)
+  })
+})
+
+describe("Merge's own group", () => {
+  it('is only a group that names forkling exactly, in any case', () => {
+    expect(robotsAllows('User-agent: Forkling\nDisallow: /\n', '/x')).toBe(false)
+    // An empty name, or a part of the name, is not Merge's group: the `*` group applies.
+    expect(robotsAllows('User-agent:\nDisallow: /\n\nUser-agent: *\nAllow: /\n', '/x')).toBe(true)
+    expect(robotsAllows('User-agent: fork\nDisallow: /\n\nUser-agent: *\nAllow: /\n', '/x')).toBe(true)
+  })
+})
+
+describe('the robots.txt kept in the process', () => {
+  const robots = [
+    'User-agent: Googlebot',
+    'Disallow: /g',
+    '',
+    'User-agent: *',
+    'Disallow: /private',
+    '',
+    'User-agent: ClaudeBot',
+    'User-agent: Bingbot',
+    'Disallow: /no-claude',
+    '',
+    'User-agent: forkling',
+    '',
+    'User-agent: other',
+    'Disallow: /',
+  ].join('\n')
+
+  it('keeps only the groups that matter and gives the same answers', () => {
+    const slim = slimRobots(robots)
+    expect(slim).not.toMatch(/googlebot|bingbot|other/i)
+    for (const path of ['/g', '/private', '/no-claude', '/x', '/']) {
+      expect(robotsAllows(slim, path)).toBe(robotsAllows(robots, path))
+      expect(robotsAllowsOpen(slim, path)).toBe(robotsAllowsOpen(robots, path))
+    }
+  })
+
+  it('reads at most 500 KiB of a robots.txt', () => {
+    const big = `User-agent: *\nDisallow: /a\n${'#'.repeat(MAX_ROBOTS_CHARS)}\nDisallow: /b\n`
+    const slim = slimRobots(big)
+    expect(robotsAllows(slim, '/a')).toBe(false)
+    expect(robotsAllows(slim, '/b')).toBe(true)
+  })
+})

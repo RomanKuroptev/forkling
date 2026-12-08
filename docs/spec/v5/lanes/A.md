@@ -49,6 +49,9 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
 - `apps/qa/src/sources` gains `sources.never-blocked`: reddit.com, redd.it and knowyourmeme.com (and their `www.`) must be refused by the blocklist.
 - Prediction markets with real money (polymarket.com, kalshi.com) are in the betting group, after spec v5 5 ("for now" rule 2).
 
+- After the safety review of #519: robots.txt patterns are matched without a regular expression; only a group that names `forkling` exactly is Merge's own; the robots.txt kept per host is cut to 500 KiB and reduced to the groups of `forkling`, `*` and Claude's three agents; the shared gap table keeps the last 1,000 hosts; a lookup has 5 seconds; the server's own address is compared in canonical form, with the IPv4 inside a mapped answer; no `Authorization` header is ever sent on the open web.
+- The fetcher's pinned branch is tested with the socket side replaced (`web-fetch-pinned-branch.test.ts`), not through a local TLS server: the fetcher refuses any port but 443, which a test cannot own on every machine. `web-pinned.test.ts` proves on a local server that a pinned fetch reaches the pinned address, and that undici's decompressed body stops at 2 MB.
+
 ## Needs from other lanes
 
 **Lane B, dependencies (`tick/create.ts`, `tick/context.ts`, `serve.ts`).** The open options go on the tick's own fetcher only, never into `deps.web`, because `deps.web` is also passed to tinker's fetchers, which stay on the allowlist.
@@ -58,6 +61,10 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
   `fetcher: deps.web ? createFetcher({ ...deps.web, paused: mind.pausedHosts, ...(config.v5.on ? { open: { blocklist: config.blocklist, selfAddresses: deps.selfAddresses ?? [] } } : {}) }) : null,`
   (with `config` the tick's `MindConfig`).
 - Lane H's fake resolver goes in `deps.web.resolver`; it reaches the fetcher through the spread above.
+
+**Lane B, `serve.ts`:** at start, when `v5.on` is set and `FORKLING_PUBLIC_ADDRESSES` is empty, log a plain warning: "the open web is on but FORKLING_PUBLIC_ADDRESSES is not set, so the address check cannot refuse this server's own address". The wiring line above spreads `deps.web`, which may hold the GitHub token in `authorization`; the fetcher never sends it when `open` is set, so the line stays as it is.
+
+**Lane H, `fast-forward-cli.ts`:** a real run (not `--dry-run`, no snapshot) passes no `fetchImpl` (today line 114 passes `(url, init) => fetch(url, init)`), so with v5 on every request takes the pinned path. Any `fetchImpl` other than the global `fetch` itself is taken for a fake and is not pinned.
 
 **Coordinator, `docs/decisions.md`:** "Lane A adds `undici` (v8) to `apps/mind` for the open web's pinned connection: its own `fetch` with an `Agent` whose socket lookup returns only the address the check passed, so decompression, the size and time limits stay with a maintained client (decided 7.2)."
 
