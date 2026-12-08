@@ -274,6 +274,8 @@ export interface Tick {
 
   /** Spec v5, null while v5 is off: the quest's files as the tick leaves them. */
   quest: QuestState | null
+  /** Spec v5: set when a propose step finishes; the proposal or the map is written after the step is applied. */
+  pendingPropose: { step: PlanStep; index: number } | null
   /** Spec v5: files the v5 steps changed, written with the rest of the world (never in a dry run). */
   v5Writes: V5Write[]
 }

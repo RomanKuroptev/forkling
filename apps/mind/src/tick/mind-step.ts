@@ -53,6 +53,11 @@ export function landMindStep(t: Tick, step: PlanStep, index: number): void {
     t.pendingReply = { step, index }
     return
   }
+  // Spec v5: a propose step (only a v5 plan has one) is written after the step is applied (`proposeStep`).
+  if (step.verb === 'propose') {
+    t.pendingPropose = { step, index }
+    return
+  }
   // A build step's session reports by itself when it ends (`settleJobs`), which also closes the step.
   if (step.verb === 'build') return
   if (step.verb !== 'rest') {

@@ -1,0 +1,301 @@
+import { z } from 'zod'
+import { AdapterId, isRunningTrial, MAX_WAYS, Proposal, PROPOSE_WAYS, Way, WaysMap, type PlanStep } from '@forkling/schema'
+import { modelFor } from '../budget.ts'
+import { clampText } from '../decision.ts'
+import { claimsHuman } from '../honesty.ts'
+import type { Tick } from '../tick/context.ts'
+import { readProposalCheck } from '../world.ts'
+import { quoteOnPage } from './match.ts'
+import { buildProposeUser, buildScoutUser } from './prompts.ts'
+import { knownAddress, questSources, type QuestSource } from './sources.ts'
+import { mapDue, latestTrialEnd, romanCommented } from './state.ts'
+import { updateProposal } from './steps.ts'
+import { V5_PATHS } from '../world.ts'
+
+/** What the propose call answers (structured output). Plain strings, checked again by `Proposal` before anything is written. */
+export const ProposeOutput = z.object({
+  title: z.string(),
+  want: z.string(),
+  need: z.string(),
+  risk: z.string(),
+  measure: z.string(),
+  facts: z.array(z.object({ claim: z.string(), url: z.string(), quote: z.string(), main: z.boolean() })),
+  needs: z.array(z.string()),
+  opens: z.string().nullable(),
+})
+export type ProposeOutput = z.infer<typeof ProposeOutput>
+
+/** What the scout call answers: the whole map. */
+export const ScoutOutput = z.object({
+  ways: z.array(
+    z.object({
+      kind: z.string(),
+      place: z.string(),
+      url: z.string(),
+      allowsAi: z.string(),
+      pay: z.string(),
+      evidenceUrl: z.string().nullable(),
+      romanPart: z.string(),
+      needs: z.string(),
+      verdict: z.enum(['propose', 'not-now', 'no']),
+      reason: z.string(),
+    }),
+  ),
+})
+export type ScoutOutput = z.infer<typeof ScoutOutput>
+
+/** Output limits of the two Opus calls (thinking is billed as output). */
+const PROPOSE_MAX_TOKENS = 8000
+const SCOUT_MAX_TOKENS = 12000
+
+export const proposalSlug = (title: string): string =>
+  title
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40)
+    .replace(/-$/, '') || 'proposal'
+
+/** A new id for `title`: its slug, with `-2`, `-3` … when one exists (a closed id is never reused, decided 3.2.8). */
+export function newProposalId(title: string, taken: readonly string[]): string {
+  const base = proposalSlug(title)
+  if (!taken.includes(base)) return base
+  for (let n = 2; ; n++) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`
+}
+
+/**
+ * The model's proposal, held to the rules code can check (decided 3.1, 3.3.3): every fact's address is one the call was shown, the
+ * texts fit their lengths, the needs are powers that exist. Returns the problems when it cannot be a proposal.
+ */
+export function proposalFrom(out: ProposeOutput, base: Pick<Proposal, 'id' | 'createdAt' | 'checks' | 'issue' | 'sentAt' | 'history'> & { at: string }, sources: readonly QuestSource[], powers: readonly string[]): { proposal: Proposal; dropped: string[] } | { problems: string[] } {
+  const dropped: string[] = []
+  const facts = out.facts.filter((f) => {
+    if (knownAddress(sources, f.url)) return true
+    dropped.push(`a fact cites ${clampText(f.url, 80)}, which is not one of the pages you were shown, so it was left out`)
+    return false
+  })
+  const needs = out.needs.filter((n) => {
+    if (AdapterId.safeParse(n).success && powers.includes(n)) return true
+    dropped.push(`"${clampText(n, 40)}" is not a power that exists, so it was left out of needs`)
+    return false
+  })
+  const texts = [out.title, out.want, out.need, out.risk, out.measure, ...facts.map((f) => f.claim)]
+  if (texts.some((x) => claimsHuman(x))) return { problems: ['it claimed to be human'] }
+  const parsed = Proposal.safeParse({
+    id: base.id,
+    title: clampText(out.title.trim(), 60),
+    want: out.want.trim(),
+    need: out.need.trim(),
+    risk: out.risk.trim(),
+    measure: out.measure.trim(),
+    facts: facts.slice(0, 8).map((f) => ({ claim: clampText(f.claim.trim(), 200), url: f.url.trim(), quote: f.quote.trim(), main: f.main })),
+    needs: needs.slice(0, 2),
+    opens: out.opens?.trim() ? clampText(out.opens.trim(), 140) : null,
+    state: 'draft',
+    checks: base.checks,
+    issue: base.issue,
+    createdAt: base.createdAt,
+    sentAt: base.sentAt,
+    answeredAt: null,
+    history: [...base.history, { at: base.at, state: 'draft', reason: base.history.length === 0 ? 'written' : 'revised' }].slice(-30),
+  })
+  if (!parsed.success) return { problems: [...dropped, ...parsed.error.issues.map((i) => `${i.path.join('.') || 'proposal'}: ${i.message}`)] }
+  return { proposal: parsed.data, dropped }
+}
+
+/** The map from the scout's answer (decided 4.1.4): rows on pages it was shown, each "allows AI" quote checked word for word. */
+export async function mapFrom(out: ScoutOutput, at: string, sources: readonly QuestSource[], readPage: ((url: string) => Promise<string | null>) | null): Promise<{ map: WaysMap; dropped: string[] }> {
+  const dropped: string[] = []
+  const ways: Way[] = []
+  for (const w of out.ways) {
+    if (ways.length >= MAX_WAYS) {
+      dropped.push(`more than ${MAX_WAYS} rows: the rest were left out`)
+      break
+    }
+    if (!knownAddress(sources, w.url)) {
+      dropped.push(`"${clampText(w.place, 60)}" is at an address you were not shown, so the row was left out`)
+      continue
+    }
+    const quote = w.allowsAi.trim().slice(0, 300)
+    let found: boolean | null = false
+    if (quote) {
+      const local = sources.find((s) => knownAddress([s], w.url))?.lines.some((l) => quoteOnPage(quote, l))
+      if (local) found = true
+      else {
+        const page = readPage ? await readPage(w.url) : null
+        found = page === null ? null : quoteOnPage(quote, page)
+      }
+    }
+    const evidenceUrl = w.evidenceUrl && knownAddress(sources, w.evidenceUrl) ? w.evidenceUrl.trim() : null
+    const row = Way.safeParse({
+      kind: clampText(w.kind.trim() || 'unnamed', 60),
+      place: clampText(w.place.trim() || 'unnamed', 120),
+      url: w.url.trim(),
+      allowsAi: { quote, found },
+      pay: clampText(w.pay.trim() || 'unknown', 100),
+      evidenceUrl,
+      romanPart: clampText(w.romanPart.trim() || 'unknown', 140),
+      needs: clampText(w.needs.trim() || 'none', 40),
+      verdict: w.verdict,
+      reason: clampText(w.reason.trim() || 'no reason given', 140),
+    })
+    if (row.success) ways.push(row.data)
+    else dropped.push(`"${clampText(w.place, 60)}" did not fit a row: ${row.error.issues[0]?.message ?? 'unknown'}`)
+  }
+  return { map: WaysMap.parse({ writtenAt: at, ways }), dropped }
+}
+
+/** Why a proposal came back, from its last check, in plain lines for the revision prompt. */
+function whyReturned(t: Tick, p: Proposal): string[] {
+  const lines = p.history.filter((h) => h.state === 'returned').slice(-2).map((h) => h.reason)
+  let check = null
+  try {
+    check = readProposalCheck(t.dir, p.id)
+  } catch {
+    check = null
+  }
+  if (check) {
+    check.facts.forEach((f, i) => {
+      if (f.readError) lines.push(`fact ${i + 1}: the page could not be read (${f.readError})`)
+      else if (!f.found) lines.push(`fact ${i + 1}: the words were not found on ${f.url}`)
+    })
+    const r = check.review
+    if (r) {
+      r.facts.forEach((f, i) => f.supports !== 'yes' && lines.push(`fact ${i + 1}: the second reader says the page supports it ${f.supports === 'no' ? 'not at all' : 'only partly'}: ${f.why}`))
+      if (r.ruleBroken.rule) lines.push(`it breaks a rule${r.ruleBroken.forGood ? ' that is closed for good' : ' that is closed for now'}: ${r.ruleBroken.rule}`)
+      for (const u of r.unsupported) lines.push(`not supported by a page and not marked as your guess: ${u}`)
+      if (r.romanPartMissing) lines.push(`it leaves out about Roman's part: ${r.romanPartMissing}`)
+      if (!r.measurable) lines.push('the measure cannot be counted')
+    }
+  }
+  return [...new Set(lines)].slice(0, 12)
+}
+
+/** Roman's own comments on a proposal, oldest first (kept on the proposal by the issue queue). */
+const romanSaid = (p: Proposal): string[] => ((p as Proposal & { comments?: { text: string }[] }).comments ?? []).map((c) => c.text)
+
+/** The powers that exist, by id (the adapters the engine has). What each does comes with lane C's adapters. */
+const powersOf = (t: Tick): { id: string; what: string }[] => Object.keys(t.deps.adapters ?? {}).map((id) => ({ id, what: 'an adapter of the engine' }))
+
+const tell = (t: Tick, text: string) => {
+  t.justNow.push(text)
+  t.remember.push({ at: t.nowIso, kind: 'event', text, verb: 'propose' })
+}
+
+/** A propose step that has run its time (spec v5 3.2, decided 3.3): a new proposal, a revision, the end of a trial, or the map. */
+export async function proposeStep(t: Tick): Promise<void> {
+  const pending = t.pendingPropose
+  if (!pending || !t.quest) return
+  t.pendingPropose = null
+  const { step, index } = pending
+  const target = step.targetId?.trim() ?? ''
+  if (target === PROPOSE_WAYS) return scout(t, step, index)
+  const known = t.quest.proposals.find((p) => p.id === target || p.title.toLowerCase() === target.toLowerCase())
+  if (known && isRunningTrial(known.state)) return endTrial(t, known, step)
+  return propose(t, step, index, known ?? null)
+}
+
+/** Merge ends its own trial (decided 3.2.10): no label, no call, its reason kept. */
+function endTrial(t: Tick, p: Proposal, step: PlanStep): void {
+  const reason = clampText(step.reason, 200)
+  updateProposal(t, { ...p, state: 'ended', endReason: reason, history: [...p.history, { at: t.nowIso, state: 'ended' as const, reason: clampText(`I ended it: ${step.reason}`, 140) }].slice(-30) })
+  tell(t, `I ended my trial of "${clampText(p.title, 60)}": ${clampText(step.reason, 140)}`)
+  t.parts.push(`ended trial ${p.id}`)
+}
+
+async function propose(t: Tick, step: PlanStep, index: number, known: Proposal | null): Promise<void> {
+  const quest = t.quest!
+  // The plan check allowed this step when it was made; the state may have moved since (a label, the clock). Check again in code.
+  if (!known && quest.proposals.some((p) => p.state === 'waiting')) return tell(t, 'I did not write the proposal: another one is waiting for Roman, and one waits at a time.')
+  if (!known && mapDue(quest.ways, quest.proposals)) return tell(t, 'I did not write the proposal: my map of ways is due first.')
+  if (known && !['draft', 'returned', 'checked', 'waiting', 'later'].includes(known.state)) return tell(t, `I could not revise "${clampText(known.title, 60)}": it is ${known.state}.`)
+  if (known?.state === 'waiting' && !romanCommented(known)) return tell(t, `I could not revise "${clampText(known.title, 60)}": it waits for Roman, and I may revise it only after he comments.`)
+  const sources = questSources(t)
+  const powers = powersOf(t)
+  const user = buildProposeUser({
+    title: known?.title ?? step.targetId ?? '',
+    reason: step.reason,
+    revising: known ? { proposal: known, why: whyReturned(t, known), romanSaid: romanSaid(known) } : null,
+    sources,
+    map: quest.ways,
+    powers,
+  })
+  const result = await t.ask('propose', modelFor('propose', t.budget, t.credits), user, ProposeOutput, PROPOSE_MAX_TOKENS)
+  if (!result) return
+  const out = ProposeOutput.safeParse(result.parsed)
+  if (!out.success) {
+    t.notes.push(`propose: no usable answer (stopped: ${result.stopReason ?? 'unknown'})`)
+    return
+  }
+  const id = known?.id ?? newProposalId(out.data.title || step.targetId || 'proposal', quest.proposals.map((p) => p.id))
+  const made = proposalFrom(
+    out.data,
+    { id, at: t.nowIso, createdAt: known?.createdAt ?? t.nowIso, checks: known?.checks ?? 0, issue: known?.issue ?? null, sentAt: known?.sentAt ?? null, history: known?.history ?? [] },
+    sources,
+    powers.map((p) => p.id),
+  )
+  if ('problems' in made) {
+    t.notes.push(`propose: not written (${made.problems.slice(0, 3).join('; ')})`)
+    return tell(t, `My proposal could not be written down: ${clampText(made.problems[0] ?? 'it did not fit its form', 160)}.`)
+  }
+  for (const d of made.dropped) t.notes.push(`propose: ${d}`)
+  updateProposal(t, made.proposal)
+  t.remember.push({ at: t.nowIso, kind: 'made', text: `${known ? 'revised' : 'wrote'} the proposal "${made.proposal.title}"`, verb: 'propose', goalRef: `today:${index}` })
+  t.justNow.push(`I ${known ? 'revised' : 'wrote'} my proposal "${clampText(made.proposal.title, 60)}". Code checks its facts next.${made.dropped.length > 0 ? ` ${made.dropped.length} part(s) were left out: ${clampText(made.dropped[0]!, 140)}.` : ''}`)
+  t.parts.push(`${known ? 'revised' : 'wrote'} proposal ${id}`)
+}
+
+async function scout(t: Tick, step: PlanStep, index: number): Promise<void> {
+  const quest = t.quest!
+  const sources = questSources(t)
+  const due = !quest.ways ? 'first' : latestTrialEnd(quest.proposals) !== null && mapDue(quest.ways, quest.proposals) ? 'trial-ended' : null
+  const user = buildScoutUser({ reason: step.reason, due, sources, map: quest.ways })
+  const result = await t.ask('scout', modelFor('scout', t.budget, t.credits), user, ScoutOutput, SCOUT_MAX_TOKENS)
+  if (!result) return
+  const out = ScoutOutput.safeParse(result.parsed)
+  if (!out.success) {
+    t.notes.push(`scout: no usable answer (stopped: ${result.stopReason ?? 'unknown'})`)
+    return
+  }
+  const reader = t.deps.pageReader
+  const { map, dropped } = await mapFrom(out.data, t.nowIso, sources, reader ? readMapPage(t, reader) : null)
+  for (const d of dropped) t.notes.push(`scout: ${d}`)
+  quest.ways = map
+  t.v5Writes.push({ path: V5_PATHS.ways, text: `${JSON.stringify(map, null, 2)}\n` })
+  t.v5Writes.push({ path: V5_PATHS.waysPage, text: renderWays(map) })
+  const unread = map.ways.filter((w) => w.allowsAi.quote && w.allowsAi.found === null).length
+  t.remember.push({ at: t.nowIso, kind: 'made', text: `my map of ways: ${map.ways.length} rows`, verb: 'propose', goalRef: `today:${index}` })
+  t.justNow.push(`I wrote my map of ways: ${map.ways.length} rows, ${map.ways.filter((w) => w.verdict === 'propose').length} worth a proposal.${unread > 0 ? ` ${unread} page(s) could not be read to check their words.` : ''}${dropped.length > 0 ? ` ${dropped.length} row(s) were left out.` : ''}`)
+  t.parts.push('wrote the map of ways')
+}
+
+/** Check fetches for the map's quotes in one step: they share the fact check's own limit (decided 3.4.4), so a map takes only a few. */
+const MAP_CHECK_FETCHES = 5
+
+function readMapPage(t: Tick, reader: NonNullable<Tick['deps']['pageReader']>) {
+  let left = MAP_CHECK_FETCHES
+  return async (url: string): Promise<string | null> => {
+    if (left <= 0) return null
+    left--
+    const read = await reader.readFull(url)
+    if (!read.ok) t.notes.push(`scout: could not read ${clampText(url, 80)} (${clampText(read.error, 80)})`)
+    return read.ok ? read.text : null
+  }
+}
+
+/** `quest/ways.md`, made from the map (decided 4.1.4). */
+export function renderWays(map: WaysMap): string {
+  const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ')
+  const allows = (w: Way) => (w.allowsAi.found === null ? 'page not read' : !w.allowsAi.quote ? 'nothing found' : `"${w.allowsAi.quote}"${w.allowsAi.found ? '' : ' (not found on the page)'}`)
+  return [
+    '# My map of ways to earn',
+    '',
+    `Written ${map.writtenAt.slice(0, 10)}. Every row is a place I read; the quotes are checked word for word on their pages.`,
+    '',
+    '| Kind | Place | Allows AI work? | Pay | Roman would | Needs | Verdict | Why |',
+    '|---|---|---|---|---|---|---|---|',
+    ...map.ways.map((w) => `| ${cell(w.kind)} | [${cell(w.place)}](${w.url}) | ${cell(allows(w))} | ${cell(w.pay)}${w.evidenceUrl ? ` ([source](${w.evidenceUrl}))` : ''} | ${cell(w.romanPart)} | ${cell(w.needs)} | ${w.verdict} | ${cell(w.reason)} |`),
+    '',
+  ].join('\n')
+}
