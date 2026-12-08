@@ -14,10 +14,14 @@ import { JobRequest } from './job.ts'
 export const PROJECT_LIMITS = { files: 40, fileBytes: 500 * 1024, totalBytes: 2 * 1024 * 1024 } as const
 /** The kinds of file a project's `src/` may hold (spec-v4 3.1). */
 export const PROJECT_EXTENSIONS: readonly string[] = ['.html', '.js', '.css', '.json', '.svg', '.txt', '.md']
+/** Decided 8.8: with v5 on a project may also hold `.csv` (text, data and pictures beside web files). Lane F switches to this list when v5 is on. */
+export const PROJECT_EXTENSIONS_V5: readonly string[] = [...PROJECT_EXTENSIONS, '.csv']
+/** Decided 8.6: the plan and the review of a project that matters, at `projects/<id>/` (beside `project.json`, not in `src/`). */
+export const PROJECT_DOCS: readonly string[] = ['PLAN.md', 'REVIEW.md']
 /** At most this many projects are `building` at once (spec-v4 3.1): a storage rail, not a quota. */
 export const MAX_BUILDING = 3
-/** A session's turns end at 25 (spec-v4 3.3). */
-export const MAX_SESSION_TURNS = 25
+/** A session's turns end at 40 (spec v5 6.3; 25 in v4). */
+export const MAX_SESSION_TURNS = 40
 
 export const ProjectId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/, 'lowercase words with dashes')
 export type ProjectId = z.infer<typeof ProjectId>
@@ -36,6 +40,8 @@ export const ProjectSession = z.object({
   /** The last run showed an uncaught error or a blank screen. Work in progress may be broken. */
   broken: z.boolean(),
   engine: z.boolean().default(false),
+  /** Decided 8.7: a `run` or `look` in the session returned a picture. Absent in sessions from before v5. */
+  looked: z.boolean().optional(),
 })
 export type ProjectSession = z.infer<typeof ProjectSession>
 
@@ -53,6 +59,10 @@ export const Project = z
     inspiredBy: InspiredBy.nullable().default(null),
     /** The place slot that shows it, when a tend put it on a screen (spec-v4 3.4). */
     installedIn: z.string().max(80).nullable().default(null),
+    /** Decided 8.5: the trial (a proposal id) this project belongs to; null or absent for none. */
+    proposal: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/).nullable().optional(),
+    /** Decided 8.5: the trial's measure, shown apart from `aim` (which Merge may rewrite); null or absent for none. */
+    measure: z.string().min(1).max(2000).nullable().optional(),
   })
   .superRefine((p, ctx) => {
     if (p.status !== 'building' && !p.reason) ctx.addIssue({ code: 'custom', path: ['reason'], message: `a project that is ${p.status} says why (a reason up to 140 characters)` })
