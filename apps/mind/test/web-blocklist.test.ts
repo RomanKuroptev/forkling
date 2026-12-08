@@ -39,6 +39,9 @@ describe('the base blocklist (decided 7.3)', () => {
 
   it('normalises a host: lowercase, no trailing dot', () => {
     expect(normalHost(' Example.COM.. ')).toBe('example.com')
+    const t0 = performance.now()
+    expect(normalHost(`${'.'.repeat(200_000)}x`)).toHaveLength(200_001)
+    expect(performance.now() - t0).toBeLessThan(200)
   })
 })
 

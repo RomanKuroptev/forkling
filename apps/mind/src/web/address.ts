@@ -1,4 +1,4 @@
-import { lookup } from 'node:dns/promises'
+import { Resolver as DnsResolver } from 'node:dns/promises'
 import { isIP } from 'node:net'
 
 /**
@@ -25,8 +25,24 @@ export function withTimeout(resolver: Resolver, ms = RESOLVE_TIMEOUT_MS): Resolv
     })
 }
 
-/** The operating system's resolver: every A and AAAA address, in the order it gives them, within 5 seconds. */
-export const systemResolver: Resolver = withTimeout(async (host) => (await lookup(host, { all: true, order: 'verbatim' })).map((a) => a.address))
+/**
+ * Every A and AAAA address of a host, asked of the DNS servers directly (`dns.Resolver`, c-ares) and not through
+ * `getaddrinfo`: a slow lookup holds no thread of libuv's pool, so it cannot stall file reads or zlib. Each query gives up
+ * after 2 seconds and 2 tries, the whole lookup after 5 seconds, and a lookup that ran out of time is cancelled. Names in
+ * `/etc/hosts` are not read, which a public site does not need.
+ */
+export const systemResolver: Resolver = (host) => {
+  const dns = new DnsResolver({ timeout: 2_000, tries: 2 })
+  const both = Promise.allSettled([dns.resolve4(host), dns.resolve6(host)]).then(([v4, v6]) => {
+    const addresses = [...(v4.status === 'fulfilled' ? v4.value : []), ...(v6.status === 'fulfilled' ? v6.value : [])]
+    if (addresses.length > 0) return addresses
+    throw v4.status === 'rejected' ? v4.reason : v6.status === 'rejected' ? v6.reason : new Error(`${host} has no address`)
+  })
+  return withTimeout(() => both)(host).catch((error: unknown) => {
+    dns.cancel()
+    throw error
+  })
+}
 
 /** A resolver from a fixed table, for tests and the fast-forward. A host not in it does not resolve. */
 export function staticResolver(map: Readonly<Record<string, readonly string[]>>): Resolver {
@@ -140,6 +156,17 @@ const V6_PRIVATE: readonly [number[], number][] = [
   [[0x0064, 0xff9b, 0x0001], 48], // local NAT64 (lane A's addition)
 ]
 
+/** The parts of 2001::/23 that IANA's special-purpose registry marks globally reachable. */
+const V6_SPECIAL_PUBLIC: readonly [number[], number][] = [
+  [[0x2001, 0x0001, 0, 0, 0, 0, 0, 1], 128], // port control protocol anycast
+  [[0x2001, 0x0001, 0, 0, 0, 0, 0, 2], 128], // TURN anycast
+  [[0x2001, 0x0001, 0, 0, 0, 0, 0, 3], 128], // DNS-SD service registration anycast
+  [[0x2001, 0x0003], 32], // AMT
+  [[0x2001, 0x0004, 0x0112], 48], // AS112-v6
+  [[0x2001, 0x0020], 28], // ORCHIDv2
+  [[0x2001, 0x0030], 28], // drone remote ID
+]
+
 /**
  * Whether an address is public: not in a range of decided 7.1. `::`, `::1` and every IPv4-compatible `::a.b.c.d` are refused
  * (lane A refuses all of `::/96`), and an IPv4 address embedded in `::ffff:0:0/96`, `64:ff9b::/96` or `2002::/16` is judged
@@ -155,6 +182,10 @@ export function isPublicAddress(ip: string): boolean {
   const v4At = (i: number) => g[i]! * 65536 + g[i + 1]!
   if (inPrefix(g, [0, 0, 0, 0, 0, 0], 96)) return false
   if (inPrefix(g, [0, 0, 0, 0, 0, 0xffff], 96)) return v4Public(v4At(6))
+  // IPv4-translated (`::ffff:0:a.b.c.d`, SIIT): never a public site's address (lane A refuses all of it).
+  if (inPrefix(g, [0, 0, 0, 0, 0xffff, 0], 96)) return false
+  // 2001::/23 is special-purpose (Teredo, benchmarking, ORCHID and more): refused, but for the blocks IANA marks globally reachable.
+  if (inPrefix(g, [0x2001, 0x0000], 23)) return V6_SPECIAL_PUBLIC.some(([prefix, bits]) => inPrefix(g, prefix, bits))
   if (inPrefix(g, [0x0064, 0xff9b, 0, 0, 0, 0], 96)) return v4Public(v4At(6))
   if (inPrefix(g, [0x2002], 16)) return v4Public(v4At(1))
   return !V6_PRIVATE.some(([prefix, bits]) => inPrefix(g, prefix, bits))
