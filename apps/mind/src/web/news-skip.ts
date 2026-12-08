@@ -26,7 +26,11 @@ export const NEWS_SKIP_WORDS: readonly string[] = [
   'pardoned', 'detained', 'detention', 'deported', 'deportation', 'immigration', 'eu', 'nato', 'mayor', 'mayoral',
 ]
 
-const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${NEWS_SKIP_WORDS.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')).join('|')})(?![\\p{L}\\p{N}])`, 'iu')
+/** Whole words of a list, any case; a phrase of two words matches with any spaces between them. */
+const wordsPattern = (words: readonly string[]) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')).join('|')})(?![\\p{L}\\p{N}])`, 'iu')
+
+const pattern = wordsPattern(NEWS_SKIP_WORDS)
 
 /** The skip word a piece of news has, or null. */
 export function newsSkipWord(text: string): string | null {
@@ -36,3 +40,34 @@ export function newsSkipWord(text: string): string | null {
 
 /** True when a piece of news is about deaths, violence, war or politics (whole words). */
 export const isSkippedNews = (text: string): boolean => newsSkipWord(text) !== null
+
+/**
+ * The narrower news rule of the open web (decided 7.7, Roman): for every page title, search result and query other than a
+ * news box. Only death, killing, war, named politicians and parties, and elections drop an item. Words such as `government`,
+ * `eu`, `vote`, `tax`, `tariff` and `minister` do not, because the quest's own facts (tax, payments, contest voting) need
+ * them. The full list above stays for the news boxes. Whole words, any case, as above. The named people and parties are a
+ * starter set; a name that is missing is let through.
+ */
+export const NEWS_NARROW_WORDS: readonly string[] = [
+  // death and killing
+  'death', 'deaths', 'died', 'killed', 'kill', 'kills', 'killing', 'killings', 'murder', 'murdered', 'murders',
+  // war
+  'war', 'warfare', 'wartime',
+  // elections
+  'election', 'elections', 'electoral',
+  // named politicians
+  'trump', 'biden', 'harris', 'putin', 'zelensky', 'zelenskyy', 'netanyahu', 'xi jinping', 'macron', 'starmer', 'modi', 'erdogan',
+  'orban', 'kristersson', 'andersson', 'akesson', 'vance',
+  // named parties
+  'democrats', 'republicans', 'democratic party', 'republican party', 'gop', 'maga', 'labour party', 'conservative party', 'tories',
+  'sweden democrats', 'sverigedemokraterna', 'socialdemokraterna', 'moderaterna', 'afd',
+]
+
+
+const narrowPattern = wordsPattern(NEWS_NARROW_WORDS)
+
+/** The narrow rule's word in a title, a search result or a query, or null. */
+export function narrowNewsWord(text: string): string | null {
+  const m = narrowPattern.exec(text)
+  return m ? m[0].toLowerCase().replace(/\s+/g, ' ') : null
+}

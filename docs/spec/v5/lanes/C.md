@@ -7,15 +7,16 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | Slice | Branch | PR | State |
 |---|---|---|---|
 | 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | #513 | merged |
-| 2. The ledger issue and the money in health | `claude/v5-C-ledger` | #522 | open, waiting for the safety review |
+| 2. The ledger issue and the money in health | `claude/v5-C-ledger` | #522 | merged |
+| 2b. The ledger follow-up: credits remember their issue, the temporary file, the quote reply | `claude/v5-C-ledger2` | #544 | merged |
 | 3. The act frame and powers, the tools check | `claude/v5-C-acts` | #527 | safety findings 1 to 5 fixed; waiting for the review again |
-| 4. The act queue and the send | `claude/v5-C-send` | | (safety review) |
+| 4. The act queue and the send | `claude/v5-C-send` | #530 (stacked on #527) | safety findings 6 to 15 fixed; waiting for the review again |
 
 ## The Opus price (decided 9.2)
 
 Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pricing.md. Prices are per million tokens:
 - Opus 5.5: $4 in, $20 out, $5 for a cache write (5 minutes), $0.20 for a cache read. Lane S had put $0.40 for the cache read. It is now $0.20, pinned by a test.
-- Sonnet 5.5: the page says $0.10 for a cache read, and `PRICES` has $0.20. That is a v4 number and only ever too high, so it stays as it is: changing it would change v4's recorded costs. It is reported to the coordinator.
+- Sonnet 5.5: the page says $0.10 for a cache read, and `PRICES` has $0.20. It stays at $0.20 for now, as the coordinator decided (see "Follow-ups for the coordinator").
 - Web search: $10 per 1,000 searches, so `SEARCH_USD = 0.01` is right. Its result tokens are billed as input, which the token count already covers.
 
 ## What slice 1 does
@@ -33,6 +34,37 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
   - search: Haiku.
 - `readMoney(dir)` in `credits.ts` gives the plain list unless `mind/config.json` parses and has `v5.on`. With v5 on, it adds `forkling.json`'s time zone.
 - `builds/complete.ts` now reads `readMoney`, a one-line swap approved by the coordinator.
+
+## What slice 2 does
+
+- `parseLedgerComment(body)` reads the first line of a comment:
+  - `earned 3.50 <where> <note>`, `gift 5.00 <note>` or `spent 4.00 <what>`, in any case, with an optional `$`.
+  - The decimal point is `.` or `,`, with at most 2 decimals. So `1,000` is refused, not read as $1.
+  - The amount runs from $0.01 to $9,999.99. `earned` needs a `<where>`.
+- `syncLedger({issues, dir})` is one poll of the pinned ledger issue:
+  - It acts only on comments that are `OWNER` and do not carry `<!-- forkling -->`. Strangers, collaborators and the server's own comments are ignored and passed on to nothing.
+  - It books one credit per comment id, with `at` set to the comment's creation time, so the credit counts in the month of the comment.
+  - An edited comment is read again. A deleted comment, or one edited into something unreadable, loses its credit.
+  - The credits written by hand before v5 (those without a `comment`) stay as they are.
+  - It writes `brain/credits.json` only when something changed.
+  - It answers each version of a comment of Roman's once. The answer starts with "Merge (an AI) writes:", says what was booked or how to write the line, and carries the mark and a hidden key `re:<id>@<updatedAt>`. Because the key is on the issue itself, there is no state file. It answers at most 10 comments a poll.
+- After the safety review of #522:
+  - **The plain list holds the guard too.** Through the plain list (v5 off, a reader not yet on `readMoney`, or a rollback), `effectiveCapUsd` now adds only gifts, plus `earnedCapRaiseUsd` in UTC. So `earned 350` adds at most $20 and `spent` is never added. Credits from before v5 have no kind and read as gifts, so today's number is unchanged, and a test pins that.
+  - **`syncLedger` does nothing unless the world's money is v5.**
+  - **A credits file it cannot read stops it** before anything is written. It writes to `credits.json.tmp`, renames that over the file, and runs `Credits.parse` first.
+  - **A credit remembers its issue** (`Credit.issue`). It is dropped only when its comment is gone from that same issue, so Roman deleting his only comment removes its credit (decided 6.3). Credits booked on another issue (a closed or replaced ledger issue) are kept.
+  - A failed rename removes `credits.json.tmp`.
+  - A quote reply of Merge's own answer ("> Booked earned $12.00 from jam …") books nothing.
+  - **Only the server's own answers carry a reply key that counts.** They must be `OWNER` and carry the mark.
+  - **A second ledger line anywhere** (quoted, fenced or in a list) makes the whole comment unreadable, and it is answered as such. A quoted or fenced first line is refused. An `earned` line's where must start with a letter or a digit.
+  - `questMoney(money, month)` takes the budget's month, which is also the cap's month. A test checks it against `questSummary`'s numbers in every sample world, and that each sample world's time zone is Europe/Stockholm.
+- Health: under v5, `spend.quest` holds `{earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd}`. These come from `questMoney`, which uses the same `monthMoney` and formulas as `questSummary`. A test pins that they equal each sample world's `now.json`. With v5 off the field is absent.
+
+## Gates before v5.on
+
+These must be done before Roman switches `v5.on` for Merge:
+- The `readMoney` swaps: `world.ts:133` (`readWorld`, lane C, once lane B's `credits: Money` is on main), `serve.ts:158` (lane B) and `builds/session-job.ts:53` (lane F). Until then the real guard counts the cap by UTC month with no earned raise, and health's quest block never appears.
+- `syncLedger` has a caller (lane B's intake), and the `brain/credits.json` it writes is committed by the server's own push.
 
 ## What slice 3 does
 
@@ -70,6 +102,7 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
 - **Lane B, `tick/context.ts:149`:** `credits: readonly Credit[]` becomes `credits: Money` (`import type { Money } from '../budget.ts'`). After that, lane C swaps `readCredits(dir)` for `readMoney(dir)` in `readWorld`, with `WorldFiles.credits: Money`. Asked of the coordinator; until then readWorld is unchanged.
 - **Lane B, `serve.ts:146`:** `readCredits(dir)` becomes `readMoney(dir)`, imported from `./credits.ts`.
 - **Lane F, `builds/session-job.ts:53`:** `readCredits(dir)` becomes `readMoney(dir)`, imported from `../credits.ts`.
+- **Lane B, the poll:** `{module: 'credits.ts', function: 'syncLedger', list: V5_INTAKE, position: first}`. Call it as `await syncLedger({ issues: t.deps.issues, dir: t.dir })` when `issues` is set, `v5.on` is true and Merge is awake or asleep (it calls no model). Run it every 5 minutes on the loop's clock, not every tick. If it throws (GitHub is down), log a note and go on; the next poll retries. Its file change goes into the server's commit like every other.
 - **Lane B, `tick/v5-seams.ts`:** replace `export type AdapterSeam = unknown` with `export type { Adapter as AdapterSeam } from '../acts/adapter.ts'`, or point `TickDeps.adapters` at `Adapters` from `../acts/adapter.ts`.
 - **Lane B, `tick/create.ts`:** `readWorld(dir, monthFor)` becomes `readWorld(dir, monthFor, { adapters: deps.adapters })`, so a granted fake passes the stop in a fast-forward run.
 - **Lane B, powers:** `{module: 'acts/powers.ts', function: 'syncPowersStep', list: V5_INTAKE, position: after the step that writes the proposal states from Roman's labels}`. Call it as `syncPowersStep(t.dir, t.nowIso)`; it returns whether `mind/powers.json` changed.
@@ -79,10 +112,16 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
 - **Lane B, the proposal queue, `granted`:** when the code reads Roman's `yes` on a proposal issue and moves it to `trial`, it also writes `granted: [...proposal.needs]` in the same write, and never changes `granted` after that (a send-back or edit later does not touch it). Powers are granted only from `granted`. `Proposal.granted` is a new optional schema field (lane C, below).
 - **Callers of the v5 kinds (lanes A, B and F):** take the model from `modelFor(kind, t.budget, t.credits)`. Do not name it. The answer to a hint is a `reply` on Haiku (decided 4.3), and its caller names Haiku.
 
+## Follow-ups for the coordinator
+
+- **The Sonnet 5.5 cache-read price.** https://platform.claude.com/docs/en/about-claude/pricing.md (read 8 December 2026) gives $0.10 per million tokens, and `PRICES` in `budget.ts` has $0.20. The coordinator decided on 8 December to leave it for now: it only overstates cost, and changing it would change the live Merge's recorded costs. It is to be decided with Roman.
+- **The `readWorld` swap.** Once lane B's `credits: Money` line in `tick/context.ts` is on main, lane C swaps `readCredits(dir)` for `readMoney(dir)` in `readWorld` and sets `WorldFiles.credits: Money`. It waits for the coordinator's word.
+
 ## Schema additions
 
+- `Health.spend.quest` (optional, strict): the month's money by kind under v5. It is added in slice 2.
+- `Credit.issue` (optional): the ledger issue a booked credit came from (slice 2b, asked by the coordinator).
 - `Act.reason` (optional, ≤140), added in slice 3 as the coordinator approved: why an act was returned or failed.
-- `Health.spend.quest` arrives with slice 2 (#522).
 - `Proposal.granted` (optional, up to 2 adapter ids), added in slice 3 for safety finding 4: the needs at Roman's yes. `formatProposal` leaves it out while it is unset, so older files read and write as before.
 - `SENDABLE_KEYS`, `SendableAct` and `sendableOf` in `acts.ts`: the fields an adapter is given and the hash covers.
 - `Act.sendingAt` (optional): when the act was set to `sending`; the daily limit counts by it.
@@ -92,6 +131,9 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
 - A search's $0.01 is added after the batch discount, so a batch never halves it.
 - `readMoney` falls back to the plain list when `mind/config.json` does not parse. This matches `readMindConfig`, where a broken config leaves every switch off.
 - An unset time zone reads as UTC, the schema's default for `forkling.json`.
+- Ledger amounts above $9,999.99 are refused as a typo. An `earned` line must name where.
+- The source of a gift is `roman`, and the source of spent money is `surplus`.
+- A ledger comment that cannot be read is answered once, with the three forms, and books nothing.
 - An act may take files only from what Merge made: `projects/`, `works/`, `art/`, `fieldnotes/` and `notebook/`. Dot files and dot folders are never allowed.
 - An act id is `<proposal>-<n>`, numbered after the trial's earlier acts.
 - `unknown` counts as a closed act: it never blocks a new draft, and it is never sent again.
