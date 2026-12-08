@@ -1,0 +1,49 @@
+import type { SearchResult } from '@forkling/schema'
+import type { Usage } from '../budget.ts'
+import type { SystemBlock, UserBlock } from '../prompts.ts'
+import type { Tick, TickDeps } from './context.ts'
+
+/**
+ * The one place where the v5 lanes register their work (decided 12: lane B owns the wiring). Every list here runs only while
+ * `mind/config.json` has `v5.on` true; with it off nothing in this file is called, and Merge acts exactly as v0.19.4 (decided 1.1).
+ *
+ * Another lane hands its line to the coordinator as `{module, function, list, position}`, and lane B adds it here.
+ */
+
+/** A step of the tick. It reads and writes the shared `Tick`, like every step in `tick/`. */
+export type V5Step = (t: Tick) => void | Promise<void>
+
+/**
+ * Code-only steps that take in what arrived since the last tick, before the plan is looked at (`route`): Roman's labels and comments,
+ * check results, hints, ledger comments, act states. No model call here.
+ */
+export const V5_INTAKE: V5Step[] = []
+
+/** Steps that do the work of a step that landed (after the reply step): propose, the map, field notes, acts. */
+export const V5_WORK: V5Step[] = []
+
+/** Blocks for the cached system prompt. Built once per tick from what does not change from tick to tick. */
+export const V5_SYSTEM_BLOCKS: ((input: { deps: TickDeps; dir: string }) => SystemBlock | null)[] = []
+
+/** Blocks for the decide and morning prompts, after the cache breakpoint. */
+export const V5_USER_BLOCKS: ((t: Tick) => UserBlock | null)[] = []
+
+export const v5On = (t: Pick<Tick, 'config'>): boolean => t.config.v5.on
+
+/** Runs `steps` in order, only while v5 is on. */
+export async function runV5(t: Tick, steps: readonly V5Step[]): Promise<void> {
+  if (!v5On(t)) return
+  for (const step of steps) await step(t)
+}
+
+/** What each registered builder gives, the nulls left out. */
+export const collect = <I, B>(builders: readonly ((input: I) => B | null)[], input: I): B[] => builders.map((b) => b(input)).filter((b): b is B => b !== null)
+
+/**
+ * The search call as the tick sees it (spec v5 2.2). Lane A's `SearchSource` replaces this alias when it lands; the shape is the one
+ * the coordinator gave: a query in, the results, the searches run and the usage out.
+ */
+export type SearchSource = (query: string) => Promise<{ results: SearchResult[]; searches: number; usage: Usage }>
+
+/** An act adapter (spec v5 4.1). Lane C's `Adapter` type replaces this alias when it lands. */
+export type AdapterSeam = unknown
