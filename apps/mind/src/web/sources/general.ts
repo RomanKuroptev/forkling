@@ -189,11 +189,20 @@ export async function readFullText(f: Fetcher, url: string): Promise<FullText> {
  * case, any spacing), with the same room before and after, cut at spaces. Null when the quote is not in the text.
  */
 export function quoteWindow(text: string, quote: string, tokens = 1500): string | null {
-  const norm = (s: string) => s.replace(/\s+/g, ' ').toLowerCase()
+  // Lower case that keeps every index: a character whose lower case is longer (`İ` gives two units) is kept as it is, so
+  // the place found in the lowered text is the same place in the text that is sliced.
+  const lower = (t: string) => {
+    let out = ''
+    for (const ch of t) {
+      const l = ch.toLowerCase()
+      out += l.length === ch.length ? l : ch
+    }
+    return out
+  }
   const flat = text.replace(/\s+/g, ' ')
-  const q = norm(quote).trim()
+  const q = lower(quote.replace(/\s+/g, ' ')).trim()
   if (!q) return null
-  const at = norm(flat).indexOf(q)
+  const at = lower(flat).indexOf(q)
   if (at < 0) return null
   const room = Math.max(0, tokens * 4 - q.length)
   let from = Math.max(0, at - Math.floor(room / 2))

@@ -20,7 +20,7 @@ function openFetcher(answers: Record<string, { body: string | Uint8Array; type?:
     if (a.type === '') return new Response(typeof a.body === 'string' ? new TextEncoder().encode(a.body) : a.body, { status: a.status ?? 200 })
     return new Response(a.body, { status: a.status ?? 200, headers: { 'content-type': a.type ?? 'text/html; charset=utf-8' } })
   }
-  const fetcher = createFetcher({ fetchImpl, resolver: async () => ['93.184.215.14'], shared: createSharedWebState(), open: { blocklist }, sleep: async () => {} })
+  const fetcher = createFetcher({ fetchImpl, unpinnedForTests: true, resolver: async () => ['93.184.215.14'], shared: createSharedWebState(), open: { blocklist }, sleep: async () => {} })
   return { fetcher, fetched }
 }
 
@@ -266,6 +266,28 @@ describe('a general page is voices (coordinator, after the #523 review)', () => 
     expect(fact).toEqual({ dropped: 'a fact from the open web' })
     const quote = judgeSouvenir({ reaction: 'r', topics: [], interest: 5, souvenir: { kind: 'quote', content: 'The fee is five euros.', evidence: '', why: 'w', picture: null }, next: null, look: null }, item(text))
     expect(quote.kept?.kind).toBe('quote')
-    expect(buildReadPrompt({ item: item(text), purpose: 'p', interests: { topics: {} } as never })).toContain('it will be shown as "rules.example says"')
+    const prompt = buildReadPrompt({ item: item(text), purpose: 'p', interests: { topics: {} } as never })
+    expect(prompt).toContain('it will be shown as said by the host in the page block')
+    // The host is only inside the page block's attributes, never in the prompt's own words.
+    expect(prompt).toContain('<page host="rules.example"')
+    expect(prompt.split('<page')[0]).not.toContain('rules.example')
+  })
+})
+
+describe('the second review of #523', () => {
+  it('finds the quote window where the quote is, after 3,000 characters whose lower case is longer', async () => {
+    const { quoteWindow } = await import('../src/web/sources/general.ts')
+    const text = `${'İ'.repeat(3000)} the moth flies to the lamp ${'x '.repeat(50)}`
+    const w = quoteWindow(text, 'The moth flies to the lamp', 100)!
+    expect(w).toContain('the moth flies to the lamp')
+  })
+
+  it('breaks spaced closers and openers of the block tags', async () => {
+    const { dataBlock } = await import('../src/web/read.ts')
+    const got = dataBlock('page', 'a < /page> b </ page> c <  links> d < / data>')
+    expect(got).toBe('<page>\na ‹ /page> b ‹/ page> c ‹  links> d ‹ / data>\n</page>')
+    const t0 = performance.now()
+    dataBlock('page', `<${' '.repeat(200_000)}x`.repeat(3))
+    expect(performance.now() - t0).toBeLessThan(500)
   })
 })
