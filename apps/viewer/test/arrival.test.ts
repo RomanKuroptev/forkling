@@ -22,6 +22,13 @@ describe('arrivalNear (spec v5 8.1)', () => {
     expect(dist(f, merge)).toBeLessThan(0.01)
   })
 
+  it('stands in front of Merge, where its face is, when it can', () => {
+    const a = arrivalNear({ merge, heading: Math.PI / 2, places, world, board })!
+    // Merge faces +x: the visitor is on its +x side, so a step from Merge toward the visitor points along +x.
+    expect(a.x).toBeGreaterThan(merge.x + 1)
+    expect(a.pitch).toBeLessThan(0)
+  })
+
   it('is the same every time', () => {
     expect(arrivalNear({ merge, places, world, board })).toEqual(arrivalNear({ merge, places, world, board }))
   })
@@ -33,13 +40,20 @@ describe('arrivalNear (spec v5 8.1)', () => {
     expect(Math.abs(a.x - b.x) > b.size[0] / 2 + 0.5 || Math.abs(a.z - b.z) > b.size[1] / 2 + 0.5).toBe(true)
   })
 
-  it('puts the visitor at the door, facing in, when Merge is inside a place', () => {
+  it('puts the visitor in the doorway, turned toward Merge, when Merge is inside a place', () => {
     const home = places.find((p) => p.id === 'home')!
     const [cx, cz] = placeCentre(toLandPlace(home))
-    const a = arrivalNear({ merge: { x: cx, z: cz }, places, world, board })!
+    const front = cz + home.exterior.footprint[1] / 2
+    const inside = { x: cx - 3, z: cz - 1 }
+    const a = arrivalNear({ merge: inside, places, world, board })!
     expect(a.x).toBeCloseTo(cx)
-    expect(a.z).toBeGreaterThan(cz + home.exterior.footprint[1] / 2)
-    expect(a.yaw).toBeCloseTo(Math.PI)
+    expect(a.z).toBeLessThan(front)
+    expect(a.z).toBeGreaterThan(front - 0.8)
+    // Turned toward Merge, not straight along the door's axis: forward is [sin yaw, cos yaw].
+    expect(Math.sin(a.yaw)).toBeLessThan(0)
+    expect(Math.cos(a.yaw)).toBeLessThan(0)
+    const f = { x: a.x + Math.sin(a.yaw) * 5, z: a.z + Math.cos(a.yaw) * 5 }
+    expect(Math.hypot(f.x - inside.x, f.z - inside.z)).toBeLessThan(Math.hypot(a.x - inside.x, a.z - inside.z))
   })
 
   it('works for a world with no places (the starter pair)', () => {

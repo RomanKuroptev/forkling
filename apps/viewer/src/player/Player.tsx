@@ -90,12 +90,12 @@ export function Player() {
         const pb = live.playback
         const b = body.current
         if (!pb || !b) return
-        const a = arrivalNear({ merge: pb.state.pos, places: world.places, world: simWorld, board })
+        const a = arrivalNear({ merge: pb.state.pos, heading: pb.state.heading, places: world.places, world: simWorld, board })
         if (!a) return
         b.body.setTranslation({ x: a.x, y: simWorld.heightAt(a.x, a.z) + 1.5, z: a.z }, true)
         b.body.setLinvel({ x: 0, y: 0, z: 0 }, true)
         lastOnLand.current = { x: a.x, z: a.z }
-        look.current = { yaw: a.yaw, pitch: 0 }
+        look.current = { yaw: a.yaw, pitch: a.pitch }
       }
     }
     if (clipMode) {
