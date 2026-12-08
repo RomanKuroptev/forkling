@@ -2,6 +2,12 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { localDate } from '@forkling/sim'
+import { questSummary } from '@forkling/schema'
+import { readProjects } from './builds/projects.ts'
+import { readCredits } from './credits.ts'
+import { localMidnight } from './fast-forward-clock.ts'
+import { readMindConfig } from './tick/variety.ts'
+import { readActs, readFieldNotes, readHints, readProposalCheck, readProposals, readSearchDay, readWays } from './world.ts'
 
 /**
  * Step 8's run report (docs/spec/v4/step-8-run.md): everything in the launch checklist (spec-v4 section 10) that can be
@@ -102,6 +108,75 @@ export interface RunReport {
   ticks: DayTicks[]
   toolRequests: { date: string; kind: string; title: string; status: string }[] | null
   tools: { name: string; since: string; gift: boolean }[] | null
+  /** The quest (spec v5), only for a world with v5 on; null otherwise, so a report from before v5 reads as it did. */
+  quest: QuestReport | null
+}
+
+/** One rule of the fast-forward and how it went (decided 14), in plain words. Filled in by the fast-forward, not by the report. */
+export interface RuleResult {
+  rule: string
+  ok: boolean
+  /** What broke, or what the rule found when it passed; or why it could not be judged yet. */
+  notes: string[]
+  /** The rule waits for behaviour not built yet, so it was not judged. */
+  pending?: boolean
+}
+
+export interface QuestReport {
+  /** The rent number at the end of the run, from `questSummary`. */
+  rent: { day: number | null; earnedUsd: number; rentUsd: number; ownUsd: number; giftsUsd: number }
+  proposals: { id: string; title: string; state: string; sentAt: string | null; facts: number; factsFound: number | null }[]
+  facts: { checked: number; found: number; notRead: number }
+  searches: { byDate: { date: string; count: number }[]; total: number }
+  acts: { id: string; adapter: string; state: string }[]
+  hints: { total: number; passed: number; answered: number }
+  fieldNotes: { id: string; title: string; state: string }[]
+  map: { writtenAt: string; ways: number; propose: number; notNow: number; no: number } | null
+  /** The fast-forward's rules, when a run filled them in. */
+  rules: RuleResult[] | null
+}
+
+/** The quest part of the report, or null with v5 off. Every file is read defensively: one that does not fit is left out. */
+function questReport(dir: string, days: readonly string[], timezone: string, endMs: number): QuestReport | null {
+  if (!readMindConfig(dir).config.v5.on) return null
+  const tryRead = <T>(read: () => T, fallback: T): T => {
+    try {
+      return read()
+    } catch {
+      return fallback
+    }
+  }
+  const proposals = tryRead(() => readProposals(dir), [])
+  const forkling = readJson(dir, 'forkling.json')
+  const dayOne = isRecord(forkling) ? (str(forkling.dayOne) ?? undefined) : undefined
+  const summary = tryRead(
+    () => questSummary({ forkling: { dayOne, timezone }, credits: readCredits(dir), proposals, projects: readProjects(dir).projects, goals: {} }, { ms: endMs }),
+    null,
+  )
+  const facts = { checked: 0, found: 0, notRead: 0 }
+  const lines = proposals.map((p) => {
+    const check = tryRead(() => readProposalCheck(dir, p.id), null)
+    if (check) {
+      facts.checked += check.facts.length
+      facts.found += check.facts.filter((f) => f.found).length
+      facts.notRead += check.facts.filter((f) => f.readError !== null).length
+    }
+    return { id: p.id, title: p.title, state: p.state, sentAt: p.sentAt, facts: p.facts.length, factsFound: check ? check.facts.filter((f) => f.found).length : null }
+  })
+  const byDate = days.map((date) => ({ date, count: tryRead(() => readSearchDay(dir, date)?.searches.length ?? 0, 0) }))
+  const hints = tryRead(() => readHints(dir), [])
+  const ways = tryRead(() => readWays(dir), null)
+  return {
+    rent: summary ? { day: summary.day, earnedUsd: summary.earnedUsd, rentUsd: summary.rentUsd, ownUsd: summary.ownUsd, giftsUsd: summary.giftsUsd } : { day: null, earnedUsd: 0, rentUsd: 23, ownUsd: 0, giftsUsd: 0 },
+    proposals: lines,
+    facts,
+    searches: { byDate, total: byDate.reduce((n, d) => n + d.count, 0) },
+    acts: tryRead(() => readActs(dir), []).map((a) => ({ id: a.id, adapter: a.adapter, state: a.state })),
+    hints: { total: hints.length, passed: hints.filter((h) => h.passedAt !== null).length, answered: hints.filter((h) => h.answeredAt !== null).length },
+    fieldNotes: tryRead(() => readFieldNotes(dir), []).map((n) => ({ id: n.id, title: n.title, state: n.state })),
+    map: ways ? { writtenAt: ways.writtenAt, ways: ways.ways.length, propose: ways.ways.filter((w) => w.verdict === 'propose').length, notNow: ways.ways.filter((w) => w.verdict === 'not-now').length, no: ways.ways.filter((w) => w.verdict === 'no').length } : null,
+    rules: null,
+  }
 }
 
 // ---- reading, defensively
@@ -480,6 +555,7 @@ export function buildRunReport(dir: string, opts: RunReportOptions): RunReport {
     ticks,
     toolRequests: requests.length ? requests : null,
     tools,
+    quest: questReport(dir, days, timezone, days.length ? localMidnight(timezone, days.at(-1)!) + 86_400_000 - 1 : Date.now()),
   }
 }
 
@@ -564,6 +640,41 @@ export function formatRunReport(r: RunReport): string {
   if (!r.toolRequests) out.push(`  ${NONE_YET}`)
   else for (const q of r.toolRequests) out.push(`  ${q.date} ${q.kind}: ${q.title || '(no title)'} (${q.status})`)
   out.push(`  tools: ${r.tools === null ? NONE_YET : r.tools.length ? r.tools.map((t) => `${t.name}${t.gift ? ' (gift)' : ''}`).join(', ') : 'none'}`)
+  if (r.quest) out.push('', ...questLines(r.quest, when))
 
   return out.join('\n')
+}
+
+/** The quest in plain words, for Roman (decided 14): the rent, proposals and their facts, searches, acts, hints, field notes, the map and the rules. */
+export function questLines(q: QuestReport, when: (iso: string) => string): string[] {
+  const out: string[] = []
+  out.push('The rent')
+  out.push(`  ${q.rent.day === null ? 'no day counter yet' : `day ${q.rent.day}`}: $${q.rent.earnedUsd.toFixed(2)} of $23 earned this month; Roman pays the rest, $${q.rent.rentUsd.toFixed(2)}${q.rent.ownUsd > 0 ? `; +$${q.rent.ownUsd.toFixed(2)} of its own` : ''}${q.rent.giftsUsd > 0 ? `; gifts from Roman: $${q.rent.giftsUsd.toFixed(2)}` : ''}`)
+  out.push('')
+  out.push(`Proposals: ${q.proposals.length}`)
+  if (!q.proposals.length) out.push('  none')
+  for (const p of q.proposals) out.push(`  - ${p.title} (${p.id}): ${p.state}${p.sentAt ? `, sent ${when(p.sentAt)}` : ''}; facts found ${p.factsFound === null ? 'not checked yet' : `${p.factsFound} of ${p.facts}`}`)
+  out.push(`  facts checked: ${q.facts.checked}, found word for word: ${q.facts.found}, pages that could not be read: ${q.facts.notRead}`)
+  out.push('')
+  out.push(`The map of ways: ${q.map ? `${q.map.ways} ways (worth a proposal ${q.map.propose}, not now ${q.map.notNow}, no ${q.map.no}), last written ${when(q.map.writtenAt)}` : 'not written yet'}`)
+  out.push('')
+  out.push(`Searches: ${q.searches.total}`)
+  for (const d of q.searches.byDate) out.push(`  ${d.date}: ${d.count}`)
+  out.push('')
+  out.push(`Acts: ${q.acts.length}`)
+  for (const a of q.acts) out.push(`  - ${a.id} through ${a.adapter}: ${a.state}`)
+  out.push('')
+  out.push(`Roman's hints: ${q.hints.total}, passed on to Merge ${q.hints.passed}, answered ${q.hints.answered}`)
+  out.push('')
+  out.push(`Field notes: ${q.fieldNotes.length}`)
+  for (const n of q.fieldNotes) out.push(`  - ${n.title} (${n.id}): ${n.state}`)
+  if (q.rules) {
+    out.push('')
+    out.push(`The rules of the run: ${q.rules.filter((x) => x.ok).length} of ${q.rules.length} kept`)
+    for (const x of q.rules) {
+      out.push(`  ${x.pending ? 'not judged yet' : x.ok ? 'kept' : 'BROKEN'}: ${x.rule}`)
+      for (const n of x.notes.slice(0, 5)) out.push(`      ${n}`)
+    }
+  }
+  return out
 }

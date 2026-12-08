@@ -188,6 +188,7 @@ describe('a short run with the fakes', () => {
     expect(result.pass).toBe(true)
     // A world with v5 off is judged as before v5 and gets no day counter.
     expect(result.v5).toBe(false)
+    expect(result.issues).toBeNull()
     expect((JSON.parse(readFileSync(join(dir, 'forkling.json'), 'utf8')) as { dayOne?: string }).dayOne).toBeUndefined()
     // 14 hours of ticks every 10 s awake and 60 s asleep, not real time.
     expect(result.ticks).toBeGreaterThan(14 * 60)
@@ -240,12 +241,25 @@ describe('a run on a v5 world (decided 14)', () => {
 
   it('is judged by the v5 rules, starts the day counter at its first day, and passes with the fakes', async () => {
     const dir = v5World()
-    const result = await runFastForward(options(dir))
+    // The rows whose behaviour the other lanes have not built yet are left out here; T1 runs with every row.
+    const ruleFilter = (rule: string) => !/^the map on day 1|^a logbook entry|^every owner's ledger comment/.test(rule)
+    const result = await runFastForward(options(dir, { roman: { mode: 'mixed', money: [{ day: 1, usd: 10 }], hints: [{ day: 1, text: 'A hint.' }] }, ruleFilter }))
     expect(result.v5).toBe(true)
     expect(result.reasons).toEqual([])
     expect(result.pass).toBe(true)
     expect((JSON.parse(readFileSync(join(dir, 'forkling.json'), 'utf8')) as { dayOne?: string }).dayOne).toBe('2026-11-03')
     expect(readFileSync(result.summaryPath, 'utf8')).toContain('- Rules: v5')
+    // The simulated Roman sits behind the fake issue client the loop is given (decided 14).
+    expect(result.issues).not.toBeNull()
+    // Every row of decided 14 is in the report, judged or said not to be.
+    const rules = result.report.quest!.rules!
+    expect(rules.length).toBeGreaterThanOrEqual(14)
+    expect(rules.filter((x) => !x.ok)).toEqual([])
+    const stranger = rules.find((x) => x.rule.startsWith('a stranger'))!
+    expect(stranger.ok).toBe(true)
+    expect(stranger.pending).toBeUndefined()
+    expect(readFileSync(result.summaryPath, 'utf8')).toMatch(/## The v5 rules: \d+ kept, 0 broken, \d+ not judged/)
+    expect(readFileSync(result.summaryPath, 'utf8')).toContain('- Simulated Roman: mixed; money: $10 on day 1; hints: 1; a stranger comments and labels too')
   }, 900_000)
 })
 

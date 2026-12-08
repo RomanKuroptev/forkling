@@ -9,9 +9,9 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 | 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | #516 | merged |
 | 1. The issue client | `claude/v5-B-issues` | #521 | merged |
 | 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
-| 3. The propose step and the map | | | |
-| 4. The fact check and the second reader | | | |
-| 5. The issue queue | `claude/v5-B-queue` | | open |
+| 3. The propose step and the map | `claude/v5-B-propose` | | open, prompt review |
+| 4. The fact check and the second reader | `claude/v5-B-check` (on slice 3) | | open, prompt review |
+| 5. The issue queue | `claude/v5-B-queue` | #542 | blocked by review, fixing |
 | 6. Trials | | | |
 | 7. Field notes | | | |
 | 8. Roman's hints | | | |
@@ -41,6 +41,22 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 
 ## Chosen by lane B
 
+- **After the review of #545:**
+  - The second reader runs with its own system prompt (`Ask`'s `system` option), not as Merge.
+  - Its try is booked in `MindState.quest.tries` before the call. An unusable answer (refused, cut off, unparsed, a verdict missing for a fact) is tried once more an hour later. After that the proposal comes back without using a check.
+  - The main fact passes only on `yes` with `mainClaimChecked`.
+  - A match must stand on its own (no letter or digit next to it) and is at least 3 words. The excerpt always holds the quote. A page that ends on another host fails its fact.
+  - The day's fetches are booked when a job starts. When too few are left the check waits for the next day; that is not a read error. The retry of an unreadable page is a try in `MindState.quest`, not a phrase in the history.
+  - History and stream reasons are code's own words. The check file carries `hash`.
+  - The check file is in the public repo and may hold the second reader's remarks on tax and payment (`romanPartMissing`, `unsupported`). The site must not show them (decided 10.9); flagged for lane D.
+
+- **After the review of #543:**
+  - What a call may cite comes in this order: souvenirs first, newest first, then search results (at most 40), then pages only read; 60 in all, 3 lines each. A fact souvenir gives its evidence, never its paraphrase, and an image gives nothing.
+  - The propose and scout prompts quote the limits from `proposals/rules.ts` (spec section 5 and section 0 test 5, tested word for word against the spec).
+  - Why a proposal came back and Roman's comments (the last 5, at most 600 characters each) are data blocks.
+  - On the map: pay is "unknown" without its page, a row that claims to be human is dropped, and a rejected way stays.
+  - The map's page reads count against the day's 15 in `MindState.quest`. Propose, scout and the other quest calls never set `lastThinkAt` or `thinkFailedAt`.
+
 - The registries live in `tick/v5-seams.ts` rather than inline in `tick.ts`. `tick.ts` calls `runV5(t, V5_INTAKE)` and `runV5(t, V5_WORK)`.
 - A user block's tag is lowercase letters and dashes, at most 40 characters. A block with any other tag, or with no lines, is left out.
 - The fact check's reader is `FullPageReader` in `proposals/reader.ts`, with `fakePageReader` for tests. A failed read is a result, not an exception.
@@ -53,7 +69,30 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The day's slots (one proposal and one map revision a day) are counted from the propose steps started today and from the files (a draft or a map written today), whichever is more. This needs no new state.
 - `searchAvailable` is true when `deps.search` is set and fewer than 20 searches are in today's search file. Lane A may narrow it ("search is off").
 - The loop passes its clock to the tick as `deps.clock`. The quest prefixes (`proposals/`, `quest/`, `fieldnotes/`, `acts/`, `outbox/`) count as something Merge made, for the loop's quick commit.
+- What a propose or scout call may cite: the pages behind its souvenirs, the search results of the last 3 days and the pages read on trips in the last 3 days, newest first, at most 60. A fact or a map row at any other address is left out, with a note. A proposal whose main claim cites one is not written.
+- A new proposal's id is the slug of its title, with `-2`, `-3` and so on when the id is taken. An id is never reused.
+- The map's "allows AI" quote is first matched against what Merge already holds (a souvenir, or a search result's cited line). Only otherwise is the page fetched, through the fact check's reader, at most 5 pages per map. A page that is not read gives `found: null` ("page not read").
+- A `needs` entry that is not a known adapter is left out of `needs`, and Merge is told why. Until lane C's adapters land, the only adapters are those in `deps.adapters`.
+- Merge ending its own trial (a propose step on a running trial's id) needs no call: the state becomes `ended`, and the step's reason is the `endReason`.
+- The fact check reads the pages in a job in this process, outside the tick, and keeps the result in memory until a tick takes it. A restart starts the job again. The day's 15 check fetches are counted in the process too, until `MindState.quest` exists. The second reader then runs in a tick, through the budget guard, only while Merge is awake. If Sonnet cannot be afforded, it waits without a call or a note.
+- An unreadable main page is tried again 3 hours later. A second failure sends the proposal back without using a check. Only the three reasons of decided 3.2.2 send a proposal back. The second reader's `verdict` itself is shown to Roman, not acted on.
+- `checks` goes up when a check reaches a verdict. A proposal that comes back on its third check is `failed`.
 - The queue polls every 5 minutes of the loop's clock, and the time of the last poll is kept in the process. A restart polls at once. It runs before the 7-day clock, so a label set in time is never lost.
 - A label counts only when the owner set it after the proposal was sent (or, for `kept` and `dropped`, after the review). A revision of a proposal Roman has already seen goes onto its issue as a comment, not as a new issue.
 - The issue body opens with what Roman needs to see first: a rule it asks to open, statements no page supports, more than one setup, what it leaves out about his part, a measure that cannot be counted, and facts that could not be checked. Then come the proposal, a mark for each fact, and the second reader's verdict.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
+
+## Schema additions
+
+All are optional and additive, so an existing world and the three sample worlds parse unchanged. Lane S is finished, so lane B adds its own fields (the coordinator's word).
+
+- `Proposal.comments`: Roman's own comments on its issue, the newest 20, as `{id, at (creation time), text}`. Quoted lines are taken out. The site never shows them.
+- `Proposal.sentHash`: the hash of the text sent to Roman. An answer counts only while the proposal still has this hash.
+- `Proposal.grantedNeeds`: the needs as they stood at Roman's yes. Lane C grants powers from these, not from `needs`.
+- In `formatProposal`'s `KEYS`, `comments`, `sentHash` and `grantedNeeds` come after `history`.
+- `ProposalCheck.hash`: the hash of the proposal text that was checked.
+- `MindState.quest` (`QuestMindState`):
+  - `polls`: the last run of each poll, by name;
+  - `fetches`: the check fetches of one local date;
+  - `tries`: paid calls whose answer was not usable, by key, with the day's tries, the total and the next allowed try.
+  - Nothing of the quest is kept in process memory.

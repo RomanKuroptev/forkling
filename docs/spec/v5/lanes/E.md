@@ -6,9 +6,9 @@ Lane E builds the world side of v5 in `apps/viewer/**` and `apps/qa/src/world/**
 
 | Slice | Branch | PR | State |
 |---|---|---|---|
-| 1. Arrival beside Merge, "Take me to Merge", the grid's `questBoard` flag, `world.board-path` | `claude/v5-E-arrival` | open | waiting for the look reviewer |
-| 2. The quest board | | | next |
-| 3. The Workshop's screens | | | |
+| 1. Arrival beside Merge, "Take me to Merge", the grid's `questBoard` flag, `world.board-path` | `claude/v5-E-arrival` | #514 | waiting for the look reviewer |
+| 2. The quest board | `claude/v5-E-board` (stacked on slice 1) | open | waiting for the look reviewer |
+| 3. The Workshop's screens | `claude/v5-E-screens` (stacked on slice 2) | #529 | waiting for the look reviewer |
 | 4. The pink wall | | | |
 
 ## Chosen by lane E
@@ -21,12 +21,19 @@ Lane E builds the world side of v5 in `apps/viewer/**` and `apps/qa/src/world/**
 - The button reads "Take me to <name>" and shows only in a dayOne world.
 - `?dayOne` on the fixture world (`?world=local&fixture=6&dayOne`) sets `forkling.dayOne`, to look at all of this in a browser.
 - `world.board-path` is pure (no browser): it paths between the front of every place and every other on the grid with the board blocked, and fails if a point of a path lies on the board.
+- The board: a slab 2.4 m wide on two legs, as tall as `frontHeight` of the Workshop's body (never under 4 m), its face painted like a small window titled `rent.exe`. Day, money and up to two trying lines; with no quest data the day and NO SIGNAL.
+- Quest numbers: the server's `now.json`, else `quest.json` in the site root, polled every 60 s. For a local or fixture world the viewer's own address stands in for the server.
+- Sample worlds in a browser: `VITE_SAMPLE=day-20 pnpm dev`, then `/?world=local&at=<the sample's clock>`. A dev-only Vite plugin (`apply: 'serve'`) serves `test/fixtures/v5/<name>/`; it is not in any build. The audit harness's server also serves a `now.json` that sits beside the world folder.
+- The "Take me to ..." button measures 44 by 230 px at 390 and at 1280 (measured with getBoundingClientRect on the fixture world); it was only the picture scale that made it look smaller.
+- Screens: an exhibit of kind `project` with ref `projects/<id>` shows the newest session screenshot (`shots/<n>.png`) that is in the repo; else its title, as before. `loadWorld` reads only the projects that are on a screen (at most 8). The sample worlds have no project on a screen, so the picture was made with a temporary copy of day-20.
 
 ## Needs from other lanes
 
 - Coordinator, for `apps/viewer/CLAUDE.md`: the `?dayOne` fixture flag; the arrival and the button; later, the board.
-- The "Take me to ..." button measures 44 by 230 px at 390 and at 1280 (measured with getBoundingClientRect on the fixture world); it was only the picture scale that made it look smaller.
 
 ## Findings (not fixed here)
 
 - At night in the day-20 sample, Home's door and windows are dark although look.md says a lit door, window and screens at night. The "before" picture at the old start (v5 off) shows the same, so it is not caused by this lane. Not checked: whether the sample places count as neglected (no recent care), which would explain it; `?lit` shows the cared-for look. If it is a real bug it can be its own small PR.
+- Board look after the review of #524: three title-bar buttons, a larger title, trying lines in ink, a contact shadow, a thicker frame; at night the face and frame glow harder (emissive 0.8 to 1.7, frame 0.15 to 1.1) so the bloom (threshold 0.9) gives a soft halo while the ink text stays sharp.
+- Not done from the sketch: a progress bar and a squarer billboard (the foot is 2.4 m wide, fixed by lane S's `questBoardSpot`, and the board must be as tall as the Workshop front).
+- Screens, after the review of #529: a picture is fitted whole in the screen's card (side bars for a tall one), never stretched, and a project gets a strip with its name under the picture. A close-up is `screen-project-closeup-1280.png`; the source picture is `screen-source-390x844.png`.
