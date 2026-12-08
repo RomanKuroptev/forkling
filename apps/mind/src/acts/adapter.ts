@@ -1,4 +1,6 @@
-import type { Act, ActResult, AdapterId } from '@forkling/schema'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { MindConfig, type ActResult, type AdapterId, type SendableAct } from '@forkling/schema'
 
 /**
  * An adapter (spec v5 4.1, decided 5): engine code for one kind of action on one service, with limits in code. It is never a model tool.
@@ -33,9 +35,21 @@ export interface Adapter {
    */
   keyEnv: string | null
   /** Code's own check of a draft, before it is shown to anyone: null when it may go on, else the reason in plain words. */
-  check(act: Act, files: readonly OutboxFile[]): string | null
-  /** Sends the act. Only the send step calls it, after the yes and the hash check. Returns one result per place it reached. */
-  send(act: Act, files: readonly OutboxFile[], key: string | null): Promise<ActResult[]>
+  check(act: SendableAct, files: readonly OutboxFile[]): string | null
+  /**
+   * Sends the act: exactly the hashed fields and the hashed bytes. Only the send step calls it, after the yes and the hash check. Returns
+   * one result per place it reached. It throws `AdapterRefused` only when it is sure nothing left (refused before any request); any other
+   * throw, a timeout included, means it may have gone out, and the act becomes `unknown`.
+   */
+  send(act: SendableAct, files: readonly OutboxFile[], key: string | null): Promise<ActResult[]>
+}
+
+/** Thrown by an adapter that refused before sending anything: the act fails, and is known not to have gone out. */
+export class AdapterRefused extends Error {
+  constructor(reason: string) {
+    super(reason)
+    this.name = 'AdapterRefused'
+  }
 }
 
 /** The engine's adapters by id, as `TickDeps.adapters` holds them. */
@@ -49,4 +63,16 @@ export function adapterKey(adapter: Pick<Adapter, 'keyEnv'>, env: Readonly<Recor
   if (!adapter.keyEnv) return null
   const key = env[adapter.keyEnv]
   return key && key.length > 0 ? key : null
+}
+
+/** Whether a world has `v5.on` in a `mind/config.json` that parses. Acts never move otherwise, whoever calls them (safety review of #527). */
+export function v5OnIn(dir: string): boolean {
+  const full = join(dir, 'mind/config.json')
+  if (!existsSync(full)) return false
+  try {
+    const parsed = MindConfig.safeParse(JSON.parse(readFileSync(full, 'utf8')))
+    return parsed.success && parsed.data.v5.on
+  } catch {
+    return false
+  }
 }
