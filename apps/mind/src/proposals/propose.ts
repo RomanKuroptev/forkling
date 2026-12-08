@@ -10,6 +10,7 @@ import { buildProposeUser, buildScoutUser } from './prompts.ts'
 import { knownAddress, questSources, type QuestSource } from './sources.ts'
 import { mapDue, latestTrialEnd, romanCommented } from './state.ts'
 import { updateProposal } from './steps.ts'
+import { useFetch } from './quest-mind.ts'
 import { V5_PATHS } from '../world.ts'
 
 /** What the propose call answers (structured output). Plain strings, checked again by `Proposal` before anything is written. */
@@ -71,9 +72,17 @@ export function newProposalId(title: string, taken: readonly string[]): string {
 export function proposalFrom(out: ProposeOutput, base: Pick<Proposal, 'id' | 'createdAt' | 'checks' | 'issue' | 'sentAt' | 'history'> & { at: string }, sources: readonly QuestSource[], powers: readonly string[]): { proposal: Proposal; dropped: string[] } | { problems: string[] } {
   const dropped: string[] = []
   const facts = out.facts.filter((f) => {
-    if (knownAddress(sources, f.url)) return true
-    dropped.push(`a fact cites ${clampText(f.url, 80)}, which is not one of the pages you were shown, so it was left out`)
-    return false
+    if (!knownAddress(sources, f.url)) {
+      dropped.push(`a fact cites ${clampText(f.url, 80)}, which is not one of the pages you were shown, so it was left out`)
+      return false
+    }
+    // A quote of the wrong length drops that fact only; on the main claim the proposal cannot stand, and the schema says so.
+    const q = f.quote.trim().length
+    if (!f.main && (q < 12 || q > 300)) {
+      dropped.push(`a fact's quote is ${q} characters, outside 12 to 300, so it was left out`)
+      return false
+    }
+    return true
   })
   const needs = out.needs.filter((n) => {
     if (AdapterId.safeParse(n).success && powers.includes(n)) return true
@@ -117,6 +126,10 @@ export async function mapFrom(out: ScoutOutput, at: string, sources: readonly Qu
       dropped.push(`"${clampText(w.place, 60)}" is at an address you were not shown, so the row was left out`)
       continue
     }
+    if ([w.kind, w.place, w.allowsAi, w.pay, w.romanPart, w.needs, w.reason].some((x) => claimsHuman(x))) {
+      dropped.push(`"${clampText(w.place, 60)}" claimed to be human, so the row was left out`)
+      continue
+    }
     const quote = w.allowsAi.trim().slice(0, 300)
     let found: boolean | null = false
     if (quote) {
@@ -133,7 +146,8 @@ export async function mapFrom(out: ScoutOutput, at: string, sources: readonly Qu
       place: clampText(w.place.trim() || 'unnamed', 120),
       url: w.url.trim(),
       allowsAi: { quote, found },
-      pay: clampText(w.pay.trim() || 'unknown', 100),
+      // Pay without a page that says it is not known (the review of #543).
+      pay: evidenceUrl ? clampText(w.pay.trim() || 'unknown', 100) : 'unknown',
       evidenceUrl,
       romanPart: clampText(w.romanPart.trim() || 'unknown', 140),
       needs: clampText(w.needs.trim() || 'none', 40),
@@ -144,6 +158,14 @@ export async function mapFrom(out: ScoutOutput, at: string, sources: readonly Qu
     else dropped.push(`"${clampText(w.place, 60)}" did not fit a row: ${row.error.issues[0]?.message ?? 'unknown'}`)
   }
   return { map: WaysMap.parse({ writtenAt: at, ways }), dropped }
+}
+
+/** A way rejected earlier stays on the map with its reason (decided 4.1.3), even if the new answer leaves it out. */
+export function keepRejected(map: WaysMap, old: WaysMap | null): WaysMap {
+  const key = (u: string) => u.trim().replace(/#.*$/, '').replace(/\/$/, '')
+  const have = new Set(map.ways.map((w) => key(w.url)))
+  const kept = (old?.ways ?? []).filter((w) => w.verdict === 'no' && !have.has(key(w.url)))
+  return { ...map, ways: [...map.ways, ...kept].slice(0, MAX_WAYS) }
 }
 
 /** Why a proposal came back, from its last check, in plain lines for the revision prompt. */
@@ -172,8 +194,8 @@ function whyReturned(t: Tick, p: Proposal): string[] {
   return [...new Set(lines)].slice(0, 12)
 }
 
-/** Roman's own comments on a proposal, oldest first (kept on the proposal by the issue queue). */
-const romanSaid = (p: Proposal): string[] => ((p as Proposal & { comments?: { text: string }[] }).comments ?? []).map((c) => c.text)
+/** Roman's own comments on a proposal, the last 5, oldest first (kept on the proposal by the issue queue). */
+const romanSaid = (p: Proposal): string[] => p.comments.slice(-5).map((c) => c.text)
 
 /** The powers that exist, by id (the adapters the engine has). What each does comes with lane C's adapters. */
 const powersOf = (t: Tick): { id: string; what: string }[] => Object.keys(t.deps.adapters ?? {}).map((id) => ({ id, what: 'an adapter of the engine' }))
@@ -259,7 +281,9 @@ async function scout(t: Tick, step: PlanStep, index: number): Promise<void> {
     return
   }
   const reader = t.deps.pageReader
-  const { map, dropped } = await mapFrom(out.data, t.nowIso, sources, reader ? readMapPage(t, reader) : null)
+  const made = await mapFrom(out.data, t.nowIso, sources, reader ? readMapPage(t, reader) : null)
+  const map = keepRejected(made.map, quest.ways)
+  const dropped = made.dropped
   for (const d of dropped) t.notes.push(`scout: ${d}`)
   quest.ways = map
   t.v5Writes.push({ path: V5_PATHS.ways, text: `${JSON.stringify(map, null, 2)}\n` })
@@ -270,13 +294,13 @@ async function scout(t: Tick, step: PlanStep, index: number): Promise<void> {
   t.parts.push('wrote the map of ways')
 }
 
-/** Check fetches for the map's quotes in one step: they share the fact check's own limit (decided 3.4.4), so a map takes only a few. */
+/** Check fetches for the map's quotes in one step, at most; each is one of the day's 15 (decided 3.4.4, kept in `MindState.quest`). */
 const MAP_CHECK_FETCHES = 5
 
 function readMapPage(t: Tick, reader: NonNullable<Tick['deps']['pageReader']>) {
   let left = MAP_CHECK_FETCHES
   return async (url: string): Promise<string | null> => {
-    if (left <= 0) return null
+    if (left <= 0 || !useFetch(t)) return null
     left--
     const read = await reader.readFull(url)
     if (!read.ok) t.notes.push(`scout: could not read ${clampText(url, 80)} (${clampText(read.error, 80)})`)
@@ -293,7 +317,7 @@ export function renderWays(map: WaysMap): string {
     '',
     `Written ${map.writtenAt.slice(0, 10)}. Every row is a place I read; the quotes are checked word for word on their pages.`,
     '',
-    '| Kind | Place | Allows AI work? | Pay | Roman would | Needs | Verdict | Why |',
+    '| Kind | Place | What it says about AI | Pay | Roman would | Needs | Verdict | Why |',
     '|---|---|---|---|---|---|---|---|',
     ...map.ways.map((w) => `| ${cell(w.kind)} | [${cell(w.place)}](${w.url}) | ${cell(allows(w))} | ${cell(w.pay)}${w.evidenceUrl ? ` ([source](${w.evidenceUrl}))` : ''} | ${cell(w.romanPart)} | ${cell(w.needs)} | ${w.verdict} | ${cell(w.reason)} |`),
     '',
