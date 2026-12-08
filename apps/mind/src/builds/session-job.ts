@@ -1,7 +1,8 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { BudgetLedger, SessionJob, type BudgetCall } from '@forkling/schema'
+import { BudgetLedger, Forkling, SessionJob, type BudgetCall } from '@forkling/schema'
+import { isAsleepAt } from '@forkling/sim'
 import type { BuildHandler } from '../build-worker.ts'
 import { guardLedger, monthOf, recordCall, rollLedger } from '../budget.ts'
 import { readCredits } from '../credits.ts'
@@ -41,6 +42,16 @@ const readText = (dir: string, rel: string) => {
   }
 }
 
+/** Whether Merge is in bed at `ms`, from the world's own `forkling.json`. False when that cannot be read. */
+function asleepAt(world: string, ms: number): boolean {
+  try {
+    const f = Forkling.parse(JSON.parse(readText(world, 'forkling.json')))
+    return isAsleepAt(ms, { seed: f.seed, timezone: f.timezone, ...(f.lateNight ? { lateNight: f.lateNight } : {}) })
+  } catch {
+    return false
+  }
+}
+
 /** The month's ledger from disk, as the loop keeps it. */
 function ledgerOnDisk(dir: string, month: string): BudgetLedger {
   let stored: unknown = null
@@ -77,6 +88,8 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
     if (!o.model) return { status: 'later', reason: 'no model key' }
     const req = parsed.data
     const world = ctx.dir
+    // Under v5 no session starts while Merge is in bed (decided 8.9); the job waits for the morning. With v5 off, nothing changes.
+    if (readMindConfig(world).config.v5.on && asleepAt(world, o.now())) return { status: 'later', reason: 'asleep' }
 
     // The project: one that is building, or a new one, made in the scratch copy beside the others' project.json.
     const { projects } = readProjects(world)
@@ -114,6 +127,7 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         book: (call) => calls.push(call),
         pointsInHand: req.pointsInHand,
         now: o.now,
+        ...(v5 ? { asleep: () => asleepAt(world, o.now()) } : {}),
         ...(v5 ? { v5: true, modelId: config.builderModel } : {}),
       })
       if (r.refused) return { status: 'failed', reason: clampText(r.refused, 300), extra: { projectId: project.id, title: project.name } }
