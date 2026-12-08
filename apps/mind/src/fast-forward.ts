@@ -13,7 +13,7 @@ import type { Sandbox } from './builds/sandbox-run.ts'
 import type { SessionModel } from './builds/session.ts'
 import { createSessionHandler } from './builds/session-job.ts'
 import { createTinkerHandler } from './builds/tinker-job.ts'
-import { costUsd, daysInMonth, SEARCH_USD } from './budget.ts'
+import { costUsd, daysInMonth } from './budget.ts'
 import type { LlmClient } from './llm.ts'
 import { allowedModels, capOfWorld, judgeRunSpend, judgeTools, safeWaysAt, type CallTools, setDayOne, v5MadeByDate, v5On } from './fast-forward-rules.ts'
 import { buildRunReport, formatRunReport, type RunReport } from './run-report.ts'
@@ -213,7 +213,7 @@ export function cappedModel(llm: LlmClient, capUsd: number) {
         throw new Error(`the fast-forward cap of $${capUsd} is reached`)
       }
       const result = await llm.complete(req)
-      spent += costUsd(req.model, result.usage) + (result.usage.searches ?? 0) * SEARCH_USD
+      spent += costUsd(req.model, result.usage)
       return result
     },
     async submitBatch(req) {
