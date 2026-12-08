@@ -8,9 +8,9 @@ Lane A builds the open web of spec v5 2.1 to 2.3 to the rules of decided section
 |---|---|---|---|
 | 1. The blocklist, the credential rule, tracking parameters | `claude/v5-A-blocklist` | #511 | open, for Roman's look |
 | 2. The address check, the pinned connection, the shared gaps and robots | `claude/v5-A-address` (stacked on slice 1) | #519 | open, for the safety review |
-| 3. The general reader, the full-text mode, pictures from any allowed host | `claude/v5-A-reader` (stacked on slice 2) | (this PR) | open, for the safety review |
-| 4. The narrow news rule | `claude/v5-A-news` | | |
-| 5. Search | `claude/v5-A-search` | | |
+| 3. The general reader, the full-text mode, pictures from any allowed host | `claude/v5-A-reader` (stacked on slice 2) | #523 | open, for the safety review |
+| 4. The narrow news rule | `claude/v5-A-news` | #528 | open, merged by lane A on green |
+| 5. Search | `claude/v5-A-search` (stacked on slice 3, with slice 4 merged in) | (this PR) | open, for the safety review |
 | 6. A wander step with a query | `claude/v5-A-wander-query` | | |
 
 ## The starting blocklist, for Roman
@@ -25,9 +25,29 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
 - **Words in a host name:** casino, porn, xxx, poker, slots, bet. The name is split on dots and hyphens. `bet` counts only as a whole part, as `bet` with a digit after it (bet365), or at the end of a part (unibet). Innocent hosts this refuses: any name with "alphabet", "tibet" or "pokerface" in it, for example. betterexplained.com and beta sites pass.
 - Roman's own entries go in `mind/config.json` as `blocklist`, and match the same way.
 
+## Search: what the documentation says (decided 7.11)
+
+Read on 8 December 2026, before any search code was written:
+- https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool.md
+- https://platform.claude.com/docs/en/agents-and-tools/tool-use/server-tools.md (domain filtering, `allowed_callers`)
+- https://platform.claude.com/docs/en/agents-and-tools/tool-use/programmatic-tool-calling.md (model list)
+- https://platform.claude.com/docs/en/managed-agents/tools-web-restrictions.md (list limits)
+- https://platform.claude.com/docs/en/build-with-claude/citations.md and https://platform.claude.com/docs/en/build-with-claude/structured-outputs.md
+- https://www.anthropic.com/legal/commercial-terms
+- The SDK's own types (`@anthropic-ai/sdk` 1.3.0, `resources/messages/messages.d.ts`: `WebSearchTool20260318`, `WebSearchToolResultBlock`, `ServerToolUsage`).
+
+1. **Haiku 5.5 and the version.** `claude-haiku-5-5` is in the tool's supported models. Three versions exist: `web_search_20250305` (basic), `web_search_20260209` (dynamic filtering) and `web_search_20260318` (adds `response_inclusion`). Lane A uses `web_search_20260318`.
+2. **Search alone.** From `_20260209` on, the tool by default runs from code execution, which the API provisions itself (`allowed_callers` defaults to `["code_execution_20260120"]`). Setting `allowed_callers: ["direct"]` "restricts the tool to direct calls only, bypassing the internal code execution step". Lane A sets it, so the call has search and nothing else, and the result blocks come back directly.
+3. **Structured output.** Web search citations are always on, and the API returns a 400 when citations are used with `output_config.format`. So the search call has no structured output: code reads the `web_search_tool_result` blocks (`url`, `title`, `page_age`) and the `web_search_result_location` citations (`url`, `cited_text`, up to 150 characters). The model's own text is never read for an address.
+4. **The search count** is `usage.server_tool_use.web_search_requests`. $10 per 1,000 searches (`SEARCH_USD = 0.01`), plus the result tokens as input. A search that fails with an error is not billed. `max_uses` caps searches in a turn; over it gives `max_uses_exceeded`.
+5. **Blocked domains.** `allowed_domains` or `blocked_domains`, never both (400). Bare domains with an optional path, no scheme, no wildcard in the domain; subdomains are covered. A bad entry is a 400 `invalid_request_error`. The Messages API states no count (the 1 to 64 limit is Managed Agents'), but a long list can fail a search with `request_too_large`. The docs warn against non-ASCII entries. The base list has 70 hosts (over the Managed Agents limit of 64, which the Messages API does not state; the one live check should confirm the full list is accepted). Only plain ASCII hostnames are sent, and the word rule is applied by code to the results.
+6. **Search off.** When an administrator switches web search off in the Console, a request with the tool fails with a 400 `invalid_request_error` that says web search is not enabled (not an error inside a result). Lane A turns that into `SearchOffError`, the outcome `off`, which books nothing.
+7. **Storing results.** The commercial terms give the customer its outputs. The docs ask that results shown to people carry their source (the stored result has its address and title, and the cited text is the source's words). `encrypted_content` is needed only to continue a conversation and is not kept. Errors in a result (`too_many_requests`, `unavailable`, ...) come with HTTP 200.
+
 ## What other lanes import
 
 - **Lane B (fact check):** `createFetcher({ open: { blocklist, selfAddresses } })` from `web/fetch.ts` is the fetch that passes the rails. `readFullText(fetcher, url): Promise<{ url, title, text }>` from `web/sources/general.ts` (also exported from `web/sources/index.ts`) gives the whole cleaned page with no 3,000-token cut, up to the 2 MB limit; it throws a `WebError`, and `plainFailure(error)` from `web/fetch.ts` says it in plain words ("could not read: 403"). Lane B counts its own 15 check fetches a day.
+- **Lanes B and H, search:** `web/search.ts` exports `type SearchSource` (the same shape as lane B's alias in `tick/v5-seams.ts`), `createSearchSource({ llm, blocklist })` (the real one, on `LlmClient.search`), `runSearch({ dir, date, at, query, source, blocklist })` (the query's news check, the 20 a day, the call, the results checked by code, `mind/searches/<date>.json`), `searchesLeft(dir, date)` and `plainSearch(outcome)`. Lane H fakes `SearchSource`.
 - **Lane H:** from `web/address.ts`: `type Resolver = (host: string) => Promise<string[]>`, `isPublicAddress(ip)`, `staticResolver(map)`. `FetcherOptions.resolver` takes the fake resolver, and `FetcherOptions.fetchImpl` takes recorded pages for any host. With `open` set, the address check runs before every hop (robots.txt and pictures too), and `fetchImpl(url, init)` is called only after it passes. Pass `shared: createSharedWebState()` for a run of its own, or leave it out to share the process's state.
 
 ## Chosen by lane A
@@ -49,6 +69,12 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
 - `apps/qa/src/sources` gains `sources.never-blocked`: reddit.com, redd.it and knowyourmeme.com (and their `www.`) must be refused by the blocklist.
 - Prediction markets with real money (polymarket.com, kalshi.com) are in the betting group, after spec v5 5 ("for now" rule 2).
 
+- One search call runs at most one search (`max_uses: 1`), so one stored entry is one billed search and the 20 a day count the file's entries. A call that ran no search stores nothing.
+- A search keeps at most 10 results; each is https, at most 500 characters, tracking stripped, title cut to 200 and cited text to 300.
+- The query is checked by the narrow news rule before the call (no call, nothing booked); the results by the blocklist, the credential rule and the narrow news rule on the title and cited text.
+- The search call's instructions are fixed in `web/search.ts` (`SEARCH_SYSTEM`): run one search for the query in the data block, as it is, and say "done". Haiku at low effort with thinking off; 512 output tokens. A `pause_turn` is not continued.
+- The narrow news rule's named politicians and parties are a starter set (`NEWS_NARROW_WORDS` in `web/news-skip.ts`); a name that is missing is let through. `newsWord` on a trip drops a page by its title before any read, and links whose titles it drops are never offered.
+
 ## Needs from other lanes
 
 **Lane B, dependencies (`tick/create.ts`, `tick/context.ts`, `serve.ts`).** The open options go on the tick's own fetcher only, never into `deps.web`, because `deps.web` is also passed to tinker's fetchers, which stay on the allowlist.
@@ -58,6 +84,10 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
   `fetcher: deps.web ? createFetcher({ ...deps.web, paused: mind.pausedHosts, ...(config.v5.on ? { open: { blocklist: config.blocklist, selfAddresses: deps.selfAddresses ?? [] } } : {}) }) : null,`
   (with `config` the tick's `MindConfig`).
 - Lane H's fake resolver goes in `deps.web.resolver`; it reaches the fetcher through the spread above.
+
+**Lane B, search:** `tick/v5-seams.ts` can replace its `SearchSource` alias with `export type { SearchSource } from '../web/search.ts'`. In `serve.ts`, the deps get `search: createSearchSource({ llm, blocklist: config.blocklist })` when `config.v5.on` (imported from `./web/search.ts`). The wander step (lane A, slice 6) books each search's usage as a `search` call.
+
+**Lane C, health and cost:** in `health.ts`, a field `search: 'ok' | 'off'`: `off` when the tick's latest search outcome was `{ kind: 'off' }` (from `runSearch`), else `ok`. Slice 6 puts the latest outcome on the tick as `tick.searchOff?: boolean`; tell lane A if another place suits better. The cost is `costUsd(model, usage)`, which already adds `usage.searches × SEARCH_USD`.
 
 **Coordinator, `docs/decisions.md`:** "Lane A adds `undici` (v8) to `apps/mind` for the open web's pinned connection: its own `fetch` with an `Agent` whose socket lookup returns only the address the check passed, so decompression, the size and time limits stay with a maintained client (decided 7.2)."
 
