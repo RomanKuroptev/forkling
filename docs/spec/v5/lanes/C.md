@@ -6,8 +6,8 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 
 | Slice | Branch | PR | State |
 |---|---|---|---|
-| 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | (this PR) | open |
-| 2. The ledger issue and the money in health | `claude/v5-C-ledger` | | next (safety review) |
+| 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | #513 | merged |
+| 2. The ledger issue and the money in health | `claude/v5-C-ledger` | #522 | open, waiting for the safety review |
 | 3. The act frame and powers, the tools check | `claude/v5-C-acts` | | (safety review) |
 | 4. The act queue and the send | `claude/v5-C-send` | | (safety review) |
 
@@ -15,7 +15,7 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 
 Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pricing.md. Prices are per million tokens:
 - Opus 5.5: $4 in, $20 out, $5 for a cache write (5 minutes), $0.20 for a cache read. Lane S had put $0.40 for the cache read. It is now $0.20, pinned by a test.
-- Sonnet 5.5: the page says $0.10 for a cache read, and `PRICES` has $0.20. That is a v4 number and only ever too high, so it stays as it is: changing it would change v4's recorded costs. It is reported to the coordinator.
+- Sonnet 5.5: the page says $0.10 for a cache read, and `PRICES` has $0.20. It stays at $0.20 for now, as the coordinator decided (see "Follow-ups for the coordinator").
 - Web search: $10 per 1,000 searches, so `SEARCH_USD = 0.01` is right. Its result tokens are billed as input, which the token count already covers.
 
 ## What slice 1 does
@@ -34,19 +34,52 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
 - `readMoney(dir)` in `credits.ts` gives the plain list unless `mind/config.json` parses and has `v5.on`. With v5 on, it adds `forkling.json`'s time zone.
 - `builds/complete.ts` now reads `readMoney`, a one-line swap approved by the coordinator.
 
+## What slice 2 does
+
+- `parseLedgerComment(body)` reads the first line of a comment:
+  - `earned 3.50 <where> <note>`, `gift 5.00 <note>` or `spent 4.00 <what>`, in any case, with an optional `$`.
+  - The decimal point is `.` or `,`, with at most 2 decimals. So `1,000` is refused, not read as $1.
+  - The amount runs from $0.01 to $9,999.99. `earned` needs a `<where>`.
+- `syncLedger({issues, dir})` is one poll of the pinned ledger issue:
+  - It acts only on comments that are `OWNER` and do not carry `<!-- forkling -->`. Strangers, collaborators and the server's own comments are ignored and passed on to nothing.
+  - It books one credit per comment id, with `at` set to the comment's creation time, so the credit counts in the month of the comment.
+  - An edited comment is read again. A deleted comment, or one edited into something unreadable, loses its credit.
+  - The credits written by hand before v5 (those without a `comment`) stay as they are.
+  - It writes `brain/credits.json` only when something changed.
+  - It answers each version of a comment of Roman's once. The answer starts with "Merge (an AI) writes:", says what was booked or how to write the line, and carries the mark and a hidden key `re:<id>@<updatedAt>`. Because the key is on the issue itself, there is no state file. It answers at most 10 comments a poll.
+- After the safety review of #522:
+  - **The plain list holds the guard too.** Through the plain list (v5 off, a reader not yet on `readMoney`, or a rollback), `effectiveCapUsd` now adds only gifts, plus `earnedCapRaiseUsd` in UTC. So `earned 350` adds at most $20 and `spent` is never added. Credits from before v5 have no kind and read as gifts, so today's number is unchanged, and a test pins that.
+  - **`syncLedger` does nothing unless the world's money is v5.**
+  - **A credits file it cannot read stops it** before anything is written. It writes to `credits.json.tmp`, renames that over the file, and runs `Credits.parse` first.
+  - **An empty or replaced ledger issue keeps the booked credits:** with no comment of Roman's on the issue while the file holds booked credits, the file is left as it is.
+  - **Only the server's own answers carry a reply key that counts.** They must be `OWNER` and carry the mark.
+  - **A second ledger line anywhere** (quoted, fenced or in a list) makes the whole comment unreadable, and it is answered as such. A quoted or fenced first line is refused. An `earned` line's where must start with a letter or a digit.
+  - `questMoney(money, month)` takes the budget's month, which is also the cap's month. A test checks it against `questSummary`'s numbers in every sample world, and that each sample world's time zone is Europe/Stockholm.
+- Health: under v5, `spend.quest` holds `{earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd}`. These come from `questMoney`, which uses the same `monthMoney` and formulas as `questSummary`. A test pins that they equal each sample world's `now.json`. With v5 off the field is absent.
+
 ## Needs from other lanes
 
 - **Lane B, `tick/context.ts:149`:** `credits: readonly Credit[]` becomes `credits: Money` (`import type { Money } from '../budget.ts'`). After that, lane C swaps `readCredits(dir)` for `readMoney(dir)` in `readWorld`, with `WorldFiles.credits: Money`. Asked of the coordinator; until then readWorld is unchanged.
 - **Lane B, `serve.ts:146`:** `readCredits(dir)` becomes `readMoney(dir)`, imported from `./credits.ts`.
 - **Lane F, `builds/session-job.ts:53`:** `readCredits(dir)` becomes `readMoney(dir)`, imported from `../credits.ts`.
+- **Lane B, the poll:** `{module: 'credits.ts', function: 'syncLedger', list: V5_INTAKE, position: first}`. Call it as `await syncLedger({ issues: t.deps.issues, dir: t.dir })` when `issues` is set, `v5.on` is true and Merge is awake or asleep (it calls no model). Run it every 5 minutes on the loop's clock, not every tick. If it throws (GitHub is down), log a note and go on; the next poll retries. Its file change goes into the server's commit like every other.
 - **Callers of the v5 kinds (lanes A, B and F):** take the model from `modelFor(kind, t.budget, t.credits)`. Do not name it. The answer to a hint is a `reply` on Haiku (decided 4.3), and its caller names Haiku.
+
+## Follow-ups for the coordinator
+
+- **The Sonnet 5.5 cache-read price.** https://platform.claude.com/docs/en/about-claude/pricing.md (read 8 December 2026) gives $0.10 per million tokens, and `PRICES` in `budget.ts` has $0.20. The coordinator decided on 8 December to leave it for now: it only overstates cost, and changing it would change the live Merge's recorded costs. It is to be decided with Roman.
+- **The `readWorld` swap.** Once lane B's `credits: Money` line in `tick/context.ts` is on main, lane C swaps `readCredits(dir)` for `readMoney(dir)` in `readWorld` and sets `WorldFiles.credits: Money`. It waits for the coordinator's word.
 
 ## Schema additions
 
-None yet. Slice 3 adds an optional `Act.reason` (≤140), as the coordinator approved.
+- `Health.spend.quest` (optional, strict): the month's money by kind under v5. It is added in slice 2.
+- Slice 3 adds an optional `Act.reason` (≤140), as the coordinator approved.
 
 ## Chosen by lane C
 
 - A search's $0.01 is added after the batch discount, so a batch never halves it.
 - `readMoney` falls back to the plain list when `mind/config.json` does not parse. This matches `readMindConfig`, where a broken config leaves every switch off.
 - An unset time zone reads as UTC, the schema's default for `forkling.json`.
+- Ledger amounts above $9,999.99 are refused as a typo. An `earned` line must name where.
+- The source of a gift is `roman`, and the source of spent money is `surplus`.
+- A ledger comment that cannot be read is answered once, with the three forms, and books nothing.
