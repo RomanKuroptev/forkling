@@ -2,7 +2,7 @@ import { checkHost, systemResolver, type CheckedAddress, type Resolver } from '.
 import { hostRule, isAllowed, USER_AGENT, type HostRule, type ReadVerb } from './allowlist.ts'
 import { normalHost, openUrlProblem, stripTracking } from './blocklist.ts'
 import { pinnedFetch } from './pinned.ts'
-import { robotsAllows, robotsAllowsOpen } from './robots.ts'
+import { robotsAllows, robotsAllowsOpen, slimRobots } from './robots.ts'
 
 /** The most one response may be, in bytes (spec 6.2). */
 export const MAX_BYTES = 2 * 1024 * 1024
@@ -17,6 +17,8 @@ export const DEFAULT_GAP_MS = 5_000
 export const MAX_PAUSED_HOSTS = 200
 /** The most hosts whose robots.txt is kept in the shared state. */
 const MAX_ROBOTS = 500
+/** The most hosts the shared gap table keeps. */
+const MAX_GAP_HOSTS = 1000
 
 export type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -56,7 +58,7 @@ export interface FetcherOptions {
   paused?: Record<string, string>
   /**
    * An `Authorization` header for a host, such as a token that lifts GitHub's limit from 60 requests an hour. It goes to
-   * that host only: a redirect to another host is a new request with the headers of that host.
+   * that host only: a redirect to another host is a new request with the headers of that host. Never sent on the open web.
    */
   authorization?: Record<string, string>
   /**
@@ -132,7 +134,8 @@ export interface Fetcher {
  * that is not a `WebError` is "could not read" with its message.
  */
 export function plainFailure(error: unknown): string {
-  if (!(error instanceof WebError)) return `could not read: ${((error as Error)?.message ?? 'unknown').slice(0, 120)}`
+  // Any other error's message could carry anything (a path, a host's words), and this line goes into the public repo.
+  if (!(error instanceof WebError)) return 'could not read: the page could not be read'
   switch (error.code) {
     case 'http':
       return `could not read: ${error.status ?? 'an error'}`
@@ -179,7 +182,7 @@ class Redirect extends Error {
   }
 }
 
-async function readCapped(res: Response, url: string): Promise<Uint8Array> {
+export async function readCapped(res: Response, url: string): Promise<Uint8Array> {
   const declared = Number(res.headers.get('content-length'))
   if (Number.isFinite(declared) && declared > MAX_BYTES) throw new WebError('too-big', `${url} is over 2 MB`)
   if (!res.body) return new Uint8Array(await res.arrayBuffer())
@@ -240,7 +243,7 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
   const noRobots = (status: number | undefined) => status === 404 || (open !== undefined && status === 410)
   const keepRobots = (host: string, txt: string) => {
     robots.delete(host)
-    robots.set(host, { txt, at: now() })
+    robots.set(host, { txt: slimRobots(txt), at: now() })
     while (robots.size > MAX_ROBOTS) robots.delete(robots.keys().next().value!)
   }
 
@@ -352,10 +355,15 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
       }
       const wait = (lastAt.get(host) ?? -Infinity) + ((trialRule(url) ?? hostRule(host))?.gapMs ?? DEFAULT_GAP_MS) - now()
       if (wait > 0) await sleep(wait)
+      lastAt.delete(host)
       lastAt.set(host, now())
+      // The gap table keeps the hosts asked most lately; one not asked for 1,000 hosts has long passed its gap.
+      while (lastAt.size > MAX_GAP_HOSTS) lastAt.delete(lastAt.keys().next().value!)
 
-      // Pinned to the checked address, unless a test or the fast-forward gave its own fetch (called only after the check passed).
-      const pinned = pin && !options.fetchImpl ? pinnedFetch(pin) : null
+      // Pinned to the checked address, unless a test gave its own fake fetch (called only after the check passed). The global
+      // fetch passed as a fetchImpl is not a fake: it is pinned too. A real run passes no fetchImpl.
+      const injected = options.fetchImpl !== undefined && options.fetchImpl !== globalThis.fetch
+      const pinned = pin && !injected ? pinnedFetch(pin) : null
       try {
         return await oneHop(url, host, accept, pinned ? pinned.fetch : fetchImpl)
       } catch (error) {
@@ -375,7 +383,7 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
   async function oneHop(url: string, host: string, accept: string, doFetch: FetchImpl): Promise<{ bytes: Uint8Array; res: Response; url: string }> {
     let res: Response
     try {
-      res = await doFetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS), headers: { 'User-Agent': USER_AGENT, Accept: accept, ...(options.authorization?.[host] ? { Authorization: options.authorization[host] } : {}) } })
+      res = await doFetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS), headers: { 'User-Agent': USER_AGENT, Accept: accept, ...(!open && options.authorization?.[host] ? { Authorization: options.authorization[host] } : {}) } })
     } catch (error) {
       const name = (error as Error)?.name
       const timedOut = name === 'TimeoutError' || name === 'AbortError'
