@@ -7,7 +7,7 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | Slice | Branch | PR | State |
 |---|---|---|---|
 | 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | #513 | merged |
-| 2. The ledger issue and the money in health | `claude/v5-C-ledger` | (this PR) | open, waiting for the safety review |
+| 2. The ledger issue and the money in health | `claude/v5-C-ledger` | #522 | open, waiting for the safety review |
 | 3. The act frame and powers, the tools check | `claude/v5-C-acts` | | (safety review) |
 | 4. The act queue and the send | `claude/v5-C-send` | | (safety review) |
 
@@ -15,7 +15,7 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 
 Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pricing.md. Prices are per million tokens:
 - Opus 5.5: $4 in, $20 out, $5 for a cache write (5 minutes), $0.20 for a cache read. Lane S had put $0.40 for the cache read. It is now $0.20, pinned by a test.
-- Sonnet 5.5: the page says $0.10 for a cache read, and `PRICES` has $0.20. That is a v4 number and only ever too high, so it stays as it is: changing it would change v4's recorded costs. It is reported to the coordinator.
+- Sonnet 5.5: the page says $0.10 for a cache read, and `PRICES` has $0.20. It stays at $0.20 for now, as the coordinator decided (see "Follow-ups for the coordinator").
 - Web search: $10 per 1,000 searches, so `SEARCH_USD = 0.01` is right. Its result tokens are billed as input, which the token count already covers.
 
 ## What slice 1 does
@@ -56,6 +56,11 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
 - **Lane F, `builds/session-job.ts:53`:** `readCredits(dir)` becomes `readMoney(dir)`, imported from `../credits.ts`.
 - **Lane B, the poll:** `{module: 'credits.ts', function: 'syncLedger', list: V5_INTAKE, position: first}`. Call it as `await syncLedger({ issues: t.deps.issues, dir: t.dir })` when `issues` is set, `v5.on` is true and Merge is awake or asleep (it calls no model). Run it every 5 minutes on the loop's clock, not every tick. If it throws (GitHub is down), log a note and go on; the next poll retries. Its file change goes into the server's commit like every other.
 - **Callers of the v5 kinds (lanes A, B and F):** take the model from `modelFor(kind, t.budget, t.credits)`. Do not name it. The answer to a hint is a `reply` on Haiku (decided 4.3), and its caller names Haiku.
+
+## Follow-ups for the coordinator
+
+- **The Sonnet 5.5 cache-read price.** https://platform.claude.com/docs/en/about-claude/pricing.md (read 8 December 2026) gives $0.10 per million tokens, and `PRICES` in `budget.ts` has $0.20. The coordinator decided on 8 December to leave it for now: it only overstates cost, and changing it would change the live Merge's recorded costs. It is to be decided with Roman.
+- **The `readWorld` swap.** Once lane B's `credits: Money` line in `tick/context.ts` is on main, lane C swaps `readCredits(dir)` for `readMoney(dir)` in `readWorld` and sets `WorldFiles.credits: Money`. It waits for the coordinator's word.
 
 ## Schema additions
 
