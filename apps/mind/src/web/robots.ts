@@ -9,13 +9,30 @@ interface Rule {
   pattern: string
 }
 
-/** A rule's pattern as a test: `*` matches anything, a trailing `$` ends the path, the rest is a prefix. */
-function matches(pattern: string, path: string): boolean {
+/**
+ * A rule's pattern as a test: `*` matches anything, a trailing `$` ends the path, the rest is a prefix. Matched without a
+ * regular expression, in linear passes: the first piece is a prefix, each later piece is found in turn (the leftmost place
+ * is always right for `*`), and with `$` the last piece must end the path. A hostile rule with many `*` cannot stall it.
+ */
+export function matches(pattern: string, path: string): boolean {
   if (pattern === '') return false
   const end = pattern.endsWith('$')
-  const body = end ? pattern.slice(0, -1) : pattern
-  const re = new RegExp(`^${body.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}${end ? '$' : ''}`)
-  return re.test(path)
+  const pieces = (end ? pattern.slice(0, -1) : pattern).split('*')
+  const first = pieces[0]!
+  if (!path.startsWith(first)) return false
+  if (pieces.length === 1) return !end || path.length === first.length
+  let at = first.length
+  const last = pieces.length - 1
+  for (let i = 1; i < last; i++) {
+    const piece = pieces[i]!
+    if (piece === '') continue
+    const found = path.indexOf(piece, at)
+    if (found < 0) return false
+    at = found + piece.length
+  }
+  const tail = pieces[last]!
+  if (end) return path.length - tail.length >= at && path.endsWith(tail)
+  return tail === '' || path.indexOf(tail, at) >= 0
 }
 
 /**
@@ -53,7 +70,8 @@ function groupsOf(robots: string): Group[] {
 /** The rules of the group that names this project, or else the general `*` group. */
 function rulesFor(robots: string): Rule[] {
   const groups = groupsOf(robots)
-  const named = groups.filter((g) => g.agents.some((a) => a !== '*' && AGENT.includes(a)))
+  // Only a group that names `forkling` exactly (any case) is Merge's own; an empty or partial name is not.
+  const named = groups.filter((g) => g.agents.includes(AGENT))
   const chosen = named.length > 0 ? named : groups.filter((g) => g.agents.includes('*'))
   return chosen.flatMap((g) => g.rules)
 }
@@ -66,6 +84,22 @@ function decide(rules: readonly Rule[], path: string): boolean {
     if (!best || rule.pattern.length > best.pattern.length || (rule.pattern.length === best.pattern.length && rule.allow)) best = rule
   }
   return best ? best.allow : true
+}
+
+/** The most of a robots.txt that is read: 500 KiB. */
+export const MAX_ROBOTS_CHARS = 500 * 1024
+
+/**
+ * A robots.txt cut to 500 KiB and reduced to the groups that can matter (`forkling`, `*` and `AI_AGENTS`), written again in
+ * the same format, so the process keeps little per host and every check gives the same answer as on the whole file.
+ */
+export function slimRobots(robots: string): string {
+  const wanted = new Set([AGENT, '*', ...AI_AGENTS])
+  return groupsOf(robots.slice(0, MAX_ROBOTS_CHARS))
+    .filter((g) => g.agents.some((a) => wanted.has(a)))
+    // A group with no rules gets an empty `Allow:` (it matches nothing), so the next group's names are not read as its own.
+    .map((g) => [...g.agents.filter((a) => wanted.has(a)).map((a) => `User-agent: ${a}`), ...(g.rules.length > 0 ? g.rules : [{ allow: true, pattern: '' }]).map((r) => `${r.allow ? 'Allow' : 'Disallow'}: ${r.pattern}`)].join('\n'))
+    .join('\n\n')
 }
 
 /** Whether robots.txt lets this project fetch the path: the group that names `forkling`, or else the `*` group. */

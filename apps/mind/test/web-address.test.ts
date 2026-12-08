@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkHost, isIpLiteral, isPublicAddress, publicAddressesFromEnv, staticResolver } from '../src/web/address.ts'
+import { addressKeys, checkHost, isIpLiteral, isPublicAddress, publicAddressesFromEnv, staticResolver, withTimeout } from '../src/web/address.ts'
 
 describe('isPublicAddress (decided 7.1)', () => {
   it('refuses every IPv4 range of the list, at its first and last address', () => {
@@ -90,5 +90,36 @@ describe('publicAddressesFromEnv', () => {
   it('reads a comma list and skips what is not an address, and is empty when unset', () => {
     expect(publicAddressesFromEnv({ FORKLING_PUBLIC_ADDRESSES: ' 203.0.114.10, 2a02:c207::1 ,nope' })).toEqual(['203.0.114.10', '2a02:c207::1'])
     expect(publicAddressesFromEnv({})).toEqual([])
+  })
+})
+
+describe('the server\'s own address, in any spelling (safety review of #519)', () => {
+  it('is refused when an AAAA answer maps the server\'s public IPv4', async () => {
+    const r = staticResolver({ 'me.example': ['::ffff:203.0.114.10'], 'me2.example': ['::FFFF:cb00:720a'] })
+    expect(await checkHost('me.example', r, ['203.0.114.10'])).toMatchObject({ ok: false, reason: 'me.example resolves to this server' })
+    expect(await checkHost('me2.example', r, ['203.0.114.10'])).toMatchObject({ ok: false })
+  })
+
+  it('is refused when the IPv6 is written another way', async () => {
+    const r = staticResolver({ 'v6.example': ['2a02:c207:0:0:0:0:0:1'] })
+    expect(await checkHost('v6.example', r, ['2A02:C207::1'])).toMatchObject({ ok: false, reason: 'v6.example resolves to this server' })
+    expect(await checkHost('v6.example', r, ['2a02:c207::2'])).toMatchObject({ ok: true })
+  })
+
+  it('canonical keys meet across forms', () => {
+    expect(addressKeys('::ffff:203.0.114.10')).toContain(addressKeys('203.0.114.10')[0])
+    expect(addressKeys('2a02:c207::1')).toEqual(addressKeys('2A02:C207:0:0:0:0:0:1'))
+    expect(addressKeys('not an address')).toEqual([])
+  })
+})
+
+describe('a lookup with a time limit', () => {
+  it('fails after the limit instead of waiting', async () => {
+    const slow = withTimeout(() => new Promise<string[]>(() => {}), 20)
+    await expect(slow('slow.example')).rejects.toThrow(/took over/)
+    expect(await checkHost('slow.example', slow)).toMatchObject({ ok: false })
+  })
+  it('passes a quick answer through', async () => {
+    expect(await withTimeout(async () => ['93.184.215.14'], 1000)('x.example')).toEqual(['93.184.215.14'])
   })
 })

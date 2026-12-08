@@ -201,3 +201,50 @@ describe('robotsAllowsOpen (decided 7.6)', () => {
     expect(robotsAllowsOpen('User-agent: forkling\nAllow: /\n\nUser-agent: ClaudeBot\nDisallow: /', '/a')).toBe(false)
   })
 })
+
+describe('no token on the open web (safety review of #519)', () => {
+  it('never sends an Authorization header, even on a redirect to a host that has one', async () => {
+    const headers: Record<string, string>[] = []
+    const fetcher = createFetcher({
+      authorization: { 'api.github.com': 'Bearer secret' },
+      resolver: staticResolver({ 'example.com': ['93.184.215.14'], 'api.github.com': ['140.82.121.6'] }),
+      shared: createSharedWebState(),
+      open: { blocklist: [] },
+      sleep: async () => {},
+      fetchImpl: async (url, init) => {
+        headers.push({ ...(init?.headers as Record<string, string>) })
+        if (url.endsWith('/robots.txt')) return new Response('', { status: 404 })
+        if (url === 'https://example.com/go') return new Response(null, { status: 302, headers: { location: 'https://api.github.com/repos/a/b' } })
+        return new Response('{}', { status: 200 })
+      },
+    })
+    await fetcher.text('https://example.com/go')
+    expect(headers.length).toBeGreaterThan(2)
+    expect(headers.every((h) => !('Authorization' in h))).toBe(true)
+  })
+
+  it('still sends it on the allowlist path', async () => {
+    let sent: string | undefined
+    const fetcher = createFetcher({
+      authorization: { 'api.github.com': 'Bearer secret' },
+      sleep: async () => {},
+      fetchImpl: async (url, init) => {
+        if (url.endsWith('/robots.txt')) return new Response('', { status: 404 })
+        sent = (init?.headers as Record<string, string>).Authorization
+        return new Response('{}', { status: 200 })
+      },
+    })
+    await fetcher.json('https://api.github.com/repos/a/b')
+    expect(sent).toBe('Bearer secret')
+  })
+})
+
+describe('hosts written as numbers, at the fetcher', () => {
+  for (const url of ['https://2130706433/', 'https://0177.0.0.1/', 'https://127.1/', 'https://[::ffff:7f00:1]/', 'https://0x7f.1/']) {
+    it(`refuses ${url} before any lookup or request`, async () => {
+      const { fetcher, order } = setup({})
+      await expect(fetcher.text(url)).rejects.toMatchObject({ code: 'address' })
+      expect(order).toEqual([])
+    })
+  }
+})
