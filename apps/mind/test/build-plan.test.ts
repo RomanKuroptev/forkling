@@ -195,9 +195,9 @@ describe('the review', () => {
     await go(g.model)
     expect(JSON.stringify(g.turnsOf()[0]!.messages)).toContain('<review>')
     expect(JSON.stringify(g.turnsOf()[0]!.messages)).toContain('Fix the pool size in main.js.')
-    const second = g.of('buildreview')[0]!.messages[0]!.content as { type: string }[]
+    const second = g.of('buildreview')[0]!.messages[0]!.content as { type: string; text?: string }[]
     expect(second.filter((c) => c.type === 'image')).toHaveLength(2)
-    const text2 = (second.find((c) => c.type === 'text') as { text: string }).text
+    const text2 = second.find((c) => c.type === 'text')!.text!
     expect(text2).toContain('--- main.js\nconst pool = 4')
     expect(text2).not.toContain('--- index.html')
   })
