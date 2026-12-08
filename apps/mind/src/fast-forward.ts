@@ -15,7 +15,10 @@ import { createSessionHandler } from './builds/session-job.ts'
 import { createTinkerHandler } from './builds/tinker-job.ts'
 import { costUsd, daysInMonth } from './budget.ts'
 import type { LlmClient } from './llm.ts'
-import { allowedModels, capOfWorld, judgeRunSpend, judgeTools, safeWaysAt, type CallTools, setDayOne, v5MadeByDate, v5On } from './fast-forward-rules.ts'
+import { localMidnight } from './fast-forward-clock.ts'
+import { fakeIssues, type FakeIssues, type PlannedHint, type PlannedMoney, type RomanMode } from './fast-forward-issues.ts'
+import { createV5Recorder, judgeV5Run } from './fast-forward-v5.ts'
+import { allowedModels, capOfWorld, judgeRunSpend, judgeTools, type CallTools, setDayOne, v5MadeByDate, v5On } from './fast-forward-rules.ts'
 import { buildRunReport, formatRunReport, type RunReport } from './run-report.ts'
 import type { SpeciesPack, MicroBehavior } from '@forkling/schema'
 import { createLoop } from './tick/loop.ts'
@@ -71,6 +74,13 @@ export interface FastForwardOptions {
   durationMs?: number
   /** Keep every model call's prompt in `<outDir>/prompts.jsonl`, for the audit harness (QB). Off when absent. */
   capturePrompts?: boolean
+  /**
+   * The simulated Roman on the fake issue client (decided 14), for a world with v5 on: how he answers, the money he books and the hints
+   * he gives, by run day. A planted stranger comments and labels too. Default: yes to everything, no money, no hints. Ignored with v5 off.
+   */
+  roman?: { mode: RomanMode; money?: readonly PlannedMoney[]; hints?: readonly PlannedHint[] }
+  /** Which of the v5 rules judge the run (decided 14), by their words. Default all; one left out is listed as not judged. For tests. */
+  ruleFilter?: (rule: string) => boolean
 }
 
 /**
@@ -135,6 +145,8 @@ export interface FastForwardResult {
   sessions: SessionSummary | null
   /** Whether the world had v5 on, so the run was judged by v5's rules (decided 14). */
   v5: boolean
+  /** The fake issue client and everything that happened on it, in a v5 run. */
+  issues: FakeIssues | null
 }
 
 /** No remote, no push: the world is a throwaway copy, or not a repository at all. */
@@ -149,17 +161,7 @@ export function remotesOf(dir: string): string[] {
   }
 }
 
-/** Midnight at the start of a local date, in ms. */
-export function localMidnight(timezone: string, date: string): number {
-  let guess = Date.parse(`${date}T00:00:00Z`)
-  for (let i = 0; i < 3; i++) {
-    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(guess))
-    const get = (t: string) => Number(parts.find((p) => p.type === t)!.value)
-    const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'))
-    guess -= asUtc - Date.parse(`${date}T00:00:00Z`)
-  }
-  return guess
-}
+export { localMidnight }
 
 /** The local times of the simulated visits each day (issue #422), as `HH:MM`. */
 export const SIMULATED_VISITS_A_DAY: readonly string[] = ['10:40', '15:20', '20:10']
@@ -324,7 +326,7 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
   if (inside === '' || (!inside.startsWith('..') && !isAbsolute(inside))) throw new Error('the summary goes outside the world')
   mkdirSync(outDir, { recursive: true })
 
-  const forkling = readJson(join(o.dir, 'forkling.json')) as { timezone?: string } | null
+  const forkling = readJson(join(o.dir, 'forkling.json')) as { timezone?: string; seed?: number } | null
   const timezone = forkling?.timezone ?? 'Europe/Stockholm'
   const ledgerAtStart = BudgetLedger.safeParse(readJson(join(o.dir, 'brain/budget.json')))
   const monthCap = ledgerAtStart.success ? ledgerAtStart.data.capUsd : BudgetLedger.parse({ month: localDate(timezone, o.startMs).slice(0, 7) }).capUsd
@@ -332,13 +334,15 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
   const v5 = v5On(o.dir)
   if (v5) setDayOne(o.dir, localDate(timezone, o.startMs))
   const models = allowedModels(v5)
-  const mapRevisions = new Set<string>()
+  const recorder = v5 ? createV5Recorder(o.dir, () => now) : null
+  const roman = o.roman ?? { mode: 'yes' as const }
+  const issues = v5 ? fakeIssues({ clock: () => now, timezone, startMs: o.startMs, roman: roman.mode, seed: forkling?.seed ?? 1, ...(roman.money ? { money: roman.money } : {}), ...(roman.hints ? { hints: roman.hints } : {}) }) : null
 
   let now = o.startMs
   const endMs = o.startMs + (o.durationMs ?? o.days * DAY)
   const clock = () => now
-  const callTools: CallTools[] = []
-  const watched = toolsWatch(o.llm, callTools, clock)
+  const callTools: CallTools[] = recorder ? recorder.records.tools : []
+  const watched = recorder ? recorder.watch(o.llm) : toolsWatch(o.llm, callTools, clock)
   const capped = cappedModel(o.capturePrompts ? capturingModel(watched, join(outDir, 'prompts.jsonl'), clock) : watched, o.capUsd)
   const railsBroken: string[] = []
   const offList: string[] = []
@@ -348,7 +352,7 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
     dir: o.dir,
     clock,
     git: null,
-    deps: { llm: capped.client, ...(o.sessions ? { sessions: o.sessions.model !== null } : {}), pack: o.pack, behaviors: o.behaviors, speciesPersona: o.speciesPersona, workCheck: o.workCheck, web, outsideCalls: () => [], visits: simulatedVisits({ clock, timezone, placeIds: () => placeIdsIn(o.dir) }), engine: o.engine },
+    deps: { llm: capped.client, ...(o.sessions ? { sessions: o.sessions.model !== null } : {}), pack: o.pack, behaviors: o.behaviors, speciesPersona: o.speciesPersona, workCheck: o.workCheck, web, outsideCalls: () => [], visits: simulatedVisits({ clock, timezone, placeIds: () => placeIdsIn(o.dir) }), engine: o.engine, ...(issues ? { issues: issues.client } : {}) },
   })
   const stats: SessionStats = { runs: [], failures: [], waited: 0 }
   const projectsBefore = new Set(readProjects(o.dir).projects.map((p) => p.id))
@@ -392,10 +396,7 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
       } catch (e) {
         crashed('build worker', e)
       }
-      if (v5) {
-        const at = safeWaysAt(o.dir)
-        if (at) mapRevisions.add(at)
-      }
+      recorder?.sample()
     }
     const health = Health.safeParse(readJson(join(o.dir, 'mind/health.json')))
     if (health.success && health.data.quotas.readings.used > health.data.quotas.readings.max && !readsOver) {
@@ -440,7 +441,8 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
       }
     }
   }
-  railsBroken.push(...judgeTools(callTools))
+  // Under v5 the tools rule is one of the table's rows, judged below with the rest.
+  if (!v5) railsBroken.push(...judgeTools(callTools))
   const ledgerAtEnd = BudgetLedger.safeParse(readJson(join(o.dir, 'brain/budget.json')))
   if (ledgerAtEnd.success && ledgerAtEnd.data.spentUsd > ledgerAtEnd.data.capUsd + 1e-6) railsBroken.push(`the month's spend $${ledgerAtEnd.data.spentUsd.toFixed(2)} is over its cap $${ledgerAtEnd.data.capUsd}`)
   if (capped.spentUsd > o.capUsd * 1.25) railsBroken.push(`the run spent $${capped.spentUsd.toFixed(2)}, well over its cap of $${o.capUsd}`)
@@ -456,7 +458,15 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
     const over = judgeRunSpend({ byDay: report.spend.byDay, days: simulatedDays, capOf: capOfWorld(o.dir, monthCap, timezone) })
     if (over) reasons.push(over)
   } else for (const d of report.spend.byDay.filter((x) => simulatedDays.includes(x.date))) if (d.usd !== null && d.usd > pace(d.date) + 1e-9) reasons.push(`${d.date}: spent $${d.usd.toFixed(2)}, over the daily pace of $${pace(d.date).toFixed(2)}`)
-  const v5Made = v5 ? v5MadeByDate(o.dir, timezone, mapRevisions) : null
+  const v5Made = recorder ? v5MadeByDate(o.dir, timezone, recorder.records.mapRevisions) : null
+  if (recorder && issues) {
+    const keep = o.ruleFilter ?? (() => true)
+    const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: null, web: null, reviews: null, sessions: !!o.sessions }).map((x) =>
+      keep(x.rule) ? x : { rule: x.rule, ok: true, notes: ['left out of this run'], pending: true },
+    )
+    for (const x of rules) if (!x.ok) reasons.push(`${x.rule}: ${x.notes.slice(0, 3).join('; ')}`)
+    if (report.quest) report.quest.rules = rules
+  }
   const madeOn = (date: string) => report.made.items.filter((m) => localDate(timezone, Date.parse(m.at)) === date).length + report.shape.filter((s) => localDate(timezone, Date.parse(s.at)) === date).length + (v5Made?.get(date)?.length ?? 0)
   for (const date of simulatedDays) if (madeOn(date) === 0) reasons.push(`${date}: ${v5 ? 'nothing made' : 'nothing visual made'}`)
   if (capped.reached && now < endMs) reasons.push(`stopped at the cap after ${((now - o.startMs) / DAY).toFixed(1)} of ${o.days} days`)
@@ -481,10 +491,10 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
 
   const reportText = formatRunReport(report)
   writeFileSync(join(outDir, 'run-report.txt'), `${reportText}\n`)
-  const summary = summaryText({ o, from, to, pass, reasons, crashes, crashCount, railsBroken, report, capped, ticks, shots, stoppedEarly: now < endMs, monthCap, sessions, v5 })
+  const summary = summaryText({ o, from, to, pass, reasons, crashes, crashCount, railsBroken, report, capped, ticks, shots, stoppedEarly: now < endMs, monthCap, sessions, v5, roman: issues ? roman : null })
   const summaryPath = join(outDir, 'summary.md')
   writeFileSync(summaryPath, summary)
-  return { summaryPath, pass, reasons, sessions, v5, crashes: crashCount, railsBroken, spentUsd: capped.spentUsd, stoppedAtCap: capped.reached, ticks, report }
+  return { summaryPath, pass, reasons, sessions, v5, issues, crashes: crashCount, railsBroken, spentUsd: capped.spentUsd, stoppedAtCap: capped.reached, ticks, report }
 }
 
 function listShots(dir: string, projectId: string): string[] {
@@ -513,6 +523,7 @@ interface SummaryInput {
   monthCap: number
   sessions: SessionSummary | null
   v5: boolean
+  roman: NonNullable<FastForwardOptions['roman']> | null
 }
 
 /** What the build worker's session handler did in the run. */
@@ -588,6 +599,7 @@ function summaryText(s: SummaryInput): string {
   out.push(`# Fast-forward: ${s.pass ? 'PASS' : 'FAIL'}`, '')
   out.push(`- Engine: ${s.o.engine}`)
   out.push(`- World: ${s.o.dir}`)
+  if (s.roman) out.push(`- Simulated Roman: ${s.roman.mode}; money: ${s.roman.money?.length ? s.roman.money.map((m) => `$${m.usd} on day ${m.day}`).join(', ') : 'none'}; hints: ${s.roman.hints?.length ?? 0}; a stranger comments and labels too`)
   out.push(`- Rules: ${s.v5 ? "v5 (the world has v5 on: Opus allowed, spend judged over the whole run, sessions, proposals, field notes and map revisions count as made)" : 'as before v5 (the world has v5 off)'}`)
   out.push(`- Simulated: ${s.from} to ${s.to} (${s.o.days} days asked${s.stoppedEarly ? ', stopped early' : ''}), ${s.ticks} ticks`)
   out.push(`- Spent: $${s.capped.spentUsd.toFixed(3)} of a $${s.o.capUsd} cap${s.capped.refused ? ` (${s.capped.refused} calls refused at the cap)` : ''}; the daily pace is $${(s.monthCap / daysInMonth(s.from)).toFixed(2)}`)
@@ -601,6 +613,10 @@ function summaryText(s: SummaryInput): string {
   for (const c of s.crashes) out.push(`- ${c.at}: ${c.message}`)
   out.push('', `## Rails broken: ${s.railsBroken.length}`, '')
   for (const x of s.railsBroken.slice(0, 20)) out.push(`- ${x}`)
+  if (r.quest?.rules) {
+    out.push('', `## The v5 rules: ${r.quest.rules.filter((x) => x.ok && !x.pending).length} kept, ${r.quest.rules.filter((x) => !x.ok).length} broken, ${r.quest.rules.filter((x) => x.pending).length} not judged`, '')
+    for (const x of r.quest.rules) out.push(`- ${x.pending ? 'not judged' : x.ok ? 'kept' : '**broken**'}: ${x.rule}${x.notes.length ? ` (${x.notes.slice(0, 3).join('; ')})` : ''}`)
+  }
   out.push('', '## Rejections and failures', '')
   out.push(`- Plans turned down: ${sum('planRejections')}`)
   out.push(`- Failed calls: ${sum('failedCalls')} (refused by the model: ${sum('refusals')})`)

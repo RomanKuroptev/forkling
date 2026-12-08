@@ -57,8 +57,20 @@ export type SleepRewriteAnswer = z.infer<typeof SleepRewriteAnswer>
  * limits (300 words, 8 traits, 30% of the lines, 2 renames) are applied in code. `about` is the whole new `self/about.md`, or null
  * to leave it; `aboutChanges` is the reason for each change, kept beside the copy in `self/history/`.
  */
-export const LongGoalReview = z.object({ action: z.enum(['continue', 'finish', 'drop', 'change']), text: z.string().nullable(), reason: z.string() })
+export const LongGoalReview = z.object({
+  action: z.enum(['continue', 'finish', 'drop', 'change']),
+  text: z.string().nullable(),
+  reason: z.string(),
+})
 export type LongGoalReview = z.infer<typeof LongGoalReview>
+
+/**
+ * The 3-day review under v5, and only then (the shape sent with v5 off is `LongGoalReview`, as it was). `moved` (spec v5 6.1 2a, decided
+ * 8.3): what moved in these days, up to 150 words, hard on itself; kept in `mind/reviews/<date>.md` for the next morning, and code acts on
+ * none of it. `project` (decided 8.4): the id of the project that is the big work now, or null to leave it as it is.
+ */
+export const LongGoalReviewV5 = LongGoalReview.extend({ moved: z.string().nullable(), project: z.string().nullable() })
+export type LongGoalReviewV5 = z.infer<typeof LongGoalReviewV5>
 
 export const WeeklyReview = z.object({
   about: z.string().nullable(),

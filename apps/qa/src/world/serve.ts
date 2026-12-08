@@ -139,6 +139,11 @@ export async function serveWorld(viewer: string, world: string): Promise<Served>
       res.end(manifest)
       return
     }
+    // A v5 sample world keeps its `now.json` beside the `world/` folder; the viewer reads the quest numbers from `/now.json`.
+    if (path === '/now.json' && existsSync(join(world, '..', 'now.json'))) {
+      send(join(world, '..', 'now.json'))
+      return
+    }
     if (path.startsWith('/world/')) {
       const file = inside(world, path.slice('/world/'.length))
       if (file) send(file)
