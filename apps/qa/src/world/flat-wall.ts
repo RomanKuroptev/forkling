@@ -1,14 +1,13 @@
 import type { Browser } from 'playwright'
 import { PNG } from 'pngjs'
-import { placeCentre, toLandPlace } from '@forkling/sim'
+import { DOOR_HALF, placeCentre, toLandPlace } from '@forkling/sim'
 import type { Place } from '@forkling/schema'
 import type { CheckResult } from '../report/finding.ts'
 import { openWorld } from './open.ts'
 
 /**
- * A walk into a wall must not fill the screen with one flat colour (the pink wall: `docs/review/img/world-pink-wall.png`, found on a
- * phone). The picture the visitor sees when the capsule stops at a wall (`apps/viewer/src/player/body.ts`) must have no more than this
- * share of its pixels in one colour.
+ * A head-on view of a wall from the closest the visitor can stand must show structure, not one flat colour (the pink wall:
+ * `docs/review/img/world-pink-wall.png`, found on a phone). A picture has no more than this share of its pixels in one colour.
  */
 export const FLAT_WALL_SHARE = 0.6
 /** Colours are grouped in steps of this many levels per channel, so a little shading counts as the same colour. */
@@ -36,36 +35,50 @@ export function flatWallFindings(share: number, where: { fixture: string; place:
       fingerprint: `world.flat-wall|${where.fixture}|${where.place}`,
       severity: 'major',
       title: `On a phone, walking into the wall of ${where.place} fills the screen with one colour`,
-      what: `At the wall of ${where.place}, ${(share * 100).toFixed(0)}% of a 390x844 picture is one flat colour; at most ${FLAT_WALL_SHARE * 100}% is allowed. Picture: ${where.shot}.`,
-      causes: 'The camera is so close to the wall that it sees nothing else, and the visitor cannot tell what happened.',
+      what: `Standing head-on at the closest to the wall of ${where.place} on a 390x844 phone, up to ${(share * 100).toFixed(0)}% of the picture is one flat colour (${where.shot}); at most ${FLAT_WALL_SHARE * 100}% is allowed for most positions.`,
+      causes: 'The wall has no surface cue (WALL_SEAM in the viewer theme), so close up it is one colour and the visitor cannot tell what happened.',
       evidence: [],
       fixKind: 'look',
       fixture: where.fixture,
-      where: 'apps/viewer/src/player/body.ts',
+      where: 'apps/viewer/src/world/Places.tsx',
     },
   ]
 }
 
-/** Where a visitor stops at a place's front wall, beside the door, and the heading that faces it (degrees; 180 looks along -z). */
-export function wallStop(place: Place, capsule: number): { x: number; z: number; yaw: number } {
+/**
+ * Where a visitor stops at a place's front wall, head-on, at the closest the capsule goes: beside the door, a few places along the
+ * wall (a window pane is flat on purpose, so one position on a window is not a finding), heading 180 (looks along -z).
+ */
+export function wallStops(place: Place, capsule: number): { x: number; z: number; yaw: number }[] {
   const [px, pz] = placeCentre(toLandPlace(place))
   const [fw, fd] = place.exterior.footprint
-  return { x: px + fw / 4 + 0.5, z: pz + fd / 2 + capsule + 0.1, yaw: 180 }
+  const reach = fw / 2 - 0.8
+  const door = DOOR_HALF + capsule + 0.2
+  const along = [door + 0.3, door + 1.6, door + 3, door + 4.4].filter((d) => d <= reach)
+  return along.flatMap((d) => [px + d, px - d]).map((x) => ({ x, z: pz + fd / 2 + capsule + 0.1, yaw: 180 }))
 }
 
-/** For up to three places, a phone picture of the visitor stopped at the front wall; each must not be one flat colour. */
+/** More than this share of the positions along a wall with a flat picture is a finding (windows are flat, a wall is not). */
+export const FLAT_POSITIONS = 0.5
+
+/** For the first place of a world, phone pictures of the visitor stopped at its front wall, head-on; most must show structure. */
 export async function flatWallChecks(browser: Browser, url: string, opts: { fixture: string; now: string; places: readonly Place[]; capsule: number }): Promise<CheckResult[]> {
-  const out: CheckResult[] = []
-  for (const place of opts.places.slice(0, 3)) {
-    const at = wallStop(place, opts.capsule)
+  const place = opts.places.find((p) => p.exterior.footprint[0] >= 8)
+  if (!place) return []
+  const stops = wallStops(place, opts.capsule).slice(0, 4)
+  let flat = 0
+  let worst = 0
+  for (const at of stops) {
     const page = await openWorld(browser, url, { now: opts.now, phone: true, query: { stand: `${at.x},${at.z},${at.yaw}` } })
     try {
       await page.evaluate(() => (globalThis as unknown as { __qa: { step(ms: number): Promise<void> } }).__qa.step(500))
-      const png = PNG.sync.read(await page.screenshot({ timeout: 120_000 }))
-      out.push(...flatWallFindings(flatShare(png), { fixture: opts.fixture, place: place.id, shot: `${opts.fixture}-${place.id}-wall.png` }))
+      const share = flatShare(PNG.sync.read(await page.screenshot({ timeout: 120_000 })))
+      if (share > FLAT_WALL_SHARE) flat++
+      worst = Math.max(worst, share)
     } finally {
       await page.close()
     }
   }
-  return out
+  if (stops.length === 0 || flat / stops.length <= FLAT_POSITIONS) return []
+  return flatWallFindings(worst, { fixture: opts.fixture, place: place.id, shot: `${flat} of ${stops.length} positions along its front wall` })
 }

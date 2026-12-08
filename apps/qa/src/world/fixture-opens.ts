@@ -19,6 +19,8 @@ import { collectStartView } from './start-view.ts'
 import { insideWallsFindings, standingFindings } from './inside-walls.ts'
 import { pictureChecks } from './pictures.ts'
 import { phoneCoversMerge } from './phone.ts'
+import { flatWallChecks } from './flat-wall.ts'
+import { CAPSULE } from './bump.ts'
 import { walkChecks } from './walk.ts'
 import { stairsFindings } from './stairs.ts'
 import { kit } from '@forkling/schema/kit'
@@ -76,6 +78,7 @@ export async function checkWorldOpens(browser: Browser, viewer: string, world: s
       buildSite(world, site)
       found.push(...claimFindings(claimsFromSite(site), geometry.scene, opts.fixture))
       found.push(...(await phoneCoversMerge(browser, served.url, { fixture: opts.fixture, now: opts.now })))
+      found.push(...(await flatWallChecks(browser, served.url, { fixture: opts.fixture, now: opts.now, places: geometry.places, capsule: CAPSULE })))
     }
     if (opts.walk) {
       const forkling = JSON.parse(readFileSync(join(world, 'forkling.json'), 'utf8')) as { seed: number; dayOne?: string }

@@ -1,7 +1,7 @@
 import { PNG } from 'pngjs'
 import { describe, expect, it } from 'vitest'
 import { placeCentre, starterPlaces, toLandPlace } from '@forkling/sim'
-import { FLAT_WALL_SHARE, flatShare, flatWallFindings, wallStop } from '../../src/world/flat-wall.ts'
+import { FLAT_WALL_SHARE, flatShare, flatWallFindings, wallStops } from '../../src/world/flat-wall.ts'
 
 /** A picture of `w` by `h` that is `flat` of one colour on its left and varied on its right. */
 function picture(flat: number): PNG {
@@ -30,12 +30,18 @@ describe('the flat wall check (the pink wall)', () => {
     expect(flatWallFindings(flatShare(picture(0.3)), where)).toEqual([])
     expect(FLAT_WALL_SHARE).toBe(0.6)
   })
-  it('stops the visitor just outside the front wall, beside the door, facing it', () => {
+  it('stops the visitor just outside the front wall, beside the door, on both sides, facing it', () => {
     const home = starterPlaces().find((p) => p.id === 'home')!
-    const at = wallStop(home, 0.45)
-    expect(at.yaw).toBe(180)
     const [px, pz] = placeCentre(toLandPlace(home))
-    expect(at.z).toBeCloseTo(pz + home.exterior.footprint[1] / 2 + 0.55)
-    expect(at.x).toBeGreaterThan(px)
+    const stops = wallStops(home, 0.3)
+    expect(stops.length).toBeGreaterThanOrEqual(4)
+    for (const at of stops) {
+      expect(at.yaw).toBe(180)
+      expect(at.z).toBeCloseTo(pz + home.exterior.footprint[1] / 2 + 0.4)
+      expect(Math.abs(at.x - px)).toBeGreaterThan(1.25 + 0.3)
+      expect(Math.abs(at.x - px)).toBeLessThan(home.exterior.footprint[0] / 2)
+    }
+    expect(stops.some((s) => s.x > px)).toBe(true)
+    expect(stops.some((s) => s.x < px)).toBe(true)
   })
 })

@@ -69,8 +69,8 @@ if (vWallBig > 0.5) {
   float dy = abs(fract(vWallPos.y / ${f(WALL_SEAM.spacing)} + 0.5) - 0.5) * ${f(WALL_SEAM.spacing)};
   float seam = 1.0 - smoothstep(${f(WALL_SEAM.width / 2)}, ${f(WALL_SEAM.width)}, min(du, dy));
   seam *= 1.0 - smoothstep(${f(WALL_SEAM.fadeFrom)}, ${f(WALL_SEAM.fadeTo)}, length(vViewPosition));
-  seam *= 1.0 - vGlow;
-  diffuseColor.rgb *= 1.0 - seam * ${f(1 - WALL_SEAM.dark)};
+  // A wall's seams are a little darker than it; a big glowing pane (a glass front) gets paler mullions instead.
+  diffuseColor.rgb = vGlow > 0.5 ? mix(diffuseColor.rgb, vec3(1.0), seam * ${f(WALL_SEAM.mullion)}) : diffuseColor.rgb * (1.0 - seam * ${f(1 - WALL_SEAM.dark)});
 }`
 
 /**
@@ -82,15 +82,15 @@ function glowMaterial(walls = false): THREE.MeshStandardMaterial {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = nightUniform
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nattribute float aTrim;\nattribute float aInside;\nattribute vec4 aDay;\nvarying float vGlow;\nvarying float vTrim;\nvarying float vInside;\nvarying vec4 vDay;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;\nvTrim = aTrim;\nvInside = aInside;\nvDay = aDay;')
+      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nattribute float aTrim;\nattribute float aInside;\nattribute vec4 aDay;\nvarying float vGlow;\nvarying float vTrim;\nvarying float vInside;\nvarying vec4 vDay;' + (walls ? '\nvarying vec3 vWallPos;\nvarying vec3 vWallN;\nvarying float vWallBig;' : ''))
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;\nvTrim = aTrim;\nvInside = aInside;\nvDay = aDay;' + (walls ? WALL_VERTEX : ''))
     // What a surface gives off of its own colour: a little everywhere (less at night, or pale colours go khaki in the dark), a lot
     // for a window or lamp (more at night), and some for lit trim at night.
     const self = `mix(${f(NIGHT_LIGHT.selfDay)}, ${f(NIGHT_LIGHT.selfNight)}, uNight)`
     const glow = `mix(${f(NIGHT_LIGHT.glowDay)}, ${f(NIGHT_LIGHT.glowNight)}, uNight)`
     const keep = f(1 - NIGHT_LIGHT.glowLit)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vGlow;\nvarying float vTrim;\nvarying float vInside;\nvarying vec4 vDay;')
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vGlow;\nvarying float vTrim;\nvarying float vInside;\nvarying vec4 vDay;' + (walls ? '\nvarying vec3 vWallPos;\nvarying vec3 vWallN;\nvarying float vWallBig;' : ''))
       // By day a room's lining is its pastel day colour and gives off some of it, so the pastel holds under the roof; at night it is
       // its trim colour as before.
       .replace('#include <color_fragment>', `#include <color_fragment>\nfloat dayWall = vDay.w * (1.0 - uNight);\ndiffuseColor.rgb = mix(diffuseColor.rgb, vDay.rgb, dayWall);${walls ? WALL_FRAGMENT : ''}`)
@@ -119,7 +119,7 @@ function Shapes({ shape, data, glass = false }: { shape: Shape; data: ShapeInsta
     return g
   }, [shape, data])
   const material = useMemo(() => {
-    const m = glowMaterial(shape === 'box' && !glass)
+    const m = glowMaterial(shape === 'box')
     if (glass) {
       m.transparent = true
       m.opacity = 0.55
