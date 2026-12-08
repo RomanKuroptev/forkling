@@ -66,8 +66,9 @@ export interface ReadInput {
 export function buildReadPrompt({ item, purpose, interests, withImage = false }: ReadInput): string {
   const links = item.links.map((l, i) => `${i + 1}. ${l.title.replace(/\s+/g, ' ').slice(0, 100)}`).join('\n') || '(none)'
   const pictures = item.images.map((p, i) => `${i + 1}. picture (${p.licence ? `${p.licence}${p.credit ? `, by ${p.credit.replace(/\s+/g, ' ').slice(0, 80)}` : ''}` : 'no licence the code can read'})`).join('\n')
-  const tierRule =
-    item.tier === 'voices'
+  const tierRule = item.open
+    ? `Anyone may have written this page on ${item.source}. You may keep only a quote here, never a fact, and it will be shown as "${item.source} says".`
+    : item.tier === 'voices'
       ? 'This site is people talking. You may keep only a quote here, never a fact, and it will be shown as "someone said".'
       : 'You may keep a quote or a fact. A fact needs evidence copied word for word from the text.'
   return [
@@ -103,7 +104,7 @@ export function judgeSouvenir(answer: ReadAnswer, item: Item): SouvenirOutcome {
     if (!picture.credit) return { dropped: 'the picture has no credit' }
     return { kept: { kind: 'image', content: picture.url, why: s.why.trim(), licence: picture.licence, credit: picture.credit } }
   }
-  if (item.tier === 'voices' && s.kind === 'fact') return { dropped: 'a fact from a voices site' }
+  if ((item.tier === 'voices' || item.open) && s.kind === 'fact') return { dropped: item.open ? 'a fact from the open web' : 'a fact from a voices site' }
   const claim: SouvenirClaim = s.kind === 'fact' ? { kind: 'fact', content: s.content.trim(), evidence: s.evidence } : { kind: 'quote', content: s.content.trim() }
   const check = checkSouvenir(claim, item.text)
   return check.ok ? { kept: { ...claim, why: s.why.trim() } } : { dropped: check.reason }
