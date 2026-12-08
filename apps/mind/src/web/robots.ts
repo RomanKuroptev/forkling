@@ -18,9 +18,19 @@ function matches(pattern: string, path: string): boolean {
   return re.test(path)
 }
 
-/** The rules of the group that names this project, or else the general `*` group. */
-function rulesFor(robots: string): Rule[] {
-  const groups: { agents: string[]; rules: Rule[] }[] = []
+/**
+ * The AI agents whose groups Merge also obeys on the open web (decided 7.6, Roman): its reading ends up in Claude, so a site
+ * that keeps Claude's agents out keeps Merge out too.
+ */
+export const AI_AGENTS: readonly string[] = ['claude-user', 'claudebot', 'anthropic-ai']
+
+interface Group {
+  agents: string[]
+  rules: Rule[]
+}
+
+function groupsOf(robots: string): Group[] {
+  const groups: Group[] = []
   let last: 'agent' | 'rule' | null = null
   for (const raw of robots.split(/\r?\n/)) {
     const line = raw.replace(/#.*/, '').trim()
@@ -37,19 +47,43 @@ function rulesFor(robots: string): Rule[] {
       last = 'rule'
     }
   }
+  return groups
+}
+
+/** The rules of the group that names this project, or else the general `*` group. */
+function rulesFor(robots: string): Rule[] {
+  const groups = groupsOf(robots)
   const named = groups.filter((g) => g.agents.some((a) => a !== '*' && AGENT.includes(a)))
   const chosen = named.length > 0 ? named : groups.filter((g) => g.agents.includes('*'))
   return chosen.flatMap((g) => g.rules)
 }
 
-/** Whether robots.txt lets this project fetch the path: the longest matching rule wins, and Allow wins a tie. */
-export function robotsAllows(robots: string, path: string): boolean {
+/** The longest matching rule wins, and Allow wins a tie. No matching rule allows. */
+function decide(rules: readonly Rule[], path: string): boolean {
   let best: Rule | null = null
-  for (const rule of rulesFor(robots)) {
+  for (const rule of rules) {
     if (!matches(rule.pattern, path)) continue
     if (!best || rule.pattern.length > best.pattern.length || (rule.pattern.length === best.pattern.length && rule.allow)) best = rule
   }
   return best ? best.allow : true
+}
+
+/** Whether robots.txt lets this project fetch the path: the group that names `forkling`, or else the `*` group. */
+export function robotsAllows(robots: string, path: string): boolean {
+  return decide(rulesFor(robots), path)
+}
+
+/**
+ * On the open web (decided 7.6): the path must be allowed for this project (as `robotsAllows`), and also by every group that
+ * names one of `AI_AGENTS` exactly. An agent with no group of its own adds nothing beyond the `*` group already applied.
+ */
+export function robotsAllowsOpen(robots: string, path: string): boolean {
+  if (!robotsAllows(robots, path)) return false
+  const groups = groupsOf(robots)
+  return AI_AGENTS.every((agent) => {
+    const named = groups.filter((g) => g.agents.includes(agent))
+    return named.length === 0 || decide(named.flatMap((g) => g.rules), path)
+  })
 }
 
 export interface RobotsResult {

@@ -6,8 +6,8 @@ Lane A builds the open web of spec v5 2.1 to 2.3 to the rules of decided section
 
 | Slice | Branch | PR | State |
 |---|---|---|---|
-| 1. The blocklist, the credential rule, tracking parameters | `claude/v5-A-blocklist` | (this PR) | open, for Roman's look |
-| 2. The address check, the pinned connection, the shared gaps and robots | `claude/v5-A-address` | | next |
+| 1. The blocklist, the credential rule, tracking parameters | `claude/v5-A-blocklist` | #511 | open, for Roman's look |
+| 2. The address check, the pinned connection, the shared gaps and robots | `claude/v5-A-address` (stacked on slice 1) | (this PR) | open, for the safety review |
 | 3. The general reader, the full-text mode, pictures from any allowed host | `claude/v5-A-reader` | | |
 | 4. The narrow news rule | `claude/v5-A-news` | | |
 | 5. Search | `claude/v5-A-search` | | |
@@ -25,15 +25,39 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
 - **Words in a host name:** casino, porn, xxx, poker, slots, bet. The name is split on dots and hyphens. `bet` counts only as a whole part, as `bet` with a digit after it (bet365), or at the end of a part (unibet). Innocent hosts this refuses: any name with "alphabet", "tibet" or "pokerface" in it, for example. betterexplained.com and beta sites pass.
 - Roman's own entries go in `mind/config.json` as `blocklist`, and match the same way.
 
+## What other lanes import
+
+- **Lane B (fact check):** `createFetcher({ open: { blocklist, selfAddresses } })` from `web/fetch.ts` is the fetch that passes the rails. The full-text reader comes in slice 3.
+- **Lane H:** from `web/address.ts`: `type Resolver = (host: string) => Promise<string[]>`, `isPublicAddress(ip)`, `staticResolver(map)`. `FetcherOptions.resolver` takes the fake resolver, and `FetcherOptions.fetchImpl` takes recorded pages for any host. With `open` set, the address check runs before every hop (robots.txt and pictures too), and `fetchImpl(url, init)` is called only after it passes. Pass `shared: createSharedWebState()` for a run of its own, or leave it out to share the process's state.
+
 ## Chosen by lane A
 
 - The credential rule splits a parameter name into parts (on symbols and camelCase steps). A part counts when it is one of token, key, secret, password, passwd, pwd, auth, session, sessid, signature, sig, code or otp, ends with one (`apikey`), or is one with `s`, `id` or `ids` after it. So `keyword` and `author` pass, and `monkey` and `zipcode` are refused.
 - A value is a credential when it is a JWT, 32 or more characters of hex or standard base64, or 32 or more of base64url with capitals, small letters and digits all present (so a long lowercase slug passes).
+- The address check refuses all of `::/96` (the old IPv4-compatible form), the old site-local range `fec0::/10` and local NAT64 `64:ff9b:1::/48`, beyond decided 7.1's list. None is ever a public site's address.
+- The address check runs before robots.txt, so a refused host says why ("could not read …: … resolves to an address that is not public"), and the robots.txt request checks its own hop again.
+- The request is pinned with undici's `fetch` and an `Agent` whose socket `lookup` answers only the checked address (`web/pinned.ts`). One agent per hop, destroyed after it. TLS still sends and checks the host name. A test proves a name that never resolves reaches the pinned address.
+- A redirect to a login page is one whose path has a part like `login`, `signin`, `sign_in`, `signup`, `auth`, `sso`, `oauth`, `session` or `accounts/login`.
+- On the open web robots.txt is obeyed for the `forkling` group (else `*`), and also for every group that names `claude-user`, `claudebot` or `anthropic-ai` exactly. A 404 or 410 means no rules.
+- The shared state keeps robots.txt for at most 500 hosts, dropping the oldest.
+- `pausedHosts` keeps the 200 pauses that end last.
 - Prediction markets with real money (polymarket.com, kalshi.com) are in the betting group, after spec v5 5 ("for now" rule 2).
 
 ## Needs from other lanes
 
-None yet.
+**Lane B, dependencies (`tick/create.ts`, `tick/context.ts`, `serve.ts`).** The open options go on the tick's own fetcher only, never into `deps.web`, because `deps.web` is also passed to tinker's fetchers, which stay on the allowlist.
+- `tick/context.ts`, in `TickDeps`: `selfAddresses?: readonly string[]` ("The server's own public addresses, refused by the address check on the open web").
+- `serve.ts`, where the deps are built: `selfAddresses: publicAddressesFromEnv(env)`, imported from `./web/address.ts`. With `FORKLING_PUBLIC_ADDRESSES` unset it is `[]` and the check skips that item.
+- `tick/create.ts` line 140 becomes:
+  `fetcher: deps.web ? createFetcher({ ...deps.web, paused: mind.pausedHosts, ...(config.v5.on ? { open: { blocklist: config.blocklist, selfAddresses: deps.selfAddresses ?? [] } } : {}) }) : null,`
+  (with `config` the tick's `MindConfig`).
+- Lane H's fake resolver goes in `deps.web.resolver`; it reaches the fetcher through the spread above.
+
+**Coordinator, `docs/decisions.md`:** "Lane A adds `undici` (v8) to `apps/mind` for the open web's pinned connection: its own `fetch` with an `Agent` whose socket lookup returns only the address the check passed, so decompression, the size and time limits stay with a maintained client (decided 7.2)."
+
+**Coordinator, deploy (Roman's go):** `FORKLING_PUBLIC_ADDRESSES=<the server's public IPv4>,<its IPv6>` in the server's environment file.
+
+**Whoever owns `ticklog.ts`:** the tick log counts refused requests as `outcome === 'not-allowed'`. On the open web an `address` or `login` outcome is also a refusal; counting them too would be one change to the filter (optional).
 
 ## Blocked
 

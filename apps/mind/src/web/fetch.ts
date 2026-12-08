@@ -1,5 +1,8 @@
+import { checkHost, systemResolver, type CheckedAddress, type Resolver } from './address.ts'
 import { hostRule, isAllowed, USER_AGENT, type HostRule, type ReadVerb } from './allowlist.ts'
-import { robotsAllows } from './robots.ts'
+import { normalHost, openUrlProblem, stripTracking } from './blocklist.ts'
+import { pinnedFetch } from './pinned.ts'
+import { robotsAllows, robotsAllowsOpen } from './robots.ts'
 
 /** The most one response may be, in bytes (spec 6.2). */
 export const MAX_BYTES = 2 * 1024 * 1024
@@ -8,10 +11,17 @@ const MAX_REDIRECTS = 5
 const PAUSE_MS = 24 * 3_600_000
 /** How long a host's robots.txt is kept before it is read again. */
 const ROBOTS_MS = 24 * 3_600_000
+/** The gap between two requests to a host with no rule of its own (spec v5 2.1 item 4). */
+export const DEFAULT_GAP_MS = 5_000
+/** The most hosts kept paused (decided 7.9). */
+export const MAX_PAUSED_HOSTS = 200
+/** The most hosts whose robots.txt is kept in the shared state. */
+const MAX_ROBOTS = 500
 
 export type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>
 
-export type WebErrorCode = 'not-allowed' | 'redirect-not-allowed' | 'too-many-redirects' | 'paused' | 'timeout' | 'network' | 'too-big' | 'http' | 'robots'
+/** `address`: the host is written as an address, does not resolve, or resolves to an address that is not public. `login`: the page needs a login. Both only on the open web. */
+export type WebErrorCode = 'not-allowed' | 'redirect-not-allowed' | 'too-many-redirects' | 'paused' | 'timeout' | 'network' | 'too-big' | 'http' | 'robots' | 'address' | 'login'
 
 export class WebError extends Error {
   readonly code: WebErrorCode
@@ -54,6 +64,49 @@ export interface FetcherOptions {
    * these (`TRIAL_HOSTS` in `trial-plans.ts`); the mind never does, so for it the allowlist stays the whole list.
    */
   trialHosts?: readonly HostRule[]
+  /**
+   * The open web (spec v5 2.1), set only when `mind/config.json` has `v5.on`. With it, any https URL that passes the blocklist
+   * and the credential rule may be read, every hop passes the address check and is pinned to the checked address, robots.txt
+   * also obeys Claude's agents, and the gaps and robots.txt are kept in the process-wide `shared` state. Without it, the
+   * allowlist is the whole list, exactly as before v5.
+   */
+  open?: OpenWeb
+  /** The resolver for the address check (the system's by default). Tests and the fast-forward inject one. */
+  resolver?: Resolver
+  /** The gaps and robots.txt shared by every open fetcher in the process; `PROCESS_WEB_STATE` by default. Tests pass their own. */
+  shared?: SharedWebState
+}
+
+export interface OpenWeb {
+  /** Roman's hosts from `mind/config.json`, on top of the base list. */
+  blocklist?: readonly string[]
+  /** The server's own public addresses (`publicAddressesFromEnv`), refused like private ones. */
+  selfAddresses?: readonly string[]
+}
+
+/** What open fetchers share in one process: each host's last request (so the gap holds across fetchers and ticks) and its robots.txt. */
+export interface SharedWebState {
+  lastAt: Map<string, number>
+  robots: Map<string, { txt: string; at: number }>
+  reading: Map<string, Promise<string | null>>
+}
+
+export function createSharedWebState(): SharedWebState {
+  return { lastAt: new Map(), robots: new Map(), reading: new Map() }
+}
+
+/** The one shared state of this process (decided 7.6 and 7.9: the robots cache outlives a tick, one gap table per host). */
+export const PROCESS_WEB_STATE: SharedWebState = createSharedWebState()
+
+/** A path that is a login page, for a redirect that sends a reader to sign in. */
+const LOGIN_PATH = /(^|\/)(login|log-in|signin|sign-in|sign_in|signup|sign-up|auth|sso|oauth|session|sessions|accounts?\/login)(\/|$|\.)/i
+
+export function isLoginRedirect(location: string): boolean {
+  try {
+    return LOGIN_PATH.test(new URL(location, 'https://x.invalid/').pathname)
+  } catch {
+    return false
+  }
 }
 
 export interface Got {
@@ -77,6 +130,15 @@ const hostOf = (url: string): string => {
     return new URL(url).hostname
   } catch {
     return ''
+  }
+}
+
+/** A redirect to follow, thrown by one hop to the loop of hops. */
+class Redirect extends Error {
+  readonly to: string
+  constructor(to: string) {
+    super(`redirect to ${to}`)
+    this.to = to
   }
 }
 
@@ -119,7 +181,9 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
   const now = options.now ?? Date.now
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const pausedUntil = new Map<string, number>(Object.entries(options.paused ?? {}).map(([host, iso]) => [host, Date.parse(iso)]))
-  const lastAt = new Map<string, number>()
+  const open = options.open
+  const shared = open ? (options.shared ?? PROCESS_WEB_STATE) : createSharedWebState()
+  const lastAt = shared.lastAt
   const log: FetchLine[] = []
   /** The trial rule for a URL: https, no port, no login, and a host the trial CLI passed. */
   const trialRule = (url: string): HostRule | undefined => {
@@ -133,8 +197,15 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
     }
   }
   /** Each host's robots.txt (`''` for none) and when it was read. */
-  const robots = new Map<string, { txt: string; at: number }>()
-  const reading = new Map<string, Promise<string | null>>()
+  const robots = shared.robots
+  const reading = shared.reading
+  /** A robots.txt status that means "no rules": 404, and on the open web also 410 (decided 7.6). */
+  const noRobots = (status: number | undefined) => status === 404 || (open !== undefined && status === 410)
+  const keepRobots = (host: string, txt: string) => {
+    robots.delete(host)
+    robots.set(host, { txt, at: now() })
+    while (robots.size > MAX_ROBOTS) robots.delete(robots.keys().next().value!)
+  }
 
   const note = (url: string, outcome: string) => log.push({ at: new Date(now()).toISOString(), url, host: hostOf(url), outcome })
 
@@ -164,7 +235,7 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
     if (!pending) {
       pending = get(`https://${host}/robots.txt`, 'text/plain')
         .then(() => robots.get(host)?.txt ?? null)
-        .catch((error) => (error instanceof WebError && error.status === 404 ? '' : null))
+        .catch((error) => (error instanceof WebError && noRobots(error.status) ? '' : null))
         .finally(() => reading.delete(host))
       reading.set(host, pending)
     }
@@ -176,25 +247,55 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
     const robotsHost = isRobotsTxt(start) ? hostOf(start) : null
     try {
       const got = await hops(start, accept)
-      if (robotsHost) robots.set(robotsHost, { txt: new TextDecoder().decode(got.bytes), at: now() })
+      if (robotsHost) keepRobots(robotsHost, new TextDecoder().decode(got.bytes))
       return got
     } catch (error) {
-      if (robotsHost && error instanceof WebError && error.status === 404) robots.set(robotsHost, { txt: '', at: now() })
+      if (robotsHost && error instanceof WebError && noRobots(error.status)) keepRobots(robotsHost, '')
       throw error
     }
   }
 
+  /** On the open web: the host without a trailing dot, and at the start no tracking parameters. */
+  const tidy = (url: string, first: boolean): string => {
+    try {
+      const u = new URL(first ? stripTracking(url) : url)
+      const host = normalHost(u.hostname)
+      if (host !== u.hostname && host) u.hostname = host
+      return u.toString()
+    } catch {
+      return url
+    }
+  }
+
   async function hops(start: string, accept: string): Promise<{ bytes: Uint8Array; res: Response; url: string }> {
-    let url = start
+    let url = open ? tidy(start, true) : start
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      if (open && hop > 0) url = tidy(url, false)
       const host = hostOf(url)
-      if (!isAllowed(url, options.verb) && !trialRule(url)) {
+      if (open) {
+        const problem = openUrlProblem(url, open.blocklist)
+        if (problem) {
+          note(url, 'not-allowed')
+          throw new WebError(hop === 0 ? 'not-allowed' : 'redirect-not-allowed', `${url} may not be read: ${problem}`)
+        }
+      } else if (!isAllowed(url, options.verb) && !trialRule(url)) {
         note(url, 'not-allowed')
         throw new WebError(hop === 0 ? 'not-allowed' : 'redirect-not-allowed', `${url} is not on the allowlist`)
       }
       if (pausedNow(host)) {
         note(url, 'paused')
         throw new WebError('paused', `${host} is paused until ${new Date(pausedUntil.get(host)!).toISOString()}`)
+      }
+      // The address check, before every request: robots.txt, pictures and each redirect hop pass through here too. It comes before
+      // robots.txt, so a refused host says why plainly, and the robots.txt request checks its own hop again.
+      let pin: CheckedAddress | null = null
+      if (open) {
+        const checked = await checkHost(host, options.resolver ?? systemResolver, open.selfAddresses)
+        if (!checked.ok) {
+          note(url, 'address')
+          throw new WebError('address', `could not read ${url}: ${checked.reason}`)
+        }
+        pin = checked.address
       }
       if (!isRobotsTxt(url)) {
         const txt = await robotsOf(host)
@@ -203,7 +304,7 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
           throw new WebError('robots', `the robots.txt of ${host} could not be read, so ${url} is not read`)
         }
         const u = new URL(url)
-        if (!robotsAllows(txt, `${u.pathname}${u.search}`)) {
+        if (!(open ? robotsAllowsOpen : robotsAllows)(txt, `${u.pathname}${u.search}`)) {
           note(url, 'robots-disallowed')
           throw new WebError('robots', `the robots.txt of ${host} does not allow ${u.pathname}`)
         }
@@ -212,49 +313,92 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
           throw new WebError('paused', `${host} is paused until ${new Date(pausedUntil.get(host)!).toISOString()}`)
         }
       }
-      const wait = (lastAt.get(host) ?? -Infinity) + (trialRule(url) ?? hostRule(host))!.gapMs - now()
+      const wait = (lastAt.get(host) ?? -Infinity) + ((trialRule(url) ?? hostRule(host))?.gapMs ?? DEFAULT_GAP_MS) - now()
       if (wait > 0) await sleep(wait)
       lastAt.set(host, now())
 
-      let res: Response
+      // Pinned to the checked address, unless a test or the fast-forward gave its own fetch (called only after the check passed).
+      const pinned = pin && !options.fetchImpl ? pinnedFetch(pin) : null
       try {
-        res = await fetchImpl(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS), headers: { 'User-Agent': USER_AGENT, Accept: accept, ...(options.authorization?.[host] ? { Authorization: options.authorization[host] } : {}) } })
+        return await oneHop(url, host, accept, pinned ? pinned.fetch : fetchImpl)
       } catch (error) {
-        const name = (error as Error)?.name
-        const timedOut = name === 'TimeoutError' || name === 'AbortError'
-        note(url, timedOut ? 'timeout' : 'network')
-        throw new WebError(timedOut ? 'timeout' : 'network', `${url}: ${timedOut ? 'timed out' : (error as Error).message}`)
-      }
-
-      if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
-        note(url, 'redirect')
-        try {
-          url = new URL(res.headers.get('location')!, url).toString()
-        } catch {
-          throw new WebError('redirect-not-allowed', `${url} redirected to something that is not a URL`)
+        if (error instanceof Redirect) {
+          url = error.to
+          continue
         }
-        continue
-      }
-      if (res.status === 429 || res.status === 403) pausedUntil.set(host, now() + PAUSE_MS)
-      if (!res.ok) {
-        note(url, `http-${res.status}`)
-        throw new WebError('http', `${res.status} from ${host}`, res.status)
-      }
-      try {
-        const bytes = await readCapped(res, url)
-        note(url, 'ok')
-        return { bytes, res, url }
-      } catch (error) {
-        if (error instanceof WebError) note(url, error.code)
         throw error
+      } finally {
+        await pinned?.close()
       }
     }
     throw new WebError('too-many-redirects', `${start} redirected more than ${MAX_REDIRECTS} times`)
   }
 
+  /** One request and its answer: the bytes, or a `Redirect` to follow, or a `WebError`. */
+  async function oneHop(url: string, host: string, accept: string, doFetch: FetchImpl): Promise<{ bytes: Uint8Array; res: Response; url: string }> {
+    let res: Response
+    try {
+      res = await doFetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS), headers: { 'User-Agent': USER_AGENT, Accept: accept, ...(options.authorization?.[host] ? { Authorization: options.authorization[host] } : {}) } })
+    } catch (error) {
+      const name = (error as Error)?.name
+      const timedOut = name === 'TimeoutError' || name === 'AbortError'
+      note(url, timedOut ? 'timeout' : 'network')
+      throw new WebError(timedOut ? 'timeout' : 'network', `${url}: ${timedOut ? 'timed out' : (error as Error).message}`)
+    }
+
+    if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+      const location = res.headers.get('location')!
+      if (open && isLoginRedirect(location)) {
+        note(url, 'login')
+        throw new WebError('login', `could not read ${url}: needs a login`)
+      }
+      note(url, 'redirect')
+      let to: string
+      try {
+        to = new URL(location, url).toString()
+      } catch {
+        throw new WebError('redirect-not-allowed', `${url} redirected to something that is not a URL`)
+      }
+      throw new Redirect(to)
+    }
+    if (res.status === 429 || res.status === 403) pause(host)
+    if (open && res.status === 401) {
+      note(url, 'login')
+      throw new WebError('login', `could not read ${url}: needs a login`, 401)
+    }
+    if (!res.ok) {
+      note(url, `http-${res.status}`)
+      throw new WebError('http', `${res.status} from ${host}`, res.status)
+    }
+    try {
+      const bytes = await readCapped(res, url)
+      note(url, 'ok')
+      return { bytes, res, url }
+    } catch (error) {
+      if (error instanceof WebError) note(url, error.code)
+      throw error
+    }
+  }
+
+  /** Pauses a host for a day, keeping at most `MAX_PAUSED_HOSTS` (the pauses that end first go). */
+  function pause(host: string): void {
+    pausedUntil.set(host, now() + PAUSE_MS)
+    if (pausedUntil.size > MAX_PAUSED_HOSTS) {
+      const oldest = [...pausedUntil].sort((a, b) => a[1] - b[1]).slice(0, pausedUntil.size - MAX_PAUSED_HOSTS)
+      for (const [h] of oldest) pausedUntil.delete(h)
+    }
+  }
+
   return {
     log,
-    pausedHosts: () => Object.fromEntries([...pausedUntil].filter(([host]) => pausedNow(host)).map(([host, until]) => [host, new Date(until).toISOString()])),
+    pausedHosts: () =>
+      Object.fromEntries(
+        [...pausedUntil]
+          .filter(([host]) => pausedNow(host))
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, MAX_PAUSED_HOSTS)
+          .map(([host, until]) => [host, new Date(until).toISOString()]),
+      ),
     async text(url, o = {}) {
       return new TextDecoder().decode((await get(url, o.accept ?? '*/*')).bytes)
     },
