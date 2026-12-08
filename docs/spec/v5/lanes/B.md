@@ -12,7 +12,7 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 | 3. The propose step and the map | | | |
 | 4. The fact check and the second reader | | | |
 | 5. The issue queue | | | |
-| 6. Trials | | | |
+| 6. Trials and the day-30 review | `claude/v5-B-trials` | | open, prompt review |
 | 7. Field notes | | | |
 | 8. Roman's hints | | | |
 | 9. The purpose in the system prompt | | | |
@@ -53,4 +53,5 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The day's slots (one proposal and one map revision a day) are counted from the propose steps started today and from the files (a draft or a map written today), whichever is more. This needs no new state.
 - `searchAvailable` is true when `deps.search` is set and fewer than 20 searches are in today's search file. Lane A may narrow it ("search is off").
 - The loop passes its clock to the tick as `deps.clock`. The quest prefixes (`proposals/`, `quest/`, `fieldnotes/`, `acts/`, `outbox/`) count as something Merge made, for the loop's quick commit.
+- A step that carries a proposal id adds `(for proposal <id>)` to its stream line, so the review can count the trial's steps. The evidence is counted by code: the steps by verb, its projects' sessions in the trial, its acts, the money booked to it, and Roman's comments. The review is at most 200 words, posted as a marked comment on the trial's issue.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
