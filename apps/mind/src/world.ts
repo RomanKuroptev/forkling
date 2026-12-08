@@ -211,6 +211,32 @@ export function readFieldNotes(dir: string): FieldNote[] {
   })
 }
 
+/** Decided 8.3: what the 3-day review said had moved, one file a day, `mind/reviews/<date>.md`. */
+export const REVIEW_NOTES_DIR = 'mind/reviews'
+export interface ReviewNote {
+  /** The local date it was written. */
+  date: string
+  /** When, as a timestamp. */
+  at: string
+  text: string
+}
+/** The text of a review note file as the writer makes it: a heading, the time in italics, the text. */
+export const formatReviewNote = (n: ReviewNote): string => `# What moved, ${n.date}\n\n*${n.at}*\n\n${n.text.trim()}\n`
+export function parseReviewNote(date: string, file: string): ReviewNote | null {
+  const m = /^# What moved, [^\n]*\n\n\*(\d{4}-\d{2}-\d{2}T[^*\n]+)\*\n\n([\s\S]+?)\n*$/.exec(file.replace(/\r\n/g, '\n'))
+  return m && Number.isFinite(Date.parse(m[1]!)) ? { date, at: m[1]!, text: m[2]! } : null
+}
+/** Every review note that fits, oldest first. A missing folder gives none. */
+export function readReviewNotes(dir: string): ReviewNote[] {
+  return listFiles(dir, REVIEW_NOTES_DIR, '.md').flatMap((rel) => {
+    const date = rel.split('/').at(-1)!.slice(0, -3)
+    const n = /^\d{4}-\d{2}-\d{2}$/.test(date) ? parseReviewNote(date, readFileSync(join(dir, rel), 'utf8')) : null
+    return n ? [n] : []
+  })
+}
+/** The newest review note, or null. This is what the next morning is given. */
+export const readLatestReviewNote = (dir: string): ReviewNote | null => readReviewNotes(dir).at(-1) ?? null
+
 /** `mind/hints.json`, or none. */
 export const readHints = (dir: string): Hints => readJson(dir, V5_PATHS.hints, Hints, [])
 
