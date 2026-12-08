@@ -1,0 +1,25 @@
+## The project
+- Tide clock (id: tide-clock), started 2026-12-01.
+- Aim: a pool clock
+- Measure (set when the trial began; you may not change it): ten people play it
+- No session yet: this is the first.
+
+## Its files in src/
+None yet.
+
+## The plan for it
+Written for you by a planner from the aim above. Follow it, and say in your caption when you leave it.
+<plan>
+Make a pool that fills.
+</plan>
+
+## Fixes asked for after the last session
+A reviewer looked at the last session against the plan. Make these fixes first, unless you can see one is wrong.
+<review>
+- Fix the pool size.
+</review>
+
+## Why you are working on it now
+r
+
+There is no screenshot yet.

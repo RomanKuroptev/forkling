@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { BudgetLedger, SessionJob, type BudgetCall } from '@forkling/schema'
+import { BudgetLedger, Goals, SessionJob, type BudgetCall } from '@forkling/schema'
 import type { BuildHandler } from '../build-worker.ts'
 import { guardLedger, monthOf, recordCall, rollLedger } from '../budget.ts'
 import { readCredits } from '../credits.ts'
@@ -12,7 +12,8 @@ import { createProject, findProject, PROJECTS_DIR, readProject, readProjects } f
 import { makeTimelapse, type TimelapseOptions } from './timelapse.ts'
 import type { Sandbox } from './sandbox-run.ts'
 import { readMindConfig } from '../tick/variety.ts'
-import { commitSession, runSession, type SessionModel } from './session.ts'
+import { changedFiles, mattersProject, PLAN_FILE, readPlan, readReview, snapshotSrc, writePlan, writeReview } from './build-plan.ts'
+import { commitSession, runSession, SESSION_LIMITS_V5, type SessionModel } from './session.ts'
 
 /**
  * The build worker's side of a `build` step (spec-v4 3.2, 3.3). The session works on a copy of the project in a scratch folder, so
@@ -70,6 +71,15 @@ function putBack(from: string, to: string): void {
   cpSync(from, to, { recursive: true, force: true })
 }
 
+/** The big work: `goals.long.project` (decided 8.4), or null. */
+function bigWorkOf(world: string): string | null {
+  try {
+    return Goals.parse(JSON.parse(readText(world, 'mind/goals.json') || '{}')).long?.project ?? null
+  } catch {
+    return null
+  }
+}
+
 export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
   return async (job, ctx) => {
     const parsed = SessionJob.safeParse(job)
@@ -101,6 +111,20 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       const config = readMindConfig(world).config
       const v5 = config.v5.on
       const month = monthOf(o.timezone, o.now())
+      const ledger = () => calls.reduce(recordCall, ledgerOnDisk(world, month))
+      // Plan, build, review (spec v5 6.3): for the big work and for a trial's project.
+      const projDir = join(scratch, PROJECTS_DIR, project.id)
+      const matters = v5 && mattersProject(project, bigWorkOf(world))
+      const calling = { dir: projDir, model: o.model, ledger, book: (call: BudgetCall) => calls.push(call), now: o.now }
+      let points = req.pointsInHand
+      // The plan only where the session itself can start, so a plan is not paid for and then lost to a refusal.
+      const canStart = (!o.requireSandbox || o.sandbox.sandboxed) && points >= SESSION_LIMITS_V5.startPoints
+      if (matters && canStart && !existsSync(join(projDir, PLAN_FILE))) {
+        const spent = await writePlan(calling, project, req.reason)
+        if (spent !== null) points = Math.max(0, points - spent)
+      }
+      const before = matters ? snapshotSrc(projDir) : null
+      const earlierShot = [...project.sessions].reverse().find((s) => s.shot)?.shot ?? null
       const r = await runSession({
         world: scratch,
         project,
@@ -110,13 +134,19 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         model: o.model,
         sandbox: o.sandbox,
         requireSandbox: o.requireSandbox,
-        ledger: () => calls.reduce(recordCall, ledgerOnDisk(world, month)),
+        ledger,
         book: (call) => calls.push(call),
-        pointsInHand: req.pointsInHand,
+        pointsInHand: points,
         now: o.now,
         ...(v5 ? { v5: true, modelId: config.builderModel } : {}),
+        ...(matters ? { plan: readPlan(projDir), review: readReview(projDir) } : {}),
       })
-      if (r.refused) return { status: 'failed', reason: clampText(r.refused, 300), extra: { projectId: project.id, title: project.name } }
+      if (r.refused) return { status: 'failed', reason: clampText(r.refused, 300), extra: { projectId: project.id, title: project.name, ...(calls.length > 0 ? { calls } : {}) } }
+      // One review after a session that changed files; its fixes are in the next session's prompt.
+      if (matters && before && r.session) {
+        const changed = changedFiles(before, snapshotSrc(projDir))
+        if (changed.length > 0) await writeReview(calling, { plan: readPlan(projDir), changed, shot: r.session.shot, earlierShot, sessionNumber: r.project.sessions.length })
+      }
 
       const target = join(world, PROJECTS_DIR, project.id)
       putBack(join(scratch, PROJECTS_DIR, project.id), target)

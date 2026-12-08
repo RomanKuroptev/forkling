@@ -64,6 +64,8 @@ export interface SessionTurnRequest {
   maxTokens: number
   /** Under v5 (spec 6.3): the call streams and keeps the final message. Left off, the call is made exactly as before. */
   stream?: boolean
+  /** Under v5: which plan or review call this is, so a fake model can tell it from a session turn. Absent for a session turn. */
+  kind?: 'buildplan' | 'buildreview'
 }
 export interface SessionTurnResult {
   content: SessionBlock[]
@@ -84,7 +86,8 @@ export function anthropicSessionModel(client: Anthropic): SessionModel {
         max_tokens: r.maxTokens,
         system: [{ type: 'text', text: r.system, cache_control: { type: 'ephemeral' } }],
         messages: messages as Anthropic.MessageParam[],
-        tools: r.tools as Anthropic.Tool[],
+        // A plan or review call has no tools: the field is left out, not sent empty.
+        ...(r.tools.length > 0 ? { tools: r.tools as Anthropic.Tool[] } : {}),
         output_config: { effort: 'medium' },
       } as Anthropic.MessageCreateParamsNonStreaming
       // Streamed with `messages.stream(...).finalMessage()`, as every call in llm.ts is, so a long turn is not cut by a request timeout.
@@ -199,6 +202,9 @@ export interface SessionDeps {
   limits?: Partial<SessionLimits>
   /** The model of the turns: `SESSION_MODEL` when left out. Under v5 it is `config.builderModel`. */
   modelId?: ModelId
+  /** Spec v5 6.3: the plan and the last review of a project that matters, put in the first message. */
+  plan?: string
+  review?: string
   /** Spec v5 on: streaming calls and the v5 file kinds. Left out, a session is exactly as in v4. */
   v5?: boolean
 }
@@ -258,7 +264,7 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
   let lastRun: SandboxRun | null = null
   /** Spec v5 6.3: a `run` or `look` of the session gave a picture. */
   let looked = false
-  const user = buildSessionUser({ project: d.project, files: listProjectFiles(dir), reason: d.reason, hasShot: !!lastShot })
+  const user = buildSessionUser({ project: d.project, files: listProjectFiles(dir), reason: d.reason, hasShot: !!lastShot, ...(d.plan ? { plan: d.plan } : {}), ...(d.review ? { review: d.review } : {}) })
   const messages: SessionMessage[] = [{ role: 'user', content: [...(lastShot ? [image(lastShot)] : []), { type: 'text', text: user }] }]
 
   let usd = 0

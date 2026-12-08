@@ -42,6 +42,10 @@ export interface SessionUserInput {
   reason: string
   /** Whether the latest screenshot comes with this message, as a picture before the text. */
   hasShot: boolean
+  /** Spec v5 6.3: `PLAN.md`, written by the plan call before the first session of a project that matters. */
+  plan?: string | undefined
+  /** Spec v5 6.3: `REVIEW.md`, the fixes the review call asked for after the last session that changed files. */
+  review?: string | undefined
 }
 
 /** The first message of a session. Only Merge's own words and code's facts: no note, no web text (the project's `inspiredBy` is left out). */
@@ -60,6 +64,8 @@ export function buildSessionUser(input: SessionUserInput): string {
     '## Its files in src/',
     ...(input.files.length === 0 ? ['None yet.'] : input.files.map((f) => `- ${f.path} (${f.bytes < 1024 ? `${f.bytes} bytes` : kb(f.bytes)})`)),
     '',
+    ...(input.plan?.trim() ? ['## The plan for it', 'Written for you by a planner from the aim above. Follow it, and say in your caption when you leave it.', '<plan>', input.plan.trim(), '</plan>', ''] : []),
+    ...(input.review?.trim() ? ['## Fixes asked for after the last session', 'A reviewer looked at the last session against the plan. Make these fixes first, unless you can see one is wrong.', '<review>', input.review.trim(), '</review>', ''] : []),
     '## Why you are working on it now',
     input.reason,
     '',
