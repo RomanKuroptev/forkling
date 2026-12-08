@@ -7,7 +7,8 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | Slice | Branch | PR | State |
 |---|---|---|---|
 | 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | #513 | merged |
-| 2. The ledger issue and the money in health | `claude/v5-C-ledger` | #522 | open, waiting for the safety review |
+| 2. The ledger issue and the money in health | `claude/v5-C-ledger` | #522 | merged |
+| 2b. The ledger follow-up: credits remember their issue, the temporary file, the quote reply | `claude/v5-C-ledger2` | (this PR) | open |
 | 3. The act frame and powers, the tools check | `claude/v5-C-acts` | | (safety review) |
 | 4. The act queue and the send | `claude/v5-C-send` | | (safety review) |
 
@@ -51,11 +52,19 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
   - **The plain list holds the guard too.** Through the plain list (v5 off, a reader not yet on `readMoney`, or a rollback), `effectiveCapUsd` now adds only gifts, plus `earnedCapRaiseUsd` in UTC. So `earned 350` adds at most $20 and `spent` is never added. Credits from before v5 have no kind and read as gifts, so today's number is unchanged, and a test pins that.
   - **`syncLedger` does nothing unless the world's money is v5.**
   - **A credits file it cannot read stops it** before anything is written. It writes to `credits.json.tmp`, renames that over the file, and runs `Credits.parse` first.
-  - **An empty or replaced ledger issue keeps the booked credits:** with no comment of Roman's on the issue while the file holds booked credits, the file is left as it is.
+  - **A credit remembers its issue** (`Credit.issue`). It is dropped only when its comment is gone from that same issue, so Roman deleting his only comment removes its credit (decided 6.3). Credits booked on another issue (a closed or replaced ledger issue) are kept.
+  - A failed rename removes `credits.json.tmp`.
+  - A quote reply of Merge's own answer ("> Booked earned $12.00 from jam …") books nothing.
   - **Only the server's own answers carry a reply key that counts.** They must be `OWNER` and carry the mark.
   - **A second ledger line anywhere** (quoted, fenced or in a list) makes the whole comment unreadable, and it is answered as such. A quoted or fenced first line is refused. An `earned` line's where must start with a letter or a digit.
   - `questMoney(money, month)` takes the budget's month, which is also the cap's month. A test checks it against `questSummary`'s numbers in every sample world, and that each sample world's time zone is Europe/Stockholm.
 - Health: under v5, `spend.quest` holds `{earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd}`. These come from `questMoney`, which uses the same `monthMoney` and formulas as `questSummary`. A test pins that they equal each sample world's `now.json`. With v5 off the field is absent.
+
+## Gates before v5.on
+
+These must be done before Roman switches `v5.on` for Merge:
+- The `readMoney` swaps: `world.ts:133` (`readWorld`, lane C, once lane B's `credits: Money` is on main), `serve.ts:158` (lane B) and `builds/session-job.ts:53` (lane F). Until then the real guard counts the cap by UTC month with no earned raise, and health's quest block never appears.
+- `syncLedger` has a caller (lane B's intake), and the `brain/credits.json` it writes is committed by the server's own push.
 
 ## Needs from other lanes
 
@@ -73,6 +82,7 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
 ## Schema additions
 
 - `Health.spend.quest` (optional, strict): the month's money by kind under v5. It is added in slice 2.
+- `Credit.issue` (optional): the ledger issue a booked credit came from (slice 2b, asked by the coordinator).
 - Slice 3 adds an optional `Act.reason` (≤140), as the coordinator approved.
 
 ## Chosen by lane C
