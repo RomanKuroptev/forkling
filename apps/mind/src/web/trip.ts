@@ -44,6 +44,11 @@ export interface TripDeps {
   /** Looks the day still allows. Missing means none. */
   looksLeft?: number
   onLook?(item: Item, outcome: LookOutcome): void
+  /**
+   * The news rule on titles (decided 7.7; the open web passes `narrowNewsWord`): the word that drops a page by its title, or null.
+   * A dropped page costs no read and no model call, and links whose titles it drops are never offered. Missing, nothing is dropped.
+   */
+  newsWord?(title: string): string | null
 }
 
 export interface TripInput {
@@ -168,6 +173,21 @@ export async function runTrip(deps: TripDeps, input: TripInput): Promise<TripRes
       notes.push(`could not read ${url}: ${reason}`)
       url = failures >= 2 ? null : follow(untried()[0])
       continue
+    }
+
+    // The news rule on the page's title, and on the titles of the links it offers (decided 7.7).
+    if (deps.newsWord) {
+      const word = deps.newsWord(item.title)
+      if (word) {
+        skips++
+        const why = `news (${word})`
+        notes.push(`skipped ${item.title}: ${why}`)
+        if (pages.length === 0) pages.push({ url: item.url.slice(0, 500), title: item.title.slice(0, 200), fetchedAt: deps.now(), failed: `skipped: ${why}`.slice(0, 200), topics: [] })
+        url = skips >= MAX_SKIPS ? null : follow(untried()[0])
+        continue
+      }
+      const newsWord = deps.newsWord
+      item = { ...item, links: item.links.filter((l) => newsWord(l.title) === null) }
     }
 
     // A guessed link (a name made into an address) is not a page Merge was shown, so a later plan never starts from it.
