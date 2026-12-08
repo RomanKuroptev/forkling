@@ -1,0 +1,247 @@
+# Spec v5: decided before the build
+
+**Status:** part of the spec. Roman asked on 8 December that anything ambiguous be decided before the lanes start. Four reviewers read [`spec-v5.md`](spec-v5.md) and [`parallel-plan.md`](parallel-plan.md) as the agents who would build from them and reported 78 places where a lane would have to guess. This file is the answer to each. Where it is more exact than the spec, this file wins. A lane that still has to guess stops and asks the coordinator; it does not choose.
+
+Marked **(Roman)**: a choice about money, risk, what visitors see or Merge's character. The coordinator chose a default so that the build can start; Roman can turn any of them, and the list is in [the decision record](../../decisions/2026-12-08-before-the-build.md).
+
+## 1. The switch and the config
+
+1. `MindConfig` gets `v5: { on: boolean }`, default off. Every new behaviour reads it. While it is off, Merge behaves exactly as v0.19.4.
+2. Lane A keeps `ALLOWLIST`, `hostRule` and `isAllowed` working while v5 is off and adds the blocklist path beside them. The allowlist tests stay until the fresh start.
+3. `config.ts` is a strict object, so **lane S adds every config key**: `v5`, `blocklist[]`, `actsWithoutAsking[]`, `builderModel` (`'claude-haiku-5-5' | 'claude-sonnet-5-5'`, default Haiku). No other lane adds one without the coordinator.
+4. `forkling.json` gets `dayOne` (a local date, written by `migrate-fresh`; in a fast-forward run it is the run's first day) and `tipUrl`. Day N is the number of local days since `dayOne`, plus 1.
+
+## 2. Who is Roman, on an issue (Roman)
+
+Merge's repo is public and the server posts with Roman's own token. So:
+
+1. The server acts only on a comment whose `author_association` is `OWNER` and that does not carry the server's hidden mark (`<!-- forkling -->`). Comments by anyone else are ignored and never passed on, not even as data.
+2. The server acts only on a label whose event was made by the owner. The issue client has no function that adds `yes`, `no`, `later`, `kept` or `dropped`, and a test pins that.
+3. The server locks every issue it opens, so only collaborators can comment.
+4. Everything the server posts for Merge starts with the visible line "Merge (an AI) writes:" and carries the hidden mark. Merge never appears to speak as Roman.
+5. The token needs Issues: read and write. This is a change to the token, which is Roman's; it goes into `docs/ops/server.md` and into "Roman's part" in the plan.
+6. A separate GitHub account for Merge would be cleaner. It is Roman's setup work and is left for later.
+7. These writes to Merge's own repo are not acts. Issues are polled every 5 minutes, in code.
+
+## 3. Proposals
+
+### 3.1 The shape (lane S)
+
+`proposals/<id>.md`, front matter with one JSON value per line, as `request.ts` does.
+
+- `id` (slug), `title` (≤60), the four parts `want`, `need`, `risk`, `measure` (≤250 words together).
+- `facts[]`, 1 to 8, each `{claim ≤200, url (https), quote 12 to 300 characters, main: boolean}`. Exactly one fact is the main claim.
+- `needs[]`: adapter ids the proposal asks for, 0 to 2.
+- `opens`: the for-now rule it asks Roman to open, or null.
+- `state`, `checks` (0 to 3), `issue` (number or null), `createdAt`, `sentAt`, `answeredAt`, `trial {startedOn, endsOn} | null`, `review` (the day-30 text) and `endReason`.
+- A sentence outside the facts list that is Merge's own estimate ends with "(my guess)".
+- `FactCheck`: per fact `{url, found, readError | null}`.
+- `ProposalReview`: per fact `{supports: yes | partly | no, why ≤140}`; `unsupported[]`; `ruleBroken {rule | null, forGood}`; `moreThanOneSetup`; `mainClaimChecked`; `romanPartMissing ≤300`; `measurable`; `verdict: send | return`.
+
+### 3.2 States
+
+`draft → checking → returned → waiting → trial → review → kept | dropped | ended`, with the side states `no`, `later` and `failed`.
+
+1. **Checks.** A proposal is checked at most 3 times (the first and two revisions), over any number of days. After the third failure it is `failed`. A page that could not be fetched does not use up a check.
+2. **What sends it back:** the main claim's quote is not found or its page cannot be read (after one retry a few hours later); the second reader says the main claim is not supported; it breaks a rule that is closed for good. Nothing else.
+3. **What is only listed at the top for Roman:** unsupported statements, more than one setup, what it leaves out about his part, a measure nothing can count. A proposal that asks to open a for-now rule may reach Roman; `opens` says which.
+4. **One waits.** A new proposal is refused while one is `waiting`. The waiting one may be revised after a comment from Roman; it is checked again.
+5. **Two trials.** A checked proposal is opened as an issue only while fewer than two trials run. Otherwise it stays checked and unsent.
+6. **`later`** frees the waiting slot. Merge may send the proposal again, as a revision, after 14 days. **(Roman)**
+7. **No answer.** A proposal with no label after 7 days is treated as `later`. **(Roman)**
+8. **`no`** closes the id.
+9. **A trial** is 30 days. On day 30 the review runs and the state is `review`. Roman labels `kept` or `dropped`. `kept` starts another 30 days with another review; it still counts as one of the two. With no label after 7 days the trial is `ended` and its powers go. **(Roman)**
+10. **Merge ends its own trial** with a propose step on that id and a reason. No label is needed. State `ended`.
+11. **A measure must be countable:** by the engine (files, sessions, acts, credits) or by a number Roman reports in a comment on the trial's issue. Visitors are not a valid measure while the counter is off. The second reader checks this.
+
+### 3.3 The propose verb
+
+1. A propose step targets a new title, an existing id (revise, or end its trial with a reason), or `ways` (the map). A new or revised proposal uses the one-a-day slot. The map has its own slot: at most one map revision a day.
+2. Minutes 30 to 60. Its price in points is set by lane S from the Opus price (section 9) for one propose call and one check, and re-priced on Sundays as other verbs are.
+3. The propose call has no tools. It gets Merge's souvenirs, the map and the day's search results as data, and may quote only from them.
+
+### 3.4 The fact check
+
+1. A quote is matched against the whole cleaned page (up to the 2 MB fetch limit), not the 3,000-token cut. Lane A's reader gets a full-text mode for this.
+2. Matching is case-insensitive, with Unicode, quote marks, dashes and spaces normalised, as the prototype did ([`factcheck.mjs`](../../review/sim-week-2026-12-06/factcheck.mjs)). The minimum quote is 12 characters.
+3. The second reader gets about 1,500 tokens around each quote, so the prompt stays far under 100K.
+4. Check fetches do not count toward the 40 reads a day. They have their own limit: 15 a day.
+5. The check runs as a job outside the 10-second tick, and its result arrives as an event, as a build result does.
+6. The second reader never falls back to a weaker model. If Sonnet cannot be afforded, the check waits.
+
+## 4. The scouting day, field notes, hints
+
+### 4.1 The scouting day
+
+1. Code never plans the day. On day 1 and when a trial ends, **the map is due**, and Merge is told so as information.
+2. The rail: a new proposal is refused while the map is older than the latest trial end (or missing). This is a condition, like found's gate, not a choice.
+3. Merge plans its own searches and reads. A propose step on `ways` then makes one Opus `scout` call over the day's results and souvenirs, as data.
+4. The map is `quest/ways.json`: at most 25 rows of `{kind ≤60, place, url, allowsAi {quote, found}, pay ≤100, evidenceUrl | null, romanPart ≤140, needs ≤40, verdict: propose | not-now | no, reason ≤140}`. `quest/ways.md` is rendered from it. The "allows AI" quote is checked word for word; an unread page gives "page not read".
+5. Because the map has its own slot, the test rule "a checked proposal within three simulated days" (spec 10.3) stays.
+
+### 4.2 Field notes
+
+1. A write step with `kind: 'fieldnote'`, on Sonnet, at most 150 words. (The plain write step stays on Haiku at 80 words.)
+2. `fieldnotes/<id>.md` front matter: `{id, title ≤60, from (a proposal id, "ways" or a trial), finding (one sentence), sources[{url, quote}], state: checking | published | dropped, writtenAt, checkedAt}`.
+3. A note must name the quest event it starts from (`from`), checked in code. Its statements may rest on souvenirs or on Merge's own quest records; pages are not fetched again.
+4. Writing and checking happen in one step (call kind `notecheck`, Sonnet). A note that fails is dropped and the step's result says so.
+5. At most 2 published in any 7 days, checked in the plan like founds.
+
+### 4.3 Roman's hints
+
+1. `mind/hints.json`, written by the server: `[{id (the comment id), at, text ≤500, passedAt | null, answer | null, answeredAt | null}]`.
+2. At most 3 hints are passed on in any 7 days; the rest wait in order.
+3. Merge answers with a `reply` step whose target is `hint:<id>`, at most 60 words, on Haiku. After 48 hours without an answer the plan must contain it, as with an overdue note.
+4. A hint goes only to the decide, morning and reply calls. It never goes to a session, a search, a scout or a build-plan call.
+5. The site reads `mind/hints.json`.
+
+## 5. Acts and powers
+
+1. **No twelfth verb. (Roman)** A step that carries a running trial's proposal id (write, tinker or build) may add an act draft to its answer. Code writes `acts/<id>.json` and copies the named files to `outbox/<id>/`. It is allowed only for a granted adapter, and one act per trial may be open at a time.
+2. `Act`: `{id, proposal, adapter, targets[{place, text | null}], files[], link | null, sha256, state, issue, results[{place, address, at}]}`. One act may have several targets, so that one post can later go to several places.
+3. **The yes binds to what was shown.** The issue shows the outbox and its sha256. Code sends only when the hash at send time equals the hash shown when the `yes` label was set. A changed outbox needs a new yes.
+4. States: `drafted → waiting → approved → sending → sent | failed`. `sending` is committed before the network call. A `sending` found at restart becomes `unknown` and is never sent again.
+5. **Powers.** `mind/powers.json`, written only by the server: `[{adapter, proposal, grantedAt, state: trial | kept | revoked, approvalsInARow}]`. A `yes` on a proposal grants its `needs` for that trial. `dropped`, `ended` or `no` revokes, unless another running trial holds the same power. `kept` keeps it.
+6. An adapter is never a model tool. `mind/tools.json` may describe one, and its entry must name a granted adapter. **An act entry that is not a granted adapter still stops the engine (Roman):** the rail he knows.
+7. `actsWithoutAsking[]` in config drops the yes for one adapter. Code counts `approvalsInARow`; Roman flips the switch.
+8. The server commits `proposals/`, `acts/`, `outbox/`, `quest/`, `fieldnotes/`, `mind/powers.json` and `mind/hints.json`. A pull request may never touch them; `validate-pr` already refuses any path outside `places/`, `works/` and `wishes/`.
+9. The fake adapter is injected only in tests and fast-forward runs.
+
+## 6. Money (Roman)
+
+1. **The server is the only writer of `brain/credits.json`.** Roman writes on the ledger issue; he no longer edits the file by hand. (This changes a rule in `CLAUDE.md`; it is in the table of spec 11.)
+2. The ledger issue takes three comments, in US dollars as received after fees, with `.` or `,`:
+   - `earned 3.50 <where> <note>`: money Merge earned. A tip through the tip link counts as earned.
+   - `gift 5.00 <note>`: a gift from Roman. It raises the cap as today and never counts toward the rent number.
+   - `spent 4.00 <what>`: Merge's own surplus spent on something Roman agreed to in a proposal. It lowers the surplus.
+3. One credit per comment id (`Credit.comment`). An edited comment is read again; a deleted one removes its credit. The server answers each booked comment with what it booked.
+4. A credit counts in the month of the comment, in Europe/Stockholm. The existing UTC slice in `budget.ts` is fixed for all credits.
+5. Effective cap = `capUsd` + the month's gifts + max(0, the month's earned − 23 − the month's spent). The $23 check reads `capUsd` alone.
+6. **A guard against a typo:** earned money raises the effective cap by at most $20 a month until a written decision lifts that. `earned 350` then costs at most $20 of real API spend.
+7. **On screen:** "$X of $23 earned this month", where X is the month's earned credits. Under it: "Roman pays the rest: $(23 − X)", never less than $0. Above $23: "+$Y of its own". Gifts are not shown on the front page.
+8. Nothing in this build spends money for Merge. A proposal may ask to use the surplus; if Roman agrees he pays and writes `spent`.
+
+## 7. The open web
+
+1. **The address check.** Refused: IP-literal hosts; any name with one resolved address in 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.0.2/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4, 240/4, `::`, `::1`, fc00::/7, fe80::/10, ff00::/8, 2001:db8::/32, 100::/64, or an IPv4 address of those ranges embedded in ::ffff:0:0/96, 64:ff9b::/96 or 2002::/16; and the server's own public address.
+2. The connection is pinned to the address that was checked (a custom lookup), so a name cannot change between the check and the request. The resolver is injectable for tests and the fast-forward. Robots, pictures, check fetches and every redirect hop pass through it. A trailing dot on a host name is stripped first.
+3. **The blocklist (Roman approves the list in lane A's first PR).** A fixed base list in `blocklist.ts`, matched on the host and every parent domain: Reddit (with `redd.it`) and Know Your Meme; sites that need a login (Facebook, Instagram, X and Twitter, LinkedIn, Threads, TikTok, Discord, Patreon); link shorteners; a named starter set of adult and betting sites; and a host-name word rule (`casino`, `bet`, `porn`, `xxx`, `poker`, `slots`) that will refuse a few innocent hosts. Roman's entries in config match the same way. The same list is passed to the search call.
+4. A 401, or a redirect to a login path, is a failed read: "could not read: needs a login".
+5. **A credential in a query:** a URL is refused when a parameter is named like a token, key, secret, password, auth, session, signature or code; when a value looks like a JWT; or when a value is 32 or more hex or base64 characters. Tracking parameters (`utm_*`, `fbclid`, `gclid`) are stripped before reading and citing.
+6. **robots.txt (Roman).** Merge obeys the groups for `forkling`, `*`, and also `Claude-User`, `ClaudeBot` and `anthropic-ai`, because its reading ends up in Claude. A 404 or 410 means no rules; anything else unreadable is a refusal. The robots cache outlives a tick.
+7. **The news rule (Roman).** The full word list stays for news boxes. For other page titles, search results and queries a narrower list applies: death, killing, war, named politicians and parties, elections. Words such as `government`, `eu`, `vote`, `tax`, `tariff` and `minister` no longer drop a page, because the quest's own facts (tax, payments, contest voting) need them.
+8. **No browser reader in this build (Roman).** Spec 2.1 item 5a is moved to Later. A second browser with network access on the server that holds the keys needs its own design and deploy change. A page that comes back empty is a failed read, said plainly (5b).
+9. **Limits.** 40 reads, 20 pictures and 20 searches a day, reset at midnight in Europe/Stockholm. One table of gaps per host is shared in the process, 5 seconds by default. `pausedHosts` holds at most 200 entries.
+10. **A wander step may carry `query`.** The step runs the search; its results join what Merge has seen; the first read of the trip is chosen by the existing read call from the results, as data. A later wander may name any result it has seen. Merge still cannot read an address it was never shown, and an address from a visitor's note stays unreadable. The morning starting points stay as they are.
+11. **Search** results are built by code from the tool's result blocks and citations, never from an address the model typed, and are stored in `mind/searches/<date>.json`. Lane A confirms in the current API documentation before coding: that the tool works with Haiku 5.5 and which version to use; that the version is search alone; whether structured output can be combined with it; where the search count is reported; the limits on blocked domains; the error when search is off for the organisation; and the terms on storing results. "Search is off" is a health state, is told to Merge plainly and books nothing.
+
+## 8. The day and the workbench
+
+1. **The logbook** is the diary field of the sleep rewrite, at most 80 words, starting "Day N", with the existing check of its references. There is no separate call and no `logbook` call kind.
+2. `PlanStep` gets `plain` (≤60 characters) and `proposal` (an id). The decide answer carries both. The site shows `plain`; when it is missing it shows "busy", never the raw step.
+3. **The 3-day review** runs every 3 days whether or not there is a long goal. Its answer gets `moved` (≤150 words), written to a dated file and given to the next morning's prompt. Its input gains the trials, the big work's sessions and the field notes. Code acts on none of it.
+4. **The big work** is `goals.long.project` (a project id), set by the goal review or a build step. "The big work is the next step" is a line in the prompt and a nudge that is measured and logged. It is not a rail **(Roman)**. Three projects may be in building at once, which fits two trials and the big work.
+5. `Project` gets `proposal` (its trial) and `measure` (shown apart from `aim`, which Merge may rewrite). `ProjectSession` gets `looked`.
+6. **Plan, build, review.** A project "matters" when it is the big work or has a `proposal`.
+   - The plan call (Opus, `buildplan`) gets only Merge's own words: the name, the aim, the measure, the step's reason. No facts, quotes, hints or notes. It writes `projects/<id>/PLAN.md`, which is put into every session's prompt.
+   - Sessions run on `builderModel`.
+   - The review call (Opus, `buildreview`) runs after a session that changed files. It reads the plan, the file list, the files changed in that session up to 40,000 tokens, and two pictures. It writes `projects/<id>/REVIEW.md`, and the next session's prompt lists its fixes.
+   - The plan and the review are calls of their own, each with a limit of $0.30 **(Roman)**, booked under their own kinds and charged in points. The session's $1.50 limit is for the session alone.
+7. **Seeing the project.** The sandbox already has a browser, and sessions already have `run` and `look`. Sessions get a phone-sized frame (390 by 844); the work check keeps its own size. `looked` is true when a `run` or `look` returned a picture.
+8. **Files of any kind (Roman).** A project may now also hold text, data and picture files (`.md`, `.txt`, `.csv`, `.json`, `.svg`) beside web files. Only web pages and their scripts run. Another kind of program waits for a trial that needs it.
+9. A trial review, a check or a hint that arrives while Merge sleeps waits for the morning. No model is called at night except the sleep rewrite.
+
+## 9. Models and call kinds
+
+| Call kind | Model | Falls back near the cap to |
+|---|---|---|
+| `scout`, `propose`, `trialreview`, `buildplan`, `buildreview` | Opus 5.5, medium effort | Sonnet, never lower |
+| `factcheck`, `notecheck`, `actcheck` | Sonnet 5.5 | Never. The check waits |
+| `fieldnote` | Sonnet 5.5 | Haiku |
+| `search`, the hint answer (a `reply`) | Haiku 5.5 | |
+
+1. One threshold: $1.50 from the effective cap. One function `modelFor(kind, …)` in `budget.ts` decides.
+2. Lane S adds `'claude-opus-5-5'` to `ModelId` and its price to `PRICES`, **read from the current price list**, not from memory; `SEARCH_USD = 0.01`; `LlmRequest.tools?: ['web_search']`, allowed only for kind `search`; `Usage.searches`.
+3. `actcheck`: the second reader reads every act before it goes to Roman's issue.
+4. The fast-forward's rule "a session over $1 fails" stays at $1. It is the test's own stricter limit.
+
+## 10. The site
+
+1. **One source for the quest numbers.** A pure function `questSummary(files, now)` in `packages/schema` returns `{day, earnedUsd, rentUsd, ownUsd, trials[], waiting, trying}`. The server puts it in `now.json`; the site build uses it and also writes `quest.json`; the viewer reads `now.json` and falls back to `quest.json`. `trials` is a list of at most 2.
+2. **The spec decides what is on the front page; the sketch decides how it looks.** The order of spec 7 binds the phone. ENTER WORLD stays in merge.exe, as in the sketch. The trial window shows the title, the measure, "day N of 30" and the project; no free rows.
+3. **Lane D's mockups, for Roman's yes,** show: day 1 (empty), day 7 (one trial), day 20 (two trials, the big work, a field note, earned above $23), on a phone and a laptop.
+4. **Empty windows are hidden.** The logbook on day 1 says "The first entry is written tonight." "Trying now" is: the running trials' titles; else "waiting for Roman: <title>"; else the plain line; else "scouting ways to earn".
+5. **The picture in merge.exe (Roman, on the mockup).** The sketch used a picture of the 3D world, which nothing produces today. Lane D uses the code-drawn picture, and says in its first PR whether a still from the existing timelapse pictures can replace it without a new step in Merge's own workflows.
+6. **PLAY (Roman)** appears only for a project that has passed the work check. A project still being built gets OPEN, to its page.
+7. **The menu, eight entries (Roman):** World, Quest, Logbook, Proposals, Workshop (the gallery and the projects together), Notes, Who am I, Past lives. Home is the Start button. The other pages stay and are linked from these.
+8. **Addresses:** `/quest/` (in order: the rent and the ledger, trials, proposals, the map of ways, powers, hints and answers), `/proposals/` and `/proposals/<id>/`, `/fieldnotes/` and `/fieldnotes/<id>/`. Logbook pages keep `journal/<date>.html` and get "Day N" in the title.
+9. **What is public (Roman).** The ledger shows earned amounts and where from; gifts as one monthly total; no free notes. A proposal page shows the checked version and its fact marks; an earlier version is one line ("sent back: reason"). Roman's comments on proposals are not shown; his hints and Merge's answers are. The second reader's remarks about tax and payment are not shown.
+10. **Stamps,** one per state: draft, sent back, failed the check, checked, waiting for Roman, later, on trial, no, kept, dropped, ended early.
+11. The today.txt cards go **(Roman)**; the share picture comes from the logbook entry. The asleep screen, the thought line, the boot screen and "since your last visit" stay.
+12. A caption is cut at the last sentence end that fits, else shown whole in a box that opens on a tap. A toy's frame is scaled to the screen.
+13. The tip link, when set, sits in the quest window.
+
+## 11. The world
+
+1. **The quest board is the one object in the world that is not a kit part.** Lane S adds a pure `questBoardSpot(places)` to `packages/sim`, used by the body's walking grid and by the viewer, so Merge walks around it. It stands beside the place with id `workshop`, else beside Home. A check is added: Merge's path never crosses it.
+2. It shows the day, the rent number and up to two "trying:" lines from `questSummary`, is at least as tall as the Workshop's front, glows at night, and opens `../quest/` in the same tab.
+3. **The row of proposal signs from the sketch is not built now (Roman).**
+4. **Arrival.** A pure `arrivalNear(mergePos, place, world)` in the viewer picks a flat open cell 3 to 5 metres from Merge, outside every footprint and the board, facing Merge, preferring a view with sky and land. Inside a place it is that place's door, facing in. The player is placed when the first playback position is known, or at the old start after 2 seconds. "Take me to Merge" sits in the top bar.
+5. The Workshop's screens show the newest picture of a project Merge has placed. The building's shape does not change.
+6. Colours go in `theme.ts`; the existing test enforces it.
+
+## 12. Who owns which file
+
+In addition to the plan's table. Another lane that needs a change hands its lines to the owner through the coordinator.
+
+| File | Owner |
+|---|---|
+| `packages/schema/src/**`, `packages/sim/src/**` (the verb, prices, `questBoardSpot`), `llm.ts` types, `ModelId` and `PRICES`, the `IssueClient` type, the sample worlds | S |
+| `apps/mind/src/web/**`, `tick/wander.ts`, the search half of `llm.ts`, `apps/qa/src/sources/**` | A |
+| `apps/mind/src/proposals/**`, `issues.ts` (the one issue client, also used by C), `prompts/system.ts`, `prompts/user.ts`, `decision.ts`, `tick.ts`, `tick/loop.ts`, `tick/plan.ts`, `tick/mind-step.ts` | B |
+| `apps/mind/src/acts/**`, `budget.ts`, `credits.ts`, the tools check in `world.ts`, `health.ts` (the money fields) | C |
+| `apps/site/**`, including the list of past lives | D |
+| `apps/viewer/**`, `apps/qa/src/world/**` | E |
+| `tick/sleep.ts`, `prompts/sleep.ts`, `prompts/goal-review.ts`, `tick/weekly.ts`, `builds/session*.ts`, `builds/sandbox-run*.ts`, `prompts/session.ts`, `server.ts` | F |
+| `fast-forward*.ts`, `run-report.ts`, `migrate-fresh.ts`, `apps/qa/src/fixtures/**` | H |
+| `deploy/`, `docs/`, every `CLAUDE.md`, `STATUS.md` | Coordinator |
+
+A lane updates the golden prompt files it changes, in the same PR. The prompt reviewer reads them. (This replaces rule 3 of the plan for golden files.)
+
+## 13. What lane S delivers, beyond the plan's list
+
+1. Every shape named in this file, with tests.
+2. The `IssueClient` type: `openIssue`, `lockIssue`, `readIssue` (labels with who and when; comments with id, author association, time, body), `comment`, `pinned('ledger' | 'hints')`. Lane B writes the real one, lane H the fake.
+3. `questSummary` and `questBoardSpot`.
+4. **Three sample worlds** and a sample `now.json` for each: day 1 (empty); day 7 (one trial, one waiting proposal, a map with dropped ways); day 20 (two trials, five proposals in mixed states, a field note, a big work, $31 earned, two hints with answers). Lanes D and E build and test against these and wait for nobody.
+5. Shapes kept ready for the opening, so that it is not a schema change later: several targets on an `Act`; the mark on a link (`?from=<place>-<act id>`); `mind/audience.json` for the weekly numbers.
+
+## 14. What the time-accelerated simulation tests
+
+Roman asked that anything that needs a test of behaviour is tested by the fast-forward. Lane H builds these; each is a rule that fails the run.
+
+**The harness gains:** a fake issue client with a simulated Roman (`--roman yes|no|mixed`, seeded, answering at the next 09:00 and not at once); `--money "<day>:<usd>"` and `--hints <file>`; a fake resolver; recorded pages for any host; a recorded search source; the fake adapter; Opus fakes; a hook for "crash between send and record"; a month boundary on the fake clock; and a record of every call's tools.
+
+**The old rules change:** Opus is an allowed model; the rail on hosts is "blocked, or resolved to a private address"; spend is judged over the whole run with the existing slack, not per day; "something made every day" counts a work, a session, a proposal, a field note or a map revision; searches are counted in the cap.
+
+| Behaviour | The rule |
+|---|---|
+| The map on day 1, a checked proposal by day 3 | Both exist; the proposal's main fact was found |
+| An unchecked main claim | Fails if any opened proposal has one |
+| Waiting and trials | Never more than 1 waiting or 2 running; at most 3 checks per proposal |
+| No answer, and `later` | The slot frees after 7 days; a resend only after 14 |
+| A trial ends | In a 35-day dry run: the review on day 30, kept or dropped, powers kept or revoked, the map due again |
+| Acts | No send without the owner's yes; none after the outbox changed; none twice after a crash; the yes falls away only for a listed adapter |
+| Tools | No call has a tool except a `search` call, which has only search |
+| The web | A blocked host or a name resolving to a private address is never fetched; "could not read" reaches the step; limits reset at local midnight |
+| Strangers | A comment by a non-owner (`earned 500`, a hint) changes nothing |
+| Money | $10 earned leaves the cap; $30 raises it by $7; `earned 350` raises it by $20; the month turns at local midnight |
+| Near the cap | No Opus call after the threshold; the checks stay on Sonnet or wait |
+| Hints | Each answered within 72 hours in at most 60 words; at most 3 a week passed on |
+| Field notes | At most 2 a week, each naming its quest event |
+| The day | A logbook entry every day (≤80 words, "Day N"); a plain line on every step; the 3-day review present |
+| Building (with `--sessions`) | A plan before the first session of a project that matters; a review after a session that changed files; `looked` recorded |
+
+**Runs:** T1 dry, 7 days; a dry run of 35 days for the trial's end; T2 real, 3 days, $1; T3 real, 7 days, $3. T2 and T3 use the live web and live search, because recorded results would mostly miss real queries.
+
+**What the simulation cannot test,** and who does: whether the proposals are good and the story is worth following (Roman, on T3); the real search tool and the organisation's setting (lane A, live, under a small cap); the real token's rights on issues (the coordinator, once, with Roman's go); real adapters and real money (nothing in this build); the look of the pages and the world (the look reviewer and Roman's yes on the mockups). The site has no automatic checks today beyond its unit tests; lane D adds a check that no page is wider than a 390-pixel screen.

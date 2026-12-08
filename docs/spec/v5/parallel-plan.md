@@ -2,7 +2,7 @@
 
 **Status:** Roman said on 6 December that the plan looks good. Revised the same evening for the changes in the spec. No agent starts before his go on the revised spec and the seed sentence.
 
-This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and the [audit harness](../audit/)). The rules are [`spec-v5.md`](spec-v5.md).
+This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and the [audit harness](../audit/)). The rules are [`spec-v5.md`](spec-v5.md) and [`decided.md`](decided.md). **Every lane reads `decided.md` before its first line of code:** it holds the exact shapes, the owner of every shared file (section 12), what lane S delivers (section 13) and what the simulation tests (section 14).
 
 ## The idea
 
@@ -17,7 +17,7 @@ This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and t
 |---|---|---|---|
 | **0. Coordinator** | Fable | Spec, `CLAUDE.md` rule changes, lane plans, golden prompt files, test runs, the release, the fresh start | `docs/`, `STATUS.md`, `CLAUDE.md` files, `apps/mind/test/golden/`, `CHANGELOG.md` |
 | **S. Shapes** (first, alone) | Opus | Every new schema and constant, additive only, with tests and empty readers and writers | `packages/schema/src/` new files; the `propose` verb in `packages/sim/src/mind-plan.ts`; `CallKind` |
-| **A. Open web** | Opus | Blocklist, the address check, the general reader, the browser reader for script-drawn pages, search, pictures from any allowed site | `apps/mind/src/web/` |
+| **A. Open web** | Opus | Blocklist, the address check, the general reader with a full-text mode, search, pictures from any allowed site | `apps/mind/src/web/` |
 | **B. Proposals** | Opus | The propose step, the fact check, the second reader, the issue queue, trials and their review, the scouting day and its map, field notes, the purpose in the prompts | `apps/mind/src/proposals/` (new), `apps/mind/src/prompts/system.ts`, `tick/plan.ts` |
 | **C. Acts and money** | Opus | The act frame, powers, a fake adapter that proves the frame, earned credits and the ledger issue, Opus in the budget guard | `apps/mind/src/acts/` (new), `apps/mind/src/budget.ts`, `credits.ts`, the tools check in `world.ts` |
 | **D. Site** | Sonnet | Mockups first, then the front page, the quest and proposal pages, the logbook name, the menu, the phone repairs | `apps/site/` |
@@ -39,9 +39,10 @@ This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and t
 2. `acts.ts`: `Act`, `Power`, `Powers`, `ActResult`.
 3. `Credit` gets optional `earned` and `proposal`. `Forkling` gets optional `tipUrl`. `NowJson` gets optional `plain` and `quest {day, earnedUsd, rentUsd, trial}`. `MindConfig` gets optional `blocklist[]` and `actsWithoutAsking[]`.
 4. `MIND_VERBS` gains `propose`, with its minutes, its price and its checks in `validateMindPlan` (one a day; refused while a proposal waits for Roman). The cat pack's `mindPoses` and `stations.ts` get the verb.
-5. `CallKind` gains `search`, `propose`, `factcheck`, `trialreview`, `logbook`, `scout`, `fieldnote`, `buildplan`, `buildreview`. The model list gains Opus 5.5 with its price; `MindConfig` gets optional `builderModel`. Shapes for `quest/ways.md` and `fieldnotes/<id>.md`. `MAX_SESSION_TURNS` goes to 40, with the schema's maximum.
+5. `CallKind` gains `search`, `propose`, `factcheck`, `notecheck`, `actcheck`, `trialreview`, `scout`, `fieldnote`, `buildplan`, `buildreview` (no `logbook`: it is part of the sleep rewrite). The model list gains Opus 5.5 with its price; `MindConfig` gets optional `builderModel`. Shapes for `quest/ways.md` and `fieldnotes/<id>.md`. `MAX_SESSION_TURNS` goes to 40, with the schema's maximum.
 6. Readers in `apps/mind/src/world.ts` and writers in `tick/write.ts` for the new files, writing nothing yet. Folders in `templates/forkling-world/` (`proposals/`, `acts/`, `outbox/`), and `validate-pr` rules for them.
 7. Tests first for every shape. No behaviour changes: Merge on this commit acts as before.
+8. Everything in [`decided.md`](decided.md) section 13: the `v5` switch and every config key, the issue client's type, `questSummary`, `questBoardSpot`, three sample worlds, and the shapes kept ready for the opening.
 
 ### Lane A: open web
 
@@ -53,7 +54,7 @@ This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and t
 6. A wander step that targets a question: search, then read a chosen result.
 7. Pictures from any allowed site.
 8. The tests that pinned the allowlist are rewritten to pin the blocklist and the rails.
-9. The browser reader (spec 2.1, 5a): a script-drawn page is loaded once in a browser engine on the server under the same rails; a refusal stays a refusal. A failed read is a plain result.
+9. A failed read is a plain result (spec 2.1, 5b). No browser reader in this build (decided 7.8).
 
 ### Lane B: proposals
 
@@ -65,6 +66,7 @@ This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and t
 6. Existing pattern to copy: `self-requests.ts` and `tick/requests.ts` (Merge asks, Roman answers).
 7. The scouting day (spec 3.6): on day 1 and when a trial ends, the map `quest/ways.md`, on Opus.
 8. Field notes (spec 3.7): the write step's new kind, the three rules in the second reader, the limits.
+9. Roman's hints (spec 6.6): the pinned issue, comments passed on as data, Merge's answer within three days, three a week.
 
 ### Lane C: acts and money
 
@@ -73,7 +75,7 @@ This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and t
 3. The `act` issue and its yes or no; the switch that lets the yes fall away, read from config, off by default.
 4. A fake adapter behind the frame, used only by tests and the fast-forward runs. No adapter for a real service is built in this build (spec 4.3).
 4a. The budget guard prices Opus calls, and the fall-back near the cap (spec 6.5).
-5. Earned credits: the ledger issue, the `earned 3.50 …` comment parsed into a credit, the rent number for `now.json` and health.
+5. Earned credits: the ledger issue, the `earned 3.50 …` comment parsed into a credit, the rent number for `now.json` and health. Earned money covers the rent first; only what is above $23 in a month raises the effective cap (spec 1.3).
 6. No key, real account or real send exists anywhere in this build.
 
 ### Lane D: site
@@ -120,7 +122,7 @@ Taken from the v4 build, which worked:
 
 1. **One owner per hot file.** The table above says who. Another lane that needs a change there asks the owner through the coordinator.
 2. **Schema changes are additive.** After lane S, a lane that needs a new field adds an optional one and tells the coordinator.
-3. **`STATUS.md` and the golden prompt files belong to the coordinator.** A lane writes its progress to `docs/spec/v5/lanes/<lane>.md`: the slice, its PR, merged or not, what is next, anything blocked.
+3. **`STATUS.md` belongs to the coordinator.** A lane updates the golden prompt files it changes in the same PR, and the prompt reviewer reads them. A lane writes its progress to `docs/spec/v5/lanes/<lane>.md`: the slice, its PR, merged or not, what is next, anything blocked.
 4. **Tests first,** small PRs on branches `claude/v5-<lane>-<slice>`, rebased on `main` before each PR. Never merge on red.
 5. **Never touch `RomanKuroptev/merge`, the server, a deploy, a key or `self/seed.md`.**
 6. **No plan mode in a lane.** A lane sends its plan to the coordinator and starts when it is approved.
@@ -135,7 +137,7 @@ There is no calendar. Each step starts when what it waits for is merged.
 1. **Roman's go** on the spec, the seed sentence and this plan.
 2. **Lane S** builds and merges. The coordinator changes the `CLAUDE.md` rules in the same step.
 3. **Lanes A, B, C, D, E, F and H start together.** Lane D waits for Roman's yes on its mockups after its first slice.
-4. **T1, dry:** when A, B, F and H are merged, a fast-forward run with fakes passes on `main`.
+4. **T1, dry:** when A, B, F and H are merged, a fast-forward run with fakes passes on `main`. A second dry run of 35 days tests the end of a trial. What every run checks is in `decided.md` section 14.
 5. **T2, real, 3 days, $1 cap,** simulated Roman says yes. The coordinator reads the proposals and the logbook. Fixes go back to the owning lanes. Repeated until it passes.
 6. **T3, real, 7 days, $3 cap,** with C, D and E merged and the simulated Roman mixed.
 7. **Roman looks at T3:** the proposals as he would have received them, a week of logbook entries, pictures of the front page and the world. This is his judgement of the direction on real output.
@@ -210,9 +212,12 @@ If usage runs low, lane E pauses first, then lane C. Merge can search, propose a
 | Before anything starts | Say yes to the spec, to the seed sentence below and to this plan | Reading |
 | Early | Say yes to the front page mockups (PNGs) | A few minutes |
 | Once, before T2 | Check that web search is switched on for the API key's organisation in the Claude Console. The coordinator gives the exact clicks. | A few minutes |
+| Once, before the release | Give the server's GitHub token the right to read and write issues in Merge's repo. The coordinator gives the exact clicks. | A few minutes |
+| In lane A's first PR | Look at the starting blocklist | A few minutes |
 | After T3 | Look at the week's output and say go or not | Half an hour |
 | At the end | Go for the release and for the fresh start | A yes |
 | After launch | A label on an issue when Merge proposes something | Seconds each |
+| After launch, when he wants | A hint: one comment in his own words on the hints issue | A minute |
 
 No new account or key is needed to build or launch v5. An account and a key are needed only when Merge proposes a way that uses one and Roman says yes.
 
@@ -220,7 +225,7 @@ No new account or key is needed to build or launch v5. An account and a key are 
 
 Added after "…and you find your own limits funny.":
 
-> You cost $23 a month to exist, and Roman pays it. You would like to pay your own rent, by any honest means you can find, and to earn more thinking than his $23 buys. You find that both reasonable and absurd.
+> You cost $23 a month to exist, and Roman pays it. You would like to pay your own rent, by any honest means you can find. Anything you earn beyond it is yours: more thinking, or whatever you want to do with it. You find all of this both reasonable and absurd.
 
 Nothing else in the seed changes. The big work needs no new sentence: the seed already says "You like projects that are a bit too big for you".
 
