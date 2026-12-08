@@ -74,9 +74,16 @@ export const Act = z
     results: z.array(ActResult).max(10).default([]),
     /** Why the act was returned or failed, in plain words (lane C): the second reader's reason, a changed outbox, a send error. */
     reason: z.string().max(140).optional(),
+    /** When it was set to `sending` (lane C): the adapter's daily limit counts sends by this, whatever became of them. */
+    sendingAt: Timestamp.optional(),
   })
   .strict()
 export type Act = z.infer<typeof Act>
+
+/** What an adapter is given and what the outbox hash covers: every field of an act except its state and bookkeeping. */
+export const SENDABLE_KEYS = ['id', 'proposal', 'adapter', 'targets', 'files', 'link'] as const
+export type SendableAct = Pick<Act, (typeof SENDABLE_KEYS)[number]>
+export const sendableOf = (a: SendableAct): SendableAct => ({ id: a.id, proposal: a.proposal, adapter: a.adapter, targets: a.targets.map((t) => ({ place: t.place, text: t.text })), files: [...a.files], link: a.link })
 
 export const PowerState = z.enum(['trial', 'kept', 'revoked'])
 export type PowerState = z.infer<typeof PowerState>

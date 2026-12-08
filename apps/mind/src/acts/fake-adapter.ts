@@ -1,5 +1,5 @@
-import type { Act, ActResult } from '@forkling/schema'
-import type { Adapter, OutboxFile } from './adapter.ts'
+import type { ActResult, SendableAct } from '@forkling/schema'
+import { AdapterRefused, type Adapter, type OutboxFile } from './adapter.ts'
 
 /**
  * The fake adapter (spec v5 4.3, decided 5.9): it proves the frame and sends nothing anywhere. Only tests and fast-forward runs import it
@@ -8,10 +8,11 @@ import type { Adapter, OutboxFile } from './adapter.ts'
  */
 export interface FakeAdapter extends Adapter {
   /** Every send, in order: the act, the file paths and whether a key was given. */
-  sent: { act: Act; files: string[]; hadKey: boolean }[]
+  sent: { act: SendableAct; files: string[]; bytes: Uint8Array[]; hadKey: boolean }[]
 }
 
-export function fakeAdapter(o: { failWith?: string; at?: () => string } = {}): FakeAdapter {
+/** `failWith` throws a plain error (it may have gone out: `unknown`); `refuseWith` throws `AdapterRefused` (it did not: `failed`). */
+export function fakeAdapter(o: { failWith?: string; refuseWith?: string; at?: () => string } = {}): FakeAdapter {
   const sent: FakeAdapter['sent'] = []
   return {
     id: 'fake',
@@ -20,9 +21,10 @@ export function fakeAdapter(o: { failWith?: string; at?: () => string } = {}): F
     keyEnv: null,
     check: () => null,
     sent,
-    async send(act: Act, files: readonly OutboxFile[], key: string | null): Promise<ActResult[]> {
+    async send(act: SendableAct, files: readonly OutboxFile[], key: string | null): Promise<ActResult[]> {
+      if (o.refuseWith) throw new AdapterRefused(o.refuseWith)
       if (o.failWith) throw new Error(o.failWith)
-      sent.push({ act, files: files.map((f) => f.path), hadKey: key !== null })
+      sent.push({ act, files: files.map((f) => f.path), bytes: files.map((f) => f.bytes), hadKey: key !== null })
       const at = o.at ? o.at() : new Date().toISOString()
       return act.targets.map((t) => ({ place: t.place, address: `fake://${t.place}/${act.id}`, at }))
     },

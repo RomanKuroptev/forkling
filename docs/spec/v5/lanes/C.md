@@ -8,7 +8,7 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 |---|---|---|---|
 | 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | #513 | merged |
 | 2. The ledger issue and the money in health | `claude/v5-C-ledger` | #522 | open, waiting for the safety review |
-| 3. The act frame and powers, the tools check | `claude/v5-C-acts` | (this PR) | open, waiting for the safety review |
+| 3. The act frame and powers, the tools check | `claude/v5-C-acts` | #527 | safety findings 1 to 5 fixed; waiting for the review again |
 | 4. The act queue and the send | `claude/v5-C-send` | | (safety review) |
 
 ## The Opus price (decided 9.2)
@@ -41,20 +41,23 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
   - The frame's own ceiling is `FRAME_LIMITS`.
   - `adapterKey(adapter, env)` reads only the variable the adapter names, at send time. The key never reaches a file, a prompt or a message.
 - `acts/fake-adapter.ts` is the fake (`id: 'fake'`). It records its sends and makes `fake://<place>/<act id>`. A test pins that no file in `src/` imports it, except the fast-forward files.
-- `acts/hash.ts`, `outboxHash`:
-  - It hashes the adapter, the places and their texts, the link, the list of files and every file in `outbox/<id>/` with its bytes' sha256.
+- `acts/hash.ts`:
+  - `readOutbox(dir, act)` reads `outbox/<id>/` once: the act's files with their bytes, and every file there with its bytes' sha256. A link anywhere (`outbox/`, the act's folder, anything in it) refuses it.
+  - `hashOf(act, snapshot)` hashes `sendableOf(act)` (id, proposal, adapter, places and texts, files, link: everything the adapter is given) and the listing. `outboxHash(dir, act)` is the hash on disk now, or null when the outbox cannot be read safely.
   - A file slipped into the outbox folder changes the hash. So does a missing file.
-  - The act's state, issue and results are not part of it.
+  - The act's state, issue, results and reason are not part of it.
 - `acts/powers.ts`:
-  - `syncPowers` is pure: a proposal in trial or review gives `trial`, `kept` gives `kept`, and anything else (or a proposal that is gone) gives `revoked`.
+  - `syncPowers` is pure. Powers come only from the proposal's `granted` (the needs as they stood at Roman's yes), never from `needs`. In trial or review gives `trial`, `kept` gives `kept`; anything else, a proposal that is gone, or an adapter no longer in `granted` gives `revoked`.
   - A power is one adapter for one proposal, so another running trial keeps the adapter granted.
   - A revoked power never comes back on its own.
-  - `syncPowersStep(dir, nowIso)` reads the proposals and writes `mind/powers.json` when it changes.
+  - `syncPowersStep(dir, nowIso)` reads the proposals and writes `mind/powers.json` when it changes. It does nothing while v5 is off.
 - `acts/draft.ts`, `draftAct({dir, proposal, draft, adapters, nowIso})`:
+  - It refuses everything while v5 is off.
   - The proposal must be a running trial.
   - The adapter must be one of the engine's and granted **for that trial**.
   - Each trial may have one open act (drafted, waiting, approved or sending).
-  - Files come only from `projects/`, `works/`, `art/`, `fieldnotes/` and `notebook/`, as plain paths with no dot folders.
+  - Files come only from `projects/`, `works/`, `art/`, `fieldnotes/` and `notebook/`, as plain paths with no dot folders. Every part of the path is looked at with `lstat`, a link anywhere refuses it, and the real path must stay inside the world.
+  - A place's text, or a file that decodes as text, that `claimsHuman` refuses it.
   - The frame's and the adapter's limits hold, and so does the adapter's `check` on the real bytes.
   - It writes `acts/<proposal>-<n>.json` and the outbox with its hash. A refusal says why and leaves nothing behind.
 - `readTools(dir, {adapters})` in `world.ts`:
@@ -73,12 +76,16 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
 - **Lane B, `decision.ts`, the act draft:** the answers of a write, tinker or build step get an optional field `act`, allowed only when the step carries `proposal`:
   `act: z.object({ adapter: AdapterId, targets: z.array(ActTarget).min(1).max(10), files: z.array(z.string().max(200)).max(20), link: z.string().max(500).nullable() }).strict().nullable().optional()`
   (`AdapterId` and `ActTarget` come from `@forkling/schema`). When the answer has one, call `draftAct({ dir: t.dir, proposal: step.proposal, draft: answer.act, adapters: t.deps.adapters ?? {}, nowIso: t.nowIso })` and put `reason` into the step's result when it is refused. The act issue is slice 4's.
+- **Lane B, the proposal queue, `granted`:** when the code reads Roman's `yes` on a proposal issue and moves it to `trial`, it also writes `granted: [...proposal.needs]` in the same write, and never changes `granted` after that (a send-back or edit later does not touch it). Powers are granted only from `granted`. `Proposal.granted` is a new optional schema field (lane C, below).
 - **Callers of the v5 kinds (lanes A, B and F):** take the model from `modelFor(kind, t.budget, t.credits)`. Do not name it. The answer to a hint is a `reply` on Haiku (decided 4.3), and its caller names Haiku.
 
 ## Schema additions
 
 - `Act.reason` (optional, ≤140), added in slice 3 as the coordinator approved: why an act was returned or failed.
 - `Health.spend.quest` arrives with slice 2 (#522).
+- `Proposal.granted` (optional, up to 2 adapter ids), added in slice 3 for safety finding 4: the needs at Roman's yes. `formatProposal` leaves it out while it is unset, so older files read and write as before.
+- `SENDABLE_KEYS`, `SendableAct` and `sendableOf` in `acts.ts`: the fields an adapter is given and the hash covers.
+- `Act.sendingAt` (optional): when the act was set to `sending`; the daily limit counts by it.
 
 ## Chosen by lane C
 
@@ -90,3 +97,4 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
 - `unknown` counts as a closed act: it never blocks a new draft, and it is never sent again.
 - The frame's ceiling is 10 places, 20 files, 10 MB and 10 sends a day. Each adapter may set lower limits.
 - An adapter is granted for an act only through a power held by **that** trial, not by any trial.
+- A file that is not UTF-8, or holds a NUL, is not read for `claimsHuman`: it is not words.
