@@ -6,9 +6,9 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 
 | Slice | Branch | PR | State |
 |---|---|---|---|
-| 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | (this PR) | open |
-| 2. The ledger issue and the money in health | `claude/v5-C-ledger` | | next (safety review) |
-| 3. The act frame and powers, the tools check | `claude/v5-C-acts` | | (safety review) |
+| 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | #513 | merged |
+| 2. The ledger issue and the money in health | `claude/v5-C-ledger` | #522 | open, waiting for the safety review |
+| 3. The act frame and powers, the tools check | `claude/v5-C-acts` | (this PR) | open, waiting for the safety review |
 | 4. The act queue and the send | `claude/v5-C-send` | | (safety review) |
 
 ## The Opus price (decided 9.2)
@@ -34,19 +34,59 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
 - `readMoney(dir)` in `credits.ts` gives the plain list unless `mind/config.json` parses and has `v5.on`. With v5 on, it adds `forkling.json`'s time zone.
 - `builds/complete.ts` now reads `readMoney`, a one-line swap approved by the coordinator.
 
+## What slice 3 does
+
+- `acts/adapter.ts` defines the `Adapter` interface:
+  - `{id, describe, limits {maxTargets, maxFiles, maxBytes, perDay}, keyEnv, check, send}`.
+  - The frame's own ceiling is `FRAME_LIMITS`.
+  - `adapterKey(adapter, env)` reads only the variable the adapter names, at send time. The key never reaches a file, a prompt or a message.
+- `acts/fake-adapter.ts` is the fake (`id: 'fake'`). It records its sends and makes `fake://<place>/<act id>`. A test pins that no file in `src/` imports it, except the fast-forward files.
+- `acts/hash.ts`, `outboxHash`:
+  - It hashes the adapter, the places and their texts, the link, the list of files and every file in `outbox/<id>/` with its bytes' sha256.
+  - A file slipped into the outbox folder changes the hash. So does a missing file.
+  - The act's state, issue and results are not part of it.
+- `acts/powers.ts`:
+  - `syncPowers` is pure: a proposal in trial or review gives `trial`, `kept` gives `kept`, and anything else (or a proposal that is gone) gives `revoked`.
+  - A power is one adapter for one proposal, so another running trial keeps the adapter granted.
+  - A revoked power never comes back on its own.
+  - `syncPowersStep(dir, nowIso)` reads the proposals and writes `mind/powers.json` when it changes.
+- `acts/draft.ts`, `draftAct({dir, proposal, draft, adapters, nowIso})`:
+  - The proposal must be a running trial.
+  - The adapter must be one of the engine's and granted **for that trial**.
+  - Each trial may have one open act (drafted, waiting, approved or sending).
+  - Files come only from `projects/`, `works/`, `art/`, `fieldnotes/` and `notebook/`, as plain paths with no dot folders.
+  - The frame's and the adapter's limits hold, and so does the adapter's `check` on the real bytes.
+  - It writes `acts/<proposal>-<n>.json` and the outbox with its hash. A refusal says why and leaves nothing behind.
+- `readTools(dir, {adapters})` in `world.ts`:
+  - With v5 off, or a config that does not parse, every act entry stops the engine, as before.
+  - Under v5, an act entry passes only when its id is an engine adapter **and** is granted. In production no adapters are passed, so a real act entry still stops the engine.
+  - `readWorld` passes `{adapters}` on.
+
 ## Needs from other lanes
 
 - **Lane B, `tick/context.ts:149`:** `credits: readonly Credit[]` becomes `credits: Money` (`import type { Money } from '../budget.ts'`). After that, lane C swaps `readCredits(dir)` for `readMoney(dir)` in `readWorld`, with `WorldFiles.credits: Money`. Asked of the coordinator; until then readWorld is unchanged.
 - **Lane B, `serve.ts:146`:** `readCredits(dir)` becomes `readMoney(dir)`, imported from `./credits.ts`.
 - **Lane F, `builds/session-job.ts:53`:** `readCredits(dir)` becomes `readMoney(dir)`, imported from `../credits.ts`.
+- **Lane B, `tick/v5-seams.ts`:** replace `export type AdapterSeam = unknown` with `export type { Adapter as AdapterSeam } from '../acts/adapter.ts'`, or point `TickDeps.adapters` at `Adapters` from `../acts/adapter.ts`.
+- **Lane B, `tick/create.ts`:** `readWorld(dir, monthFor)` becomes `readWorld(dir, monthFor, { adapters: deps.adapters })`, so a granted fake passes the stop in a fast-forward run.
+- **Lane B, powers:** `{module: 'acts/powers.ts', function: 'syncPowersStep', list: V5_INTAKE, position: after the step that writes the proposal states from Roman's labels}`. Call it as `syncPowersStep(t.dir, t.nowIso)`; it returns whether `mind/powers.json` changed.
+- **Lane B, `decision.ts`, the act draft:** the answers of a write, tinker or build step get an optional field `act`, allowed only when the step carries `proposal`:
+  `act: z.object({ adapter: AdapterId, targets: z.array(ActTarget).min(1).max(10), files: z.array(z.string().max(200)).max(20), link: z.string().max(500).nullable() }).strict().nullable().optional()`
+  (`AdapterId` and `ActTarget` come from `@forkling/schema`). When the answer has one, call `draftAct({ dir: t.dir, proposal: step.proposal, draft: answer.act, adapters: t.deps.adapters ?? {}, nowIso: t.nowIso })` and put `reason` into the step's result when it is refused. The act issue is slice 4's.
 - **Callers of the v5 kinds (lanes A, B and F):** take the model from `modelFor(kind, t.budget, t.credits)`. Do not name it. The answer to a hint is a `reply` on Haiku (decided 4.3), and its caller names Haiku.
 
 ## Schema additions
 
-None yet. Slice 3 adds an optional `Act.reason` (≤140), as the coordinator approved.
+- `Act.reason` (optional, ≤140), added in slice 3 as the coordinator approved: why an act was returned or failed.
+- `Health.spend.quest` arrives with slice 2 (#522).
 
 ## Chosen by lane C
 
 - A search's $0.01 is added after the batch discount, so a batch never halves it.
 - `readMoney` falls back to the plain list when `mind/config.json` does not parse. This matches `readMindConfig`, where a broken config leaves every switch off.
 - An unset time zone reads as UTC, the schema's default for `forkling.json`.
+- An act may take files only from what Merge made: `projects/`, `works/`, `art/`, `fieldnotes/` and `notebook/`. Dot files and dot folders are never allowed.
+- An act id is `<proposal>-<n>`, numbered after the trial's earlier acts.
+- `unknown` counts as a closed act: it never blocks a new draft, and it is never sent again.
+- The frame's ceiling is 10 places, 20 files, 10 MB and 10 sends a day. Each adapter may set lower limits.
+- An adapter is granted for an act only through a power held by **that** trial, not by any trial.

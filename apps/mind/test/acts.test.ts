@@ -1,0 +1,249 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, describe, expect, it } from 'vitest'
+import { formatProposal, type Power, type Proposal } from '@forkling/schema'
+import { adapterKey, type Adapter } from '../src/acts/adapter.ts'
+import { draftAct, type ActDraft } from '../src/acts/draft.ts'
+import { fakeAdapter } from '../src/acts/fake-adapter.ts'
+import { outboxHash } from '../src/acts/hash.ts'
+import { grantedAdapters, isGranted, syncPowers, syncPowersStep } from '../src/acts/powers.ts'
+import { readActs, readPowers, readTools } from '../src/world.ts'
+
+const NOW = '2026-12-10T10:00:00.000Z'
+const dirs: string[] = []
+afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
+
+function world(files: Record<string, string> = {}): string {
+  const dir = mkdtempSync(join(tmpdir(), 'acts-'))
+  dirs.push(dir)
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(join(dir, rel, '..'), { recursive: true })
+    writeFileSync(join(dir, rel), text)
+  }
+  return dir
+}
+
+const proposal = (id: string, state: Proposal['state'], needs: string[] = ['fake']): Proposal => ({
+  id,
+  title: `Try ${id}`,
+  want: 'I want to try a thing.',
+  need: 'One fake account.',
+  risk: 'Small.',
+  measure: 'Acts sent, counted by the engine.',
+  facts: [{ claim: 'The page says so.', url: 'https://example.com/a', quote: 'the page says so plainly', main: true }],
+  needs,
+  opens: null,
+  state,
+  checks: 1,
+  issue: 3,
+  createdAt: '2026-12-01T10:00:00.000Z',
+  sentAt: '2026-12-02T10:00:00.000Z',
+  answeredAt: '2026-12-03T10:00:00.000Z',
+  trial: ['trial', 'review', 'kept', 'dropped', 'ended'].includes(state) ? { startedOn: '2026-12-03', endsOn: '2027-01-02' } : null,
+  review: null,
+  endReason: null,
+  history: [],
+})
+
+const power = (adapter: string, proposal: string, state: Power['state']): Power => ({ adapter, proposal, grantedAt: NOW, state, approvalsInARow: 0 })
+
+describe('powers (decided 5.5)', () => {
+  it('grants the needs of a proposal on trial', () => {
+    expect(syncPowers([proposal('jam', 'trial')], [], NOW)).toEqual([power('fake', 'jam', 'trial')])
+  })
+
+  it('keeps them as kept, and revokes them on dropped, ended or no', () => {
+    const granted = [power('fake', 'jam', 'trial')]
+    expect(syncPowers([proposal('jam', 'kept')], granted, NOW)).toEqual([power('fake', 'jam', 'kept')])
+    expect(syncPowers([proposal('jam', 'review')], granted, NOW)).toEqual([power('fake', 'jam', 'trial')])
+    for (const state of ['dropped', 'ended', 'no'] as const) expect(syncPowers([proposal('jam', state)], granted, NOW)).toEqual([power('fake', 'jam', 'revoked')])
+  })
+
+  it('revokes a power whose proposal is gone', () => {
+    expect(syncPowers([], [power('fake', 'jam', 'trial')], NOW)).toEqual([power('fake', 'jam', 'revoked')])
+  })
+
+  it('grants nothing for a proposal that is not on trial', () => {
+    for (const state of ['draft', 'checking', 'returned', 'checked', 'waiting', 'later', 'failed', 'no'] as const) expect(syncPowers([proposal('jam', state)], [], NOW)).toEqual([])
+  })
+
+  it('leaves the adapter granted while another running trial holds it', () => {
+    const powers = syncPowers([proposal('jam', 'dropped'), proposal('prints', 'trial')], [power('fake', 'jam', 'trial'), power('fake', 'prints', 'trial')], NOW)
+    expect(powers).toEqual([power('fake', 'jam', 'revoked'), power('fake', 'prints', 'trial')])
+    expect(isGranted(powers, 'fake')).toBe(true)
+    expect(isGranted(syncPowers([proposal('jam', 'dropped')], [power('fake', 'jam', 'trial')], NOW), 'fake')).toBe(false)
+  })
+
+  it('keeps grantedAt and the count of approvals', () => {
+    const before = { ...power('fake', 'jam', 'trial'), grantedAt: '2026-12-03T09:00:00.000Z', approvalsInARow: 4 }
+    expect(syncPowers([proposal('jam', 'kept')], [before], NOW)).toEqual([{ ...before, state: 'kept' }])
+  })
+
+  it('never brings a revoked power back on its own', () => {
+    expect(syncPowers([proposal('jam', 'trial')], [power('fake', 'jam', 'revoked')], NOW)).toEqual([power('fake', 'jam', 'revoked')])
+  })
+
+  it('writes mind/powers.json from the proposal files, and only when it changed', () => {
+    const dir = world({ 'proposals/jam.md': formatProposal(proposal('jam', 'trial')) })
+    expect(syncPowersStep(dir, NOW)).toBe(true)
+    expect(readPowers(dir)).toEqual([power('fake', 'jam', 'trial')])
+    expect(syncPowersStep(dir, '2026-12-11T10:00:00.000Z')).toBe(false)
+    expect(grantedAdapters(readPowers(dir))).toEqual(['fake'])
+  })
+})
+
+describe('the engine stop in readTools (decided 5.6)', () => {
+  const tools = (cls: 'read' | 'act', id = 'fake') => JSON.stringify({ tools: [{ id, name: 'A thing', what: 'Can do a thing.', since: '2026-12-01', class: cls }] })
+  const v5on = JSON.stringify({ v5: { on: true } })
+  const granted = JSON.stringify([power('fake', 'jam', 'trial')])
+
+  it('stops on any act entry while v5 is off, as in v4', () => {
+    expect(() => readTools(world({ 'mind/tools.json': tools('act') }), { adapters: { fake: fakeAdapter() } })).toThrow(/class act/)
+    expect(readTools(world({ 'mind/tools.json': tools('read') })).tools).toHaveLength(1)
+  })
+
+  it('under v5, passes an act entry only for an engine adapter that is granted', () => {
+    const adapters = { fake: fakeAdapter() }
+    expect(readTools(world({ 'mind/tools.json': tools('act'), 'mind/config.json': v5on, 'mind/powers.json': granted }), { adapters }).tools).toHaveLength(1)
+  })
+
+  it('under v5, stops on an act entry that is not an engine adapter', () => {
+    expect(() => readTools(world({ 'mind/tools.json': tools('act', 'itch'), 'mind/config.json': v5on, 'mind/powers.json': JSON.stringify([power('itch', 'jam', 'trial')]) }), { adapters: { fake: fakeAdapter() } })).toThrow(/itch/)
+  })
+
+  it('under v5, stops on an act entry that is not granted, or whose power was revoked', () => {
+    const adapters = { fake: fakeAdapter() }
+    expect(() => readTools(world({ 'mind/tools.json': tools('act'), 'mind/config.json': v5on }), { adapters })).toThrow(/not granted/)
+    expect(() => readTools(world({ 'mind/tools.json': tools('act'), 'mind/config.json': v5on, 'mind/powers.json': JSON.stringify([power('fake', 'jam', 'revoked')]) }), { adapters })).toThrow(/not granted/)
+  })
+
+  it('under v5, stops on every act entry when no adapters are passed: the engine has none of its own', () => {
+    expect(() => readTools(world({ 'mind/tools.json': tools('act'), 'mind/config.json': v5on, 'mind/powers.json': granted }))).toThrow(/not an engine adapter/)
+  })
+})
+
+describe('the fake adapter is reachable only through injected dependencies (decided 5.9)', () => {
+  it('is imported by no engine file outside tests and the fast-forward', () => {
+    const src = fileURLToPath(new URL('../src', import.meta.url))
+    const offenders: string[] = []
+    const walk = (rel: string) => {
+      for (const entry of readdirSync(join(src, rel), { withFileTypes: true })) {
+        const path = rel ? `${rel}/${entry.name}` : entry.name
+        if (entry.isDirectory()) walk(path)
+        else if (path.endsWith('.ts') && path !== 'acts/fake-adapter.ts' && !path.startsWith('fast-forward') && readFileSync(join(src, path), 'utf8').includes('fake-adapter')) offenders.push(path)
+      }
+    }
+    walk('')
+    expect(offenders).toEqual([])
+  })
+})
+
+describe('the key (spec v5 4.1.2)', () => {
+  it('is read from the environment by the adapter\'s variable, and only that', () => {
+    const adapter: Adapter = { ...fakeAdapter(), keyEnv: 'FORKLING_ACT_KEY_FAKE' }
+    expect(adapterKey(adapter, { FORKLING_ACT_KEY_FAKE: 'k1', OTHER: 'x' })).toBe('k1')
+    expect(adapterKey(adapter, {})).toBeNull()
+    expect(adapterKey(fakeAdapter(), { FORKLING_ACT_KEY_FAKE: 'k1' })).toBeNull()
+  })
+})
+
+describe('draftAct (decided 5.1 to 5.3)', () => {
+  const base = (extra: Record<string, string> = {}) =>
+    world({
+      'proposals/jam.md': formatProposal(proposal('jam', 'trial')),
+      'mind/powers.json': JSON.stringify([power('fake', 'jam', 'trial')]),
+      'projects/pocket-toy/index.html': '<p>toy</p>',
+      'projects/pocket-toy/notes.md': 'notes',
+      ...extra,
+    })
+  const draft = (over: Partial<ActDraft> = {}): ActDraft => ({ adapter: 'fake', targets: [{ place: 'jam-page', text: 'A small toy, made by Merge (an AI).' }], files: ['projects/pocket-toy/index.html'], link: null, ...over })
+  const deps = { adapters: { fake: fakeAdapter() } }
+
+  it('writes acts/<id>.json, copies the files to outbox/<id>/ and hashes the outbox', () => {
+    const dir = base()
+    const result = draftAct({ dir, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.act).toMatchObject({ id: 'jam-1', proposal: 'jam', adapter: 'fake', state: 'drafted', issue: null, results: [], files: ['projects/pocket-toy/index.html'] })
+    expect(readFileSync(join(dir, 'outbox/jam-1/projects/pocket-toy/index.html'), 'utf8')).toBe('<p>toy</p>')
+    expect(readActs(dir)).toEqual([result.act])
+    expect(result.act.sha256).toBe(outboxHash(dir, result.act))
+  })
+
+  it('refuses an act for a proposal that is not a running trial', () => {
+    const dir = base({ 'proposals/jam.md': formatProposal(proposal('jam', 'waiting')) })
+    expect(draftAct({ dir, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toMatchObject({ ok: false, reason: expect.stringMatching(/trial/) })
+    expect(draftAct({ dir, proposal: 'nope', draft: draft(), nowIso: NOW, ...deps })).toMatchObject({ ok: false })
+  })
+
+  it('refuses an adapter that is not an engine adapter, or not granted', () => {
+    const dir = base({ 'mind/powers.json': '[]' })
+    expect(draftAct({ dir, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toMatchObject({ ok: false, reason: expect.stringMatching(/not granted/) })
+    expect(draftAct({ dir: base(), proposal: 'jam', draft: draft({ adapter: 'itch' }), nowIso: NOW, ...deps })).toMatchObject({ ok: false, reason: expect.stringMatching(/no adapter/) })
+    expect(draftAct({ dir: base(), proposal: 'jam', draft: draft(), nowIso: NOW, adapters: {} })).toMatchObject({ ok: false })
+  })
+
+  it('refuses an adapter granted for another trial only', () => {
+    const dir = base({ 'proposals/prints.md': formatProposal(proposal('prints', 'trial', [])), 'mind/powers.json': JSON.stringify([power('fake', 'jam', 'trial')]) })
+    expect(draftAct({ dir, proposal: 'prints', draft: draft(), nowIso: NOW, ...deps })).toMatchObject({ ok: false, reason: expect.stringMatching(/not granted/) })
+  })
+
+  it('allows one open act per trial', () => {
+    const dir = base()
+    expect(draftAct({ dir, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps }).ok).toBe(true)
+    expect(draftAct({ dir, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toMatchObject({ ok: false, reason: expect.stringMatching(/open/) })
+  })
+
+  it('numbers a new act after a closed one', () => {
+    const dir = base()
+    const first = draftAct({ dir, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })
+    if (!first.ok) throw new Error(first.reason)
+    writeFileSync(join(dir, 'acts/jam-1.json'), JSON.stringify({ ...first.act, state: 'sent' }))
+    expect(draftAct({ dir, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toMatchObject({ ok: true, act: { id: 'jam-2' } })
+  })
+
+  it('takes files only from what Merge made, never its mind, its money or a secret', () => {
+    const dir = base({ 'brain/budget.json': '{}', 'mind/state.json': '{}', '.env': 'KEY=1', 'works/w1/index.html': 'ok' })
+    for (const file of ['brain/budget.json', 'mind/state.json', '.env', '../outside.txt', 'projects/../brain/budget.json', '/etc/passwd', 'projects\\pocket-toy\\index.html', 'projects/missing.html', 'projects/pocket-toy'])
+      expect(draftAct({ dir, proposal: 'jam', draft: draft({ files: [file] }), nowIso: NOW, ...deps }), file).toMatchObject({ ok: false })
+    expect(draftAct({ dir, proposal: 'jam', draft: draft({ files: ['works/w1/index.html'] }), nowIso: NOW, ...deps }).ok).toBe(true)
+  })
+
+  it('holds the adapter\'s own limits and check', () => {
+    const strict = { fake: { ...fakeAdapter(), limits: { ...fakeAdapter().limits, maxTargets: 1, maxFiles: 1 }, check: () => 'the fake place takes no links' } }
+    const dir = base()
+    expect(draftAct({ dir, proposal: 'jam', draft: draft({ targets: [{ place: 'a', text: null }, { place: 'b', text: null }] }), nowIso: NOW, adapters: strict })).toMatchObject({ ok: false, reason: expect.stringMatching(/places/) })
+    expect(draftAct({ dir, proposal: 'jam', draft: draft({ files: ['projects/pocket-toy/index.html', 'projects/pocket-toy/notes.md'] }), nowIso: NOW, adapters: strict })).toMatchObject({ ok: false, reason: expect.stringMatching(/files/) })
+    expect(draftAct({ dir, proposal: 'jam', draft: draft(), nowIso: NOW, adapters: strict })).toMatchObject({ ok: false, reason: 'the fake place takes no links' })
+    expect(existsSync(join(dir, 'acts'))).toBe(false)
+  })
+})
+
+describe('outboxHash (decided 5.3)', () => {
+  it('changes when a file, a target, the link or the adapter changes, and only then', () => {
+    const dir = world({ 'proposals/jam.md': formatProposal(proposal('jam', 'trial')), 'mind/powers.json': JSON.stringify([power('fake', 'jam', 'trial')]), 'projects/t/index.html': 'one' })
+    const result = draftAct({ dir, proposal: 'jam', draft: { adapter: 'fake', targets: [{ place: 'p', text: 'hi' }], files: ['projects/t/index.html'], link: null }, nowIso: NOW, adapters: { fake: fakeAdapter() } })
+    if (!result.ok) throw new Error(result.reason)
+    const act = result.act
+    const h = outboxHash(dir, act)
+    expect(outboxHash(dir, { ...act, state: 'waiting', issue: 9 } as typeof act)).toBe(h)
+    expect(outboxHash(dir, { ...act, targets: [{ place: 'p', text: 'hi!' }] })).not.toBe(h)
+    expect(outboxHash(dir, { ...act, link: 'https://example.com/' })).not.toBe(h)
+    expect(outboxHash(dir, { ...act, adapter: 'other' })).not.toBe(h)
+    writeFileSync(join(dir, 'outbox/jam-1/projects/t/index.html'), 'two')
+    expect(outboxHash(dir, act)).not.toBe(h)
+    rmSync(join(dir, 'outbox/jam-1/projects/t/index.html'))
+    expect(outboxHash(dir, act)).not.toBe(h)
+  })
+
+  it('changes when a file is added to the outbox folder that the act does not list', () => {
+    const dir = world({ 'proposals/jam.md': formatProposal(proposal('jam', 'trial')), 'mind/powers.json': JSON.stringify([power('fake', 'jam', 'trial')]), 'projects/t/index.html': 'one' })
+    const result = draftAct({ dir, proposal: 'jam', draft: { adapter: 'fake', targets: [{ place: 'p', text: null }], files: ['projects/t/index.html'], link: null }, nowIso: NOW, adapters: { fake: fakeAdapter() } })
+    if (!result.ok) throw new Error(result.reason)
+    const h = outboxHash(dir, result.act)
+    writeFileSync(join(dir, 'outbox/jam-1/extra.txt'), 'sneaky')
+    expect(outboxHash(dir, result.act)).not.toBe(h)
+  })
+})

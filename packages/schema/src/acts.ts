@@ -72,6 +72,8 @@ export const Act = z
     state: ActState,
     issue: z.number().int().positive().nullable().default(null),
     results: z.array(ActResult).max(10).default([]),
+    /** Why the act was returned or failed, in plain words (lane C): the second reader's reason, a changed outbox, a send error. */
+    reason: z.string().max(140).optional(),
   })
   .strict()
 export type Act = z.infer<typeof Act>
