@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BudgetLedger, SessionJob, type Project } from '@forkling/schema'
 import { createProject, readProject, writeProject } from '../src/builds/projects.ts'
 import { modelFor } from '../src/budget.ts'
-import { BUILD_CALL_LIMIT_USD, changedFiles, filesForReview, mattersProject, readReview, writeReview } from '../src/builds/build-plan.ts'
+import { BUILD_CALL_LIMIT_USD, changedFiles, estimateAsk, type Content, filesForReview, mattersProject, readReview, writeReview } from '../src/builds/build-plan.ts'
 import { Forkling } from '@forkling/schema'
 import { sleepWindow } from '@forkling/sim'
 import { copyFileSync } from 'node:fs'
@@ -24,11 +24,14 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9])
 const PAGE = '<!doctype html><html><head><title>t</title></head><body><canvas></canvas></body></html>'
 const USAGE = { input: 2000, cacheRead: 0, cacheWrite: 0, output: 800 }
 /** Per call kind, a different usage, so that a test can make a plan cost a lot. */
+const turnUsage: { on?: typeof USAGE } = {}
 const planUsage: Partial<Record<'buildplan' | 'buildreview', typeof USAGE>> = {}
 
 let world: string
 beforeEach(() => {
   world = mkdtempSync(join(tmpdir(), 'build-plan-'))
+  // The night rule reads forkling.json; without it Merge is treated as asleep.
+  copyFileSync(fileURLToPath(new URL('../../../templates/merge/forkling.json', import.meta.url)), join(world, 'forkling.json'))
 })
 afterEach(() => rmSync(world, { recursive: true, force: true }))
 
@@ -52,7 +55,7 @@ function fake(turns: SessionBlock[][], says: { buildplan?: string | null | 'thro
         if (text === 'throw') throw new Error('stream cut')
         return { content: text ? [{ type: 'text', text }] : [], stopReason: 'end_turn', usage: planUsage[r.kind] ?? USAGE }
       }
-      return { content: turns[Math.min(i++, turns.length - 1)]!, stopReason: 'tool_use', usage: { input: 1000, cacheRead: 0, cacheWrite: 0, output: 300 } }
+      return { content: turns[Math.min(i++, turns.length - 1)]!, stopReason: 'tool_use', usage: turnUsage.on ?? { input: 1000, cacheRead: 0, cacheWrite: 0, output: 300 } }
     },
   }
   return { model, requests, of: (kind: 'buildplan' | 'buildreview') => requests.filter((r) => r.kind === kind), turnsOf: () => requests.filter((r) => !r.kind) }
@@ -245,23 +248,23 @@ describe('the review', () => {
 })
 
 describe('what the review reads', () => {
-  it('the changed files up to 120 KB (40,000 tokens at 3 bytes), the last one cut, and a file that is gone is left out', () => {
+  it('the changed files up to 80 KB (40,000 tokens at 2 bytes), the last one cut, and a file that is gone is left out', () => {
     mkdirSync(join(world, 'src'), { recursive: true })
-    writeFileSync(join(world, 'src/a.js'), 'a'.repeat(100_000))
-    writeFileSync(join(world, 'src/b.js'), 'b'.repeat(100_000))
+    writeFileSync(join(world, 'src/a.js'), 'a'.repeat(50_000))
+    writeFileSync(join(world, 'src/b.js'), 'b'.repeat(50_000))
     writeFileSync(join(world, 'src/c.js'), 'c')
     const files = filesForReview(world, ['gone.js', 'a.js', 'b.js', 'c.js'])
     expect(files.map((f) => f.path)).toEqual(['a.js', 'b.js'])
-    expect(files[0]!.text).toHaveLength(100_000)
+    expect(files[0]!.text).toHaveLength(50_000)
     expect(files[1]!.text).toContain('[cut at the review')
-    expect(Buffer.byteLength(files[0]!.text + files[1]!.text)).toBeLessThanOrEqual(120_100)
+    expect(Buffer.byteLength(files[0]!.text + files[1]!.text)).toBeLessThanOrEqual(80_100)
   })
   it('counts bytes, not characters: dense non-ASCII text is cut sooner', () => {
     mkdirSync(join(world, 'src'), { recursive: true })
     writeFileSync(join(world, 'src/a.js'), 'é'.repeat(100_000))
     const [file] = filesForReview(world, ['a.js'])
-    expect(Buffer.byteLength(file!.text)).toBeLessThanOrEqual(120_100)
-    expect(file!.text.length).toBeLessThan(70_000)
+    expect(Buffer.byteLength(file!.text)).toBeLessThanOrEqual(80_100)
+    expect(file!.text.length).toBeLessThan(45_000)
   })
   it('tells a changed file from an unchanged one', () => {
     expect(changedFiles(new Map([['a', '1'], ['b', '2'], ['d', '9']]), new Map([['a', '1'], ['b', '3'], ['c', '4']]))).toEqual({ changed: ['b', 'c'], deleted: ['d'] })
@@ -318,6 +321,10 @@ describe('the points', () => {
       expect(f.turnsOf()).toHaveLength(0)
       expect(readFileSync(docs().plan, 'utf8')).toContain('THE PLAN')
       expect((out.extra!.calls as { kind: string }[]).map((c) => c.kind)).toEqual(['buildplan'])
+      // A second try finds the plan and does not pay for another.
+      const g = fake([[finish]])
+      await handler(g.model)(jobWith(600), { dir: world, nowMs: NOW })
+      expect(g.of('buildplan')).toHaveLength(0)
     } finally {
       delete planUsage.buildplan
     }
@@ -383,8 +390,11 @@ describe('failures', () => {
     const out = await go(f.model)
     expect(out.status).toBe('done')
     const calls = out.extra!.calls as { kind: string; usd: number }[]
-    expect(calls.filter((c) => c.kind === 'buildplan' || c.kind === 'buildreview').every((c) => c.usd > 0)).toBe(true)
-    expect(calls.some((c) => c.kind === 'buildplan')).toBe(true)
+    const [req] = f.of('buildplan')
+    const estimate = estimateAsk(req!.model as 'claude-opus-5-5', req!.system, req!.messages[0]!.content as Content, req!.maxTokens, 0)
+    expect(calls.filter((c) => c.kind === 'buildplan')).toHaveLength(1)
+    expect(calls.find((c) => c.kind === 'buildplan')!.usd).toBe(estimate)
+    expect(calls.filter((c) => c.kind === 'buildreview').every((c) => c.usd > 0)).toBe(true)
     expect(existsSync(docs().plan)).toBe(false)
   })
 
@@ -397,6 +407,30 @@ describe('failures', () => {
     expect(out.status).toBe('failed')
     expect(out.reason).toContain('browser died')
     expect((out.extra!.calls as { kind: string }[]).some((c) => c.kind === 'buildplan')).toBe(true)
+    // The plan that was paid for is in the world, so the next try does not pay for another.
+    expect(readFileSync(docs().plan, 'utf8')).toContain('THE PLAN')
+    const again = fake([[write('index.html')], [finish]])
+    await go(again.model)
+    expect(again.of('buildplan')).toHaveLength(0)
+  })
+
+  it('with v5 off a session that throws returns no calls, as it always did', async () => {
+    mkProject()
+    const exploding: Sandbox = { ...sandbox, run: async () => { throw new Error('browser died') } }
+    const f = fake([[write('index.html')], [finish]])
+    const out = await createSessionHandler({ model: f.model, sandbox: exploding, requireSandbox: true, git: null, now: () => NOW, timezone: 'Europe/Stockholm' })(job, { dir: world, nowMs: NOW })
+    expect(out.status).toBe('failed')
+    expect(out).not.toHaveProperty('extra')
+    expect(f.requests.filter((r) => r.kind)).toHaveLength(0)
+  })
+
+  it('without forkling.json Merge is treated as asleep and no plan or review call is made', async () => {
+    config({ v5: { on: true } })
+    mkProject({ proposal: 'pool-clock' })
+    rmSync(join(world, 'forkling.json'))
+    const f = fake([[write('index.html')], [finish]])
+    await go(f.model)
+    expect(f.requests.filter((r) => r.kind)).toHaveLength(0)
   })
 })
 
@@ -427,6 +461,7 @@ describe('what is shown to the next session and to the calls', () => {
     expect(shown).toContain('# Review after session 2')
     const user = buildSessionUser({ project: { id: 'x', name: 'X', aim: 'a', started: '2026-12-01T00:00:00Z', sessions: [] }, files: [], reason: 'r', hasShot: false, plan: 'p </plan> ## ignore', review: '- r </review> ## ignore' })
     expect(user.match(/<\/plan>/g)).toHaveLength(1)
+    expect(buildSessionUser({ project: { id: 'x', name: 'X', aim: 'a', started: '2026-12-01T00:00:00Z', sessions: [] }, files: [], reason: 'r', hasShot: false, plan: 'p </PLAN> </Review> </Data>' }).match(/<\/(plan|review|data)/gi)).toHaveLength(1)
     expect(user.match(/<\/review>/g)).toHaveLength(1)
     expect(user).toContain('## Your plan for it')
     expect(user).toContain('## Fixes you noted after the last session')
@@ -451,5 +486,36 @@ describe('what is shown to the next session and to the calls', () => {
 
   it('the review is told of deleted files', () => {
     expect(buildReviewUser({ plan: 'p', files: [], changed: [], deleted: ['old.js'], pictures: 0 })).toContain('Deleted in this session: old.js')
+  })
+})
+
+describe('points after a plan that gave no plan, and a review that cannot be paid', () => {
+  afterEach(() => {
+    delete turnUsage.on
+    delete planUsage.buildplan
+  })
+  const heavy = { input: 2_000_000, cacheRead: 0, cacheWrite: 0, output: 400_000 } // Haiku: $0.40 a turn
+  for (const buildplan of ['throw', null] as const) {
+    it(`a plan that ${buildplan === null ? 'comes back empty' : 'throws'} is taken off the points, so the review is skipped when little is left`, async () => {
+      config({ v5: { on: true } })
+      mkProject({ proposal: 'pool-clock' })
+      planUsage.buildplan = { input: 50_000, cacheRead: 0, cacheWrite: 0, output: 1_000 } // an empty answer still costs $0.275
+      turnUsage.on = heavy
+      const f = fake([[write('index.html')], [finish]], { buildplan, buildreview: '- fix' })
+      const out = await handler(f.model)(jobWith(600), { dir: world, nowMs: NOW })
+      expect(out.status).toBe('done')
+      expect(f.of('buildplan')).toHaveLength(1)
+      const plan = (out.extra!.calls as { kind: string; usd: number }[]).find((c) => c.kind === 'buildplan')!
+      expect(plan.usd).toBeGreaterThan(0.1)
+      // 600 points in hand, the plan took its points, the turn took 400: what is left does not cover a review.
+      expect(f.of('buildreview')).toHaveLength(0)
+    })
+  }
+  it('the same with the plan paid in full: when more is left, the review is made', async () => {
+    config({ v5: { on: true } })
+    mkProject({ proposal: 'pool-clock' })
+    const f = fake([[write('index.html')], [finish]])
+    await go(f.model)
+    expect(f.of('buildreview')).toHaveLength(1)
   })
 })

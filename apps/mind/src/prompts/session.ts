@@ -1,4 +1,5 @@
 import { PROJECT_LIMITS, type Project } from '@forkling/schema'
+import { defangBlocks } from './build-plan.ts'
 import { ownNotes } from './page.ts'
 
 /**
@@ -64,8 +65,8 @@ export function buildSessionUser(input: SessionUserInput): string {
     '## Its files in src/',
     ...(input.files.length === 0 ? ['None yet.'] : input.files.map((f) => `- ${f.path} (${f.bytes < 1024 ? `${f.bytes} bytes` : kb(f.bytes)})`)),
     '',
-    ...(input.plan?.trim() ? ['## Your plan for it', 'You made this plan before the first session, from the aim above. Follow it, and say in your caption when you leave it.', '<plan>', input.plan.trim().replaceAll('</plan', '<\\/plan'), '</plan>', ''] : []),
-    ...(input.review?.trim() ? ['## Fixes you noted after the last session', 'You looked at the last session against your plan. Make these fixes first, unless you can see one is wrong.', '<review>', input.review.trim().replaceAll('</review', '<\\/review'), '</review>', ''] : []),
+    ...(input.plan?.trim() ? ['## Your plan for it', 'You made this plan before the first session, from the aim above. Follow it, and say in your caption when you leave it.', '<plan>', defangBlocks(input.plan.trim()), '</plan>', ''] : []),
+    ...(input.review?.trim() ? ['## Fixes you noted after the last session', 'You looked at the last session against your plan. Make these fixes first, unless you can see one is wrong.', '<review>', defangBlocks(input.review.trim()), '</review>', ''] : []),
     '## Why you are working on it now',
     input.reason,
     '',

@@ -17,12 +17,12 @@ import { PHONE_IMAGE_TOKENS, type SessionModel } from './session.ts'
 export const BUILD_CALL_LIMIT_USD = 0.3
 export const PLAN_MAX_TOKENS = 6_000
 export const REVIEW_MAX_TOKENS = 4_000
-/** The most of the changed files the review reads (decided 8.6): 40,000 tokens, counted as one token to 3 bytes of UTF-8 (minified code and non-ASCII text can be denser than 4 characters to a token), and never over 120 KB. */
+/** The most of the changed files the review reads (decided 8.6): 40,000 tokens, counted as one token to 2 bytes of UTF-8 (base64 data and non-ASCII text can run under 2.3 bytes to a token), and never over 80 KB. */
 export const REVIEW_FILE_TOKENS = 40_000
-export const REVIEW_FILE_BYTES = 120_000
+export const REVIEW_FILE_BYTES = 80_000
 /** PLAN.md and REVIEW.md are kept at most this long. */
 export const DOC_MAX_CHARS = 16_000
-const tokensOfText = (text: string): number => Math.ceil(Buffer.byteLength(text, 'utf8') / 3)
+const tokensOfText = (text: string): number => Math.ceil(Buffer.byteLength(text, 'utf8') / 2)
 /** What the next session is shown of the plan and the review, so its prompt stays small. */
 export const PLAN_SHOWN_CHARS = 6_000
 export const REVIEW_SHOWN_CHARS = 2_500
@@ -67,10 +67,10 @@ export function readReview(dir: string): string {
 }
 const writeDoc = (dir: string, file: string, text: string) => writeFileSync(join(dir, file), `${text.slice(0, DOC_MAX_CHARS).trimEnd()}\n`)
 
-type Content = Array<{ type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: 'image/png'; data: string } }>
+export type Content = Array<{ type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: 'image/png'; data: string } }>
 
 /** What a call would cost at most: the whole input at full price (text by UTF-8 bytes) and the output at its limit. */
-function estimateAsk(model: ModelId, system: string, content: Content, maxTokens: number, images: number): number {
+export function estimateAsk(model: ModelId, system: string, content: Content, maxTokens: number, images: number): number {
   const tokens = tokensOfText(system) + tokensOfText(JSON.stringify(content.filter((c) => c.type === 'text'))) + images * PHONE_IMAGE_TOKENS
   return estimateCallUsd(model, tokens, maxTokens)
 }
@@ -131,7 +131,7 @@ export function changedFiles(before: ReadonlyMap<string, string>, after: Readonl
  */
 export function filesForReview(dir: string, paths: readonly string[], maxTokens = REVIEW_FILE_TOKENS): { path: string; text: string }[] {
   const out: { path: string; text: string }[] = []
-  let left = Math.min(maxTokens * 3, REVIEW_FILE_BYTES)
+  let left = Math.min(maxTokens * 2, REVIEW_FILE_BYTES)
   for (const path of paths) {
     if (left <= 0) break
     const r = resolveProjectPath(dir, path, ['.html', '.js', '.css', '.json', '.svg', '.txt', '.md', '.csv'])
