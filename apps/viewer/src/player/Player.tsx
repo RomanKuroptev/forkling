@@ -13,7 +13,7 @@ import { mergeMovement } from './touchInput.ts'
 import { keepOnLand } from './keepOnLand.ts'
 import { keepAwayStep, keepFor } from './keepAway.ts'
 import { arrivalNear } from './arrival.ts'
-import { goToMerge } from './goToMerge.ts'
+import { goToForkling } from './goToForkling.ts'
 import { mergeSpot } from '../forkling/spot.ts'
 import { worldLand } from '../world/worldLand.ts'
 import { qaMode } from '../qa/params.ts'
@@ -86,7 +86,7 @@ export function Player() {
       }
     }
     if (dayOne) {
-      goToMerge.run = () => {
+      goToForkling.run = () => {
         const pb = live.playback
         const b = body.current
         if (!pb || !b) return
@@ -106,7 +106,7 @@ export function Player() {
       camera.lookAt(cat.x, y + 0.2, cat.z)
     }
   return () => {
-      goToMerge.run = null
+      goToForkling.run = null
     }
   }, [])
 
@@ -152,7 +152,7 @@ export function Player() {
       // The first picture is beside Merge, once Merge's first position is known; after 2 s without one, the old start stands.
       if (live.playback) {
         arriving.current = null
-        goToMerge.run?.()
+        goToForkling.run?.()
       } else if (performance.now() - arriving.current > ARRIVAL_WAIT_MS) arriving.current = null
     }
     const stick = touchUi ? (useJoystickStore.getState().joysticks.default ?? { x: 0, y: 0, active: false }) : undefined

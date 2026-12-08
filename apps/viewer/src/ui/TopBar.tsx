@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { debugEnabled } from '../debugEnabled.ts'
-import { goToMerge } from '../player/goToMerge.ts'
+import { goToForkling } from '../player/goToForkling.ts'
 import { useWorld } from '../world/WorldContext.tsx'
 import { desktopHint } from './hint.ts'
 import { desktopHref, worldTitle } from './topbar.ts'
@@ -24,7 +24,7 @@ export function TopBar({ touch }: { touch: boolean }) {
         )}
         <span className="topbar-title">{worldTitle(world.forkling.name, world.places.length)}</span>
         {dayOne && (
-          <button type="button" className="topbar-btn" onClick={() => goToMerge.run?.()}>
+          <button type="button" className="topbar-btn" onClick={() => goToForkling.run?.()}>
             Take me to {world.forkling.name}
           </button>
         )}
