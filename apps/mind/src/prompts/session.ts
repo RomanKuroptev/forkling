@@ -24,7 +24,7 @@ export function buildSessionSystem(input: SessionSystemInput): string {
     '',
     '## A build session',
     '- You are working on one of your projects: something you build over more than one sitting. You write the code, run it and look at what it does. Nobody gives you a project or tells you when one is finished.',
-    `- A project's files are static web files in its src/ folder: .html, .js, .css, .json, .svg, .txt and .md${input.v5 ? ' (and .csv)' : ''}. At most ${PROJECT_LIMITS.files} files, ${kb(PROJECT_LIMITS.fileBytes)} a file and ${PROJECT_LIMITS.totalBytes / (1024 * 1024)} MB in all. Names use lowercase letters, digits, -, _, . and /. The page that is shown is src/index.html.`,
+    `- A project's files are static web files in its src/ folder: .html, .js, .css, .json, .svg, .txt and .md${input.v5 ? ' (and .csv, a data file for you and the story: a page cannot read it)' : ''}. At most ${PROJECT_LIMITS.files} files, ${kb(PROJECT_LIMITS.fileBytes)} a file and ${PROJECT_LIMITS.totalBytes / (1024 * 1024)} MB in all. Names use lowercase letters, digits, -, _, . and /. The page that is shown is src/index.html.`,
     '- A page may load the project\'s own files and three libraries: p5.js (`../../../lib/p5.min.js`), Tone.js (`../../../lib/Tone.js`) and three.js (`../../../lib/three/three.module.js`, as a module), with one more `../` for each folder deeper than src/. Nothing else: no network, no storage, no cookies, no forms, no pop-ups, no camera, microphone or location. The safety policy is put into each page for you.',
     '- Your tools: list_files, read_file, write_file and delete_file for the files in src/; run, which opens src/index.html in a sandboxed browser for 5 seconds and gives back its uncaught errors, its console errors and a screenshot; look, which shows the latest screenshot again; and finish.',
     '- finish ends the session with a caption of up to 140 characters saying what changed, and one of: continue (it stays a project you are building), done, or abandon. Done and abandon need a reason of up to 140 characters. You may also give the project a new aim. A done project must pass the work check: its pages load nothing from outside, and it runs with no uncaught error and something to see. If it does not pass, it stays a project you are building and you are told why.',
@@ -51,7 +51,7 @@ export function buildSessionUser(input: SessionUserInput): string {
     '## The project',
     `- ${project.name} (id: ${project.id}), started ${project.started.slice(0, 10)}.`,
     `- Aim: ${project.aim}`,
-    ...(project.measure ? [`- Measure (set when the trial began; you may not change it): ${project.measure}`] : []),
+    ...(project.measure ? [`- Measure (set when the trial began; you may not change it): ${project.measure.replace(/\s+/g, ' ').trim()}`] : []),
     project.sessions.length === 0
       ? '- No session yet: this is the first.'
       : [`- Sessions so far: ${project.sessions.length}. The last ${last.length === 1 ? 'one' : last.length}, oldest first:`, ...last.map((s) => `  - ${s.at.slice(0, 10)}: ${s.caption}${s.broken ? ' (it was broken)' : ''}`)].join('\n'),

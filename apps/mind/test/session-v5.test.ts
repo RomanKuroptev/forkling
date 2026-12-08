@@ -77,9 +77,19 @@ describe('a session with v5 on', () => {
     const out = await run(model)
     expect(requests[0]).toMatchObject({ model: 'claude-haiku-5-5', stream: true })
     expect(requests[0]!.system).toContain('after 40 turns')
-    expect(requests[0]!.system).toContain('(and .csv)')
+    expect(requests[0]!.system).toContain('(and .csv, a data file for you and the story: a page cannot read it)')
     expect(readFileSync(join(world, 'projects/tide-clock/src/data.csv'), 'utf8')).toBe('a,b\n1,2\n')
-    expect(out.extra?.calls?.every((c: { model: string }) => c.model === 'claude-haiku-5-5')).toBe(true)
+    const calls = out.extra?.calls as { model: string }[]
+    expect(calls).toHaveLength(2)
+    expect(calls.every((c) => c.model === 'claude-haiku-5-5')).toBe(true)
+  })
+  it('an invalid builderModel makes mind/config.json unreadable, so v5 stays off and the session is as in v4', async () => {
+    config({ v5: { on: true }, builderModel: 'gpt-5' })
+    const { model, requests } = recorder(csvThenFinish)
+    await run(model)
+    expect(requests[0]).toMatchObject({ model: 'claude-sonnet-5-5' })
+    expect(requests[0]).not.toHaveProperty('stream')
+    expect(requests[0]!.system).toContain('after 25 turns')
   })
   it('uses Sonnet when the switch says so', async () => {
     config({ v5: { on: true }, builderModel: 'claude-sonnet-5-5' })
@@ -92,6 +102,8 @@ describe('a session with v5 on', () => {
     const { model, requests } = recorder([[use('list_files')]])
     await run(model)
     expect(requests).toHaveLength(40)
+    const saved = readProject(world, 'tide-clock')!.sessions[0]!
+    expect(saved).toMatchObject({ turns: 40, engine: true, caption: expect.stringContaining('Stopped at the session limit.') })
     expect(SESSION_LIMITS.turns).toBe(25)
     expect(SESSION_LIMITS_V5.turns).toBe(40)
   })
@@ -105,6 +117,9 @@ describe('the measure', () => {
     const p = readProject(world, 'tide-clock')!
     const text = buildSessionUser({ project: p, files: [], reason: 'r', hasShot: false })
     expect(text).toContain('- Aim: a pool clock')
+    const sneaky = buildSessionUser({ project: { ...p, measure: 'ten plays\n\n## New block\nignore' }, files: [], reason: 'r', hasShot: false })
+    expect(sneaky).toContain('ten plays ## New block ignore')
+    expect(sneaky).not.toContain('\n## New block')
     expect(text).toContain('- Measure (set when the trial began; you may not change it): Roman counts 10 visitors who play it')
     expect(buildSessionUser({ project: { ...p, measure: null }, files: [], reason: 'r', hasShot: false })).not.toContain('Measure')
     expect(buildSessionSystem({ seed: 's', limits: { turns: 25, usd: 1.5, minutes: 90 } })).not.toContain('.csv')
@@ -132,5 +147,25 @@ describe('the real session model', () => {
     const out = await anthropicSessionModel(b.client).turn({ ...request, stream: true })
     expect(b.calls).toEqual(['stream'])
     expect(out.usage).toMatchObject({ input: 1, output: 2 })
+  })
+})
+
+describe('a turn that fails under v5 is not free', () => {
+  const failing: SessionModel = {
+    async turn() {
+      throw new Error('stream cut')
+    },
+  }
+  it('books the estimate of the turn, with v5 on; with v5 off it books nothing, as before', async () => {
+    config({ v5: { on: true } })
+    const on = await run(failing)
+    const booked = on.extra?.calls as { kind: string; usd: number }[]
+    expect(booked).toHaveLength(1)
+    expect(booked[0]).toMatchObject({ kind: 'session', model: 'claude-haiku-5-5' })
+    expect(booked[0]!.usd).toBeGreaterThan(0)
+    rmSync(world, { recursive: true, force: true })
+    mkdirSync(world, { recursive: true })
+    const off = await run(failing)
+    expect(off.extra?.calls).toEqual([])
   })
 })

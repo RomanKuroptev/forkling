@@ -290,6 +290,16 @@ describe('projects/ in a pull request (spec-v4 3.1: the server commits it; a per
     expect(r.problems).toEqual([])
   })
 
+  it('takes a .csv in src/ only when v5 is on (decided 8.8)', async () => {
+    putProject()
+    put('projects/tide-clock/src/index.html', '<p>hi</p>')
+    put('projects/tide-clock/src/data.csv', 'a,b\n1,2\n')
+    const changes = added('projects/tide-clock/project.json', 'projects/tide-clock/src/index.html', 'projects/tide-clock/src/data.csv')
+    expect((await run(changes)).problems.join(' ')).toMatch(/\.csv file is not a kind of file/)
+    put('mind/config.json', JSON.stringify({ v5: { on: true } }))
+    expect((await run(changes)).problems).toEqual([])
+  })
+
   it('passes PLAN.md and REVIEW.md beside project.json (spec v5, decided 8.6)', async () => {
     putProject()
     put('projects/tide-clock/PLAN.md', '# Plan')

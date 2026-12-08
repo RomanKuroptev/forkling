@@ -330,11 +330,13 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
   }
 
   while (!finish) {
+    let tokens = 0
+    let estimate = 0
     if (turns >= limits.turns) stop = 'turns'
     else if (d.now() - started >= limits.minutes * 60_000) stop = 'time'
     else {
-      const tokens = tokensOf(system, messages)
-      const estimate = estimateCallUsd(modelId, tokens, TURN_MAX_TOKENS)
+      tokens = tokensOf(system, messages)
+      estimate = estimateCallUsd(modelId, tokens, TURN_MAX_TOKENS)
       if (tokens > PROMPT_STOP_TOKENS) stop = 'size'
       else if (usd + estimate > limits.usd + 1e-9) stop = 'usd'
       else if (sessionPoints(usd + estimate) > d.pointsInHand) stop = 'points'
@@ -346,6 +348,11 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
     try {
       answer = await d.model.turn({ model: modelId, system, messages, tools: SESSION_TOOLS, maxTokens: TURN_MAX_TOKENS, ...(d.v5 ? { stream: true } : {}) })
     } catch {
+      // Under v5 a turn that fails (a cut stream) is not free: its estimate is booked, as a turn that was paid for.
+      if (d.v5) {
+        usd += estimate
+        d.book({ at: new Date(d.now()).toISOString(), kind: 'session', model: modelId, input: tokens, cacheRead: 0, cacheWrite: 0, output: 0, usd: estimate })
+      }
       stop = 'model'
       break
     }
