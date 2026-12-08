@@ -1,6 +1,6 @@
 import type { BudgetCall, InterestSource } from '@forkling/schema'
 import { createPrng, fadeInterests, feedTopic, isStrangerStart, recordWakeMood, SPARK_GAIN, updatePhases } from '@forkling/sim'
-import { canSpend, recordCall, type Usage } from '../budget.ts'
+import { canSpend, costUsd, estimateCallUsd, recordCall, SEARCH_USD, type Usage } from '../budget.ts'
 import { pickDoors } from '../web/doors.ts'
 import { addStats } from '../web/stats.ts'
 import { MAX_LOOKS_PER_DAY, performLook } from '../web/look.ts'
@@ -12,7 +12,9 @@ import { renderDweet } from '../builds/dweet-run.ts'
 import { plainFailure, type Fetcher } from '../web/fetch.ts'
 import { openAllowed } from '../web/blocklist.ts'
 import type { Item } from '../web/item.ts'
-import { resolveStart } from '../web/start.ts'
+import { resolveStart, type Start } from '../web/start.ts'
+import { narrowNewsWord } from '../web/news-skip.ts'
+import { plainSearch, runSearch, SEARCH_INPUT_ESTIMATE, SEARCH_MAX_TOKENS, SEARCH_OFF, searchItem } from '../web/search.ts'
 import { MAX_READS_PER_DAY, runTrip } from '../web/trip.ts'
 import { creditWait } from './ask.ts'
 import type { Tick } from './context.ts'
@@ -163,7 +165,46 @@ export async function tripStep(t: Tick): Promise<void> {
   const target = step.targetId ?? ''
   // On the open web (v5) any address that passes the open rule may start a trip, if Merge was shown it.
   const open = fetcher.open
-  const start = resolveStart(target, t.wander.souvenirs, pool, t.wander.readBefore, open ? (url) => openAllowed(url, open.blocklist) : undefined)
+
+  /** A model call booked in the ledger and the tick log. A call that never happened is only noted. */
+  const book = (kind: 'read' | 'vision' | 'search', usage: Usage | undefined, usd: number, ok: boolean, note: string | undefined) => {
+    if (usage) {
+      const call: BudgetCall = { at: nowIso, kind, model: HAIKU, input: usage.input, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, output: usage.output, usd }
+      t.calls.push(call)
+      t.budget = recordCall(t.budget, call)
+      t.attempts.push({ kind, model: HAIKU, usd, ok })
+    } else if (note) {
+      t.attempts.push({ kind, model: HAIKU, usd: 0, ok: false, error: note.slice(0, 200) })
+    }
+  }
+
+  // A wander with a query searches first (decided 7.10): the results join what Merge has seen, and the read call chooses the first page from them.
+  let first: Item | undefined
+  let start: Start
+  if (step.query !== undefined) {
+    const search = t.deps.search
+    if (!search || !open) return skip('search is not available here')
+    const estimate = estimateCallUsd(HAIKU, SEARCH_INPUT_ESTIMATE, SEARCH_MAX_TOKENS) + SEARCH_USD
+    if (!canSpend(t.budget, estimate, t.credits)) return skip('the budget has no room for a search')
+    const found = await runSearch({ dir: t.dir, date: today, at: nowIso, query: step.query, source: search, blocklist: open.blocklist })
+    if (found.kind === 'ok') book('search', found.usage, costUsd(HAIKU, found.usage), true, undefined)
+    // "Search is off" is a plain state: told to Merge, booked as nothing, and marked for the health file.
+    else if (found.kind === 'off') t.attempts.push({ kind: 'search', model: HAIKU, usd: 0, ok: false, error: SEARCH_OFF })
+    else if (found.kind === 'failed') book('search', undefined, 0, false, found.reason)
+    const said = plainSearch(found)
+    notes.push(`wander: ${said}`)
+    if (found.kind !== 'ok' || found.results.length === 0) {
+      remember.push({ at: nowIso, kind: 'reading', text: `${said.charAt(0).toUpperCase()}${said.slice(1)}, so I read nothing.`, verb: 'wander', goalRef: `today:${pending.index}` })
+      justNow.push(`${said}, so read nothing`)
+      parts.push(found.kind === 'ok' ? `searched for ${found.query}, read nothing` : 'could not search')
+      return
+    }
+    t.mind.seen = rememberSeen(t.mind.seen ?? [], found.results.map((r) => ({ title: r.title, url: r.url })))
+    first = searchItem(found.query, found.results)
+    start = { ok: true, kind: 'topic', value: (target.trim() || found.query).slice(0, 300), url: found.results[0]!.url }
+  } else {
+    start = resolveStart(target, t.wander.souvenirs, pool, t.wander.readBefore, open ? (url) => openAllowed(url, open.blocklist) : undefined)
+  }
   if (!start.ok && start.unseen) {
     // A title or address it was never shown: no fetch, no trail, and said as plainly as a trip that read nothing.
     const looked = target.trim().slice(0, 200)
@@ -175,17 +216,6 @@ export async function tripStep(t: Tick): Promise<void> {
   }
   if (!start.ok) return skip(start.reason)
 
-  /** A model call booked in the ledger and the tick log. A call that never happened is only noted. */
-  const book = (kind: 'read' | 'vision', usage: Usage | undefined, usd: number, ok: boolean, note: string | undefined) => {
-    if (usage) {
-      const call: BudgetCall = { at: nowIso, kind, model: HAIKU, ...usage, usd }
-      t.calls.push(call)
-      t.budget = recordCall(t.budget, call)
-      t.attempts.push({ kind, model: HAIKU, usd, ok })
-    } else if (note) {
-      t.attempts.push({ kind, model: HAIKU, usd: 0, ok: false, error: note.slice(0, 200) })
-    }
-  }
   const id = `${today}-${t.wander.trailsToday + t.newTrails.length + 1}`
   const dweet = dweetRuns(fetcher, t.deps.dweetSandbox)
   const result = await runTrip(
@@ -202,9 +232,16 @@ export async function tripStep(t: Tick): Promise<void> {
       onRead: (_item, outcome) => book('read', outcome.usage, outcome.usd, outcome.answer !== null, outcome.note),
       onLook: (_item, outcome) => book('vision', outcome.usage, outcome.usd, outcome.text !== null, outcome.note),
       // A failed read is said plainly on the open web: "could not read: 403" (spec v5 2.1 item 5b).
-      ...(open ? { describeFailure: plainFailure } : {}),
+      // The narrow news rule on titles (decided 7.7), and the results read only to choose the first page (decided 7.10).
+      ...(open ? { describeFailure: plainFailure, newsWord: narrowNewsWord } : {}),
+      ...(first
+        ? {
+            choose: (item: Item) =>
+              performRead({ llm, fetcher, seed: ownNotes(t.page, t.w.seed), purpose: step.reason, interests: t.interests, mayCall: (usd) => canSpend(t.budget, usd, t.credits) }, item, { choosing: true }),
+          }
+        : {}),
     },
-    { id, date: today, purpose: step.reason, startKind: start.kind, startValue: start.value, startUrl: start.url },
+    { id, date: today, purpose: step.reason, startKind: start.kind, startValue: start.value, startUrl: start.url, ...(first ? { first } : {}) },
   )
 
   const before = t.interests

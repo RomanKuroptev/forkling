@@ -12,6 +12,11 @@ import type { ReadAnswer } from '../src/web/read.ts'
 import { noBatch } from './noBatch.ts'
 import { risingTopicsFor } from '../src/web/sources/index.ts'
 import { createSharedWebState } from '../src/web/fetch.ts'
+import { createTick } from '../src/tick/create.ts'
+import { tripStep } from '../src/tick/wander.ts'
+import { SearchOffError } from '../src/llm.ts'
+import type { SearchSource } from '../src/web/search.ts'
+import { SearchDay } from '@forkling/schema'
 
 const merge = fileURLToPath(new URL('../../../templates/merge', import.meta.url))
 const world = fileURLToPath(new URL('../../../templates/forkling-world', import.meta.url))
@@ -676,7 +681,7 @@ describe('a wander step on the open web (v5)', () => {
         resolver: async () => ['93.184.215.14'],
         shared: createSharedWebState(),
         open: { blocklist: [] },
-        fetchImpl: async (url: string) => (answers[url] ? answers[url]() : web.fetchImpl(url)),
+        fetchImpl: async (url: string) => (answers[url] ? (asked.push(url), answers[url]()) : web.fetchImpl(url)),
       } satisfies TickDeps['web'],
     }
   }
@@ -703,6 +708,84 @@ describe('a wander step on the open web (v5)', () => {
     expect(stream).toContain(`Looked for ${external} and found nothing to read (could not read: 403), so I read nothing about it.`)
     expect(Trail.parse(readJson(`trails/${DAY}-1.json`)).pages[0]?.failed).toBe('could not read: 403')
     expect(result.summary).toMatch(/read nothing/)
+  })
+
+  describe('with a query (decided 7.10)', () => {
+    const lamps = 'https://other.example/lamps'
+    const lampPage = `<html><head><title>Lamps</title></head><body><article><p>A lamp is a light. ${words(400)}</p></article></body></html>`
+    const results = [
+      { title: 'Moths at night', url: external, cited: 'Moths fly to the lamp.' },
+      { title: 'The war of the moths', url: 'https://news.example/war', cited: null },
+      { title: 'Lamps', url: lamps, cited: null },
+    ]
+    const usage = { input: 9000, cacheRead: 0, cacheWrite: 0, output: 4, searches: 1 }
+    const queryStep = { verb: 'wander', targetId: 'what draws moths to lamps', reason: 'I want to know.', minutes: 30, query: 'moths lamps' }
+    /** A tick ready to run one wander step with a query, with the search faked. */
+    function ready(search: SearchSource | undefined, reader: (url: string) => ReadAnswer | null) {
+      const { web, asked } = openWeb({
+        [external]: () => new Response(moths, { status: 200, headers: { 'content-type': 'text/html' } }),
+        [lamps]: () => new Response(lampPage, { status: 200, headers: { 'content-type': 'text/html' } }),
+      })
+      const llm = fake(openPlan, reader)
+      const t = createTick(dir, { now: at(31), llm, pack, behaviors: cat.behaviors, speciesPersona: cat.persona, web, ...(search ? { search } : {}) })
+      t.pendingTrip = { step: queryStep as never, index: 0 }
+      return { t, llm, asked }
+    }
+
+    it('searches, keeps the results as seen, lets the read call choose the first page from them, and stores the search', async () => {
+      const search = async () => ({ results, searches: 1, usage })
+      // The results item lists the two results the news rule lets through; the read call picks the second, Lamps.
+      const { t, llm, asked } = ready(search, (url) => (url.startsWith('search:') ? { reaction: 'Lamps.', topics: [], interest: 5, souvenir: null, next: 2, look: null } : { reaction: 'Bright.', topics: ['lamps'], interest: 6, souvenir: null, next: null, look: null }))
+      await tripStep(t)
+      expect(asked).toEqual([lamps])
+      const trail = t.newTrails[0]!
+      expect(trail.start).toEqual({ kind: 'topic', value: 'what draws moths to lamps' })
+      expect(trail.pages.map((p) => p.url)).toEqual([lamps])
+      expect(t.mind.seen?.map((p) => p.url)).toEqual(expect.arrayContaining([external, lamps]))
+      expect(t.mind.seen?.map((p) => p.url)).not.toContain('https://news.example/war')
+      const choose = llm.calls.find((c) => c.user.includes('url="search:moths lamps"'))!
+      expect(choose.user).toContain('Moths fly to the lamp.')
+      expect(choose.user).not.toContain('The war of the moths')
+      expect(t.calls.map((c) => c.kind)).toEqual(['search', 'read', 'read'])
+      expect(t.calls[0]!.usd).toBeGreaterThanOrEqual(0.01)
+      expect(t.calls[0]).not.toHaveProperty('searches')
+      expect(t.trips.reads).toBe(1)
+      expect(SearchDay.parse(readJson(`mind/searches/${DAY}.json`)).searches[0]).toMatchObject({ query: 'moths lamps', results: [results[0], results[2]] })
+    })
+
+    it('reads nothing when the read call chooses none of the results', async () => {
+      const { t, asked } = ready(async () => ({ results, searches: 1, usage }), () => ({ reaction: 'Hm.', topics: [], interest: 3, souvenir: null, next: null, look: null }))
+      await tripStep(t)
+      expect(asked).toEqual([])
+      expect(t.notes.join(' ')).toMatch(/chose none of the results/)
+    })
+
+    it('says plainly when search is off, books nothing and marks the tick', async () => {
+      const { t, asked } = ready(async () => {
+        throw new SearchOffError()
+      }, () => null)
+      await tripStep(t)
+      expect(asked).toEqual([])
+      expect(t.calls).toEqual([])
+      expect(t.attempts).toEqual([{ kind: 'search', model: 'claude-haiku-5-5', usd: 0, ok: false, error: 'search is off' }])
+      expect(t.justNow).toContain('search is off, so I could not search, so read nothing')
+      expect(existsSync(file(`mind/searches/${DAY}.json`))).toBe(false)
+    })
+
+    it('makes no search for a query of news the rule skips', async () => {
+      let called = false
+      const { t } = ready(async () => ((called = true), { results, searches: 1, usage }), () => null)
+      t.pendingTrip = { step: { ...queryStep, query: 'election night' } as never, index: 0 }
+      await tripStep(t)
+      expect(called).toBe(false)
+      expect(t.justNow[0]).toMatch(/news about election/)
+    })
+
+    it('cannot search without a search source', async () => {
+      const { t } = ready(undefined, () => null)
+      await tripStep(t)
+      expect(t.justNow).toContain('could not wander: search is not available here')
+    })
   })
 
   it('never starts from a blocked address, even one it was shown', async () => {

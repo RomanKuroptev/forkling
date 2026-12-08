@@ -9,9 +9,9 @@ Lane A builds the open web of spec v5 2.1 to 2.3 to the rules of decided section
 | 1. The blocklist, the credential rule, tracking parameters | `claude/v5-A-blocklist` | #511 | open, for Roman's look |
 | 2. The address check, the pinned connection, the shared gaps and robots | `claude/v5-A-address` (stacked on slice 1) | #519 | open, for the safety review |
 | 3. The general reader, the full-text mode, pictures from any allowed host | `claude/v5-A-reader` (stacked on slice 2) | #523 | open, for the safety review |
-| 4. The narrow news rule | `claude/v5-A-news` | #528 | open, merged by lane A on green |
-| 5. Search | `claude/v5-A-search` (stacked on slice 3, with slice 4 merged in) | (this PR) | open, for the safety review |
-| 6. A wander step with a query | `claude/v5-A-wander-query` | | |
+| 4. The narrow news rule | `claude/v5-A-news` | #528 | merged |
+| 5. Search | `claude/v5-A-search` (stacked on slice 3, with slice 4 merged in) | #534 | open, for the safety review |
+| 6. A wander step with a query | `claude/v5-A-wander-query` (stacked on slice 5) | (this PR) | open; it changes what the read call is shown, so reported, not merged by lane A |
 
 ## The starting blocklist, for Roman
 
@@ -73,6 +73,8 @@ Read on 8 December 2026, before any search code was written:
 - A search keeps at most 10 results; each is https, at most 500 characters, tracking stripped, title cut to 200 and cited text to 300.
 - The query is checked by the narrow news rule before the call (no call, nothing booked); the results by the blocklist, the credential rule and the narrow news rule on the title and cited text.
 - The search call's instructions are fixed in `web/search.ts` (`SEARCH_SYSTEM`): run one search for the query in the data block, as it is, and say "done". Haiku at low effort with thinking off; 512 output tokens. A `pause_turn` is not continued.
+- A wander with a query: no search source, or no open web, is "search is not available here". The budget guard is asked for Haiku at 12,000 input tokens, 512 output and one search before the call. The search is booked as a `search` call on Haiku (its usd includes the search; the ledger line has no `searches` field). The results join `mind.seen`, then the trip starts from an item made of the results (`searchItem`): the read call is shown its titles, hosts and cited words as a data block and chooses `next`; only that choice is taken from it (no page in the trail, no souvenir, no look, no topic, no read counted; its cost is booked as a `read`). If it chooses none, the trip reads nothing and says so. A later failure goes on to the results it did not try, as from any page. The trail's start is the step's target (Merge's question), or the query when there is none.
+- On the open web a trip also gets `newsWord: narrowNewsWord`: a page whose title has a word of the narrow rule is skipped before any read, and links (and results) whose titles have one are never offered.
 - The narrow news rule's named politicians and parties are a starter set (`NEWS_NARROW_WORDS` in `web/news-skip.ts`); a name that is missing is let through. `newsWord` on a trip drops a page by its title before any read, and links whose titles it drops are never offered.
 
 ## Needs from other lanes
@@ -87,7 +89,9 @@ Read on 8 December 2026, before any search code was written:
 
 **Lane B, search:** `tick/v5-seams.ts` can replace its `SearchSource` alias with `export type { SearchSource } from '../web/search.ts'`. In `serve.ts`, the deps get `search: createSearchSource({ llm, blocklist: config.blocklist })` when `config.v5.on` (imported from `./web/search.ts`). The wander step (lane A, slice 6) books each search's usage as a `search` call.
 
-**Lane C, health and cost:** in `health.ts`, a field `search: 'ok' | 'off'`: `off` when the tick's latest search outcome was `{ kind: 'off' }` (from `runSearch`), else `ok`. Slice 6 puts the latest outcome on the tick as `tick.searchOff?: boolean`; tell lane A if another place suits better. The cost is `costUsd(model, usage)`, which already adds `usage.searches × SEARCH_USD`.
+**Lane B, plan check and decide:** `searchAvailable` in the plan check (`packages/sim/src/mind-plan.ts`) is `config.v5.on && deps.search !== undefined && deps.web !== undefined`, so a query is refused where it cannot run. The decide answer's step needs the optional `query` field, carried to `PlanStep.query` (`tick/plan.ts` already does).
+
+**Lane C, health and cost:** in `health.ts`, a field `search: 'ok' | 'off'`: `off` when the tick's latest search outcome was `{ kind: 'off' }` (from `runSearch`), else `ok`. The wander step marks it in the tick's `attempts`: an entry `{ kind: 'search', ok: false, error: SEARCH_OFF }` (`SEARCH_OFF = 'search is off'`, exported from `web/search.ts`) with `usd: 0`, and nothing in `calls` or the ledger. So `search` is `off` when the latest tick with a `search` attempt has that error, else `ok`. The cost is `costUsd(model, usage)`, which already adds `usage.searches × SEARCH_USD`.
 
 **Coordinator, `docs/decisions.md`:** "Lane A adds `undici` (v8) to `apps/mind` for the open web's pinned connection: its own `fetch` with an `Agent` whose socket lookup returns only the address the check passed, so decompression, the size and time limits stay with a maintained client (decided 7.2)."
 

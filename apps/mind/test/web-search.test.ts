@@ -5,7 +5,7 @@ import type { SearchResult } from '@forkling/schema'
 import { SearchDay } from '@forkling/schema'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SearchOffError, type LlmClient, type SearchRequest } from '../src/llm.ts'
-import { checkedResults, createSearchSource, plainSearch, resultOf, runSearch, searchBlockedDomains, searchesLeft, SEARCHES_PER_DAY, type SearchSource } from '../src/web/search.ts'
+import { checkedResults, createSearchSource, plainSearch, resultOf, runSearch, searchBlockedDomains, searchesLeft, SEARCHES_PER_DAY, searchItem, type SearchSource } from '../src/web/search.ts'
 import { readSearchDay } from '../src/world.ts'
 
 const usage = { input: 1000, cacheRead: 0, cacheWrite: 0, output: 5, searches: 1 }
@@ -125,5 +125,15 @@ describe('one search for a wander step', () => {
   it('refuses an empty or over-long query', async () => {
     expect((await run('   ', fake([]))).kind).toBe('bad-query')
     expect((await run('x'.repeat(201), fake([]))).kind).toBe('bad-query')
+  })
+})
+
+describe('the results as an item for the read call', () => {
+  it('lists each result with its host and cited words, and offers the results as its links', () => {
+    const item = searchItem('ochre', [r('https://example.org/ochre', 'Ochre', 'Ochre is an earth pigment.'), r('https://example.net/red', 'Red')])
+    expect(item.title).toBe('Search results for "ochre"')
+    expect(item.text).toBe('1. Ochre (example.org)\n   "Ochre is an earth pigment."\n2. Red (example.net)')
+    expect(item.links).toEqual([{ title: 'Ochre', url: 'https://example.org/ochre' }, { title: 'Red', url: 'https://example.net/red' }])
+    expect(item.images).toEqual([])
   })
 })

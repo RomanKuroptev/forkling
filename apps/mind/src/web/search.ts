@@ -4,6 +4,7 @@ import { SearchOffError, type LlmClient, type SearchHit } from '../llm.ts'
 import { writeSearchDay } from '../tick/write.ts'
 import { readSearchDay } from '../world.ts'
 import { BASE_HOSTS, normalHost, openAllowed, stripTracking } from './blocklist.ts'
+import type { Item } from './item.ts'
 import { narrowNewsWord } from './news-skip.ts'
 
 /**
@@ -13,6 +14,8 @@ import { narrowNewsWord } from './news-skip.ts'
  * "Search is off" (the organisation switched it off) is a plain state that books nothing.
  */
 
+/** The error a tick's `search` attempt carries when search is off, for the health file (`search: off`). */
+export const SEARCH_OFF = 'search is off'
 /** Searches a day (decided 7.9). */
 export const SEARCHES_PER_DAY = 20
 /** Searches one call may run: one, so a stored entry is one billed search. */
@@ -129,6 +132,24 @@ export async function runSearch(input: { dir: string; date: string; at: string; 
   const { results, dropped } = checkedResults(got.results, input.blocklist)
   if (got.searches > 0) writeSearchDay(input.dir, { date: input.date, searches: [...day.searches, { at: input.at, query, results }] })
   return { kind: 'ok', query, results, searches: got.searches, usage: got.usage, dropped }
+}
+
+/**
+ * A search's results as an item for the read call (decided 7.10): its links are the results, in the tool's order, and its text
+ * lists each with the words a citation quoted from it. It is never a page of the trail and never a souvenir's source.
+ */
+export function searchItem(query: string, results: readonly SearchResult[]): Item {
+  const text = results.map((r, i) => `${i + 1}. ${r.title} (${new URL(r.url).hostname})${r.cited ? `\n   "${r.cited}"` : ''}`).join('\n')
+  return {
+    source: 'search',
+    kind: 'page',
+    tier: 'reference',
+    url: `search:${query}`,
+    title: `Search results for "${query}"`,
+    text,
+    links: results.map((r) => ({ title: r.title, url: r.url })),
+    images: [],
+  }
 }
 
 /** How a search outcome is told to Merge, in plain words. */
