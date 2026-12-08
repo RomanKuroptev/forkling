@@ -4,7 +4,16 @@ import { z } from 'zod'
 import type { ModelId, Usage } from './budget.ts'
 
 /** What a call is for. Goes into the ledger, and lets a test fake answer each kind in turn. */
-export type CallKind = 'morning' | 'weekly' | 'goalreview' | 'decide' | 'sleep' | 'read' | 'art' | 'vision' | 'design' | 'voice' | 'thought' | 'tinker' | 'repair' | 'sketch' | 'rework' | 'tend' | 'revisit' | 'expand' | 'found' | 'foundbuild' | 'reflection' | 'sleeplate' | 'screen' | 'reply' | 'session'
+export type CallKind =
+  | 'morning' | 'weekly' | 'goalreview' | 'decide' | 'sleep' | 'read' | 'art' | 'vision' | 'design' | 'voice' | 'thought' | 'tinker' | 'repair' | 'sketch' | 'rework' | 'tend' | 'revisit' | 'expand' | 'found' | 'foundbuild' | 'reflection' | 'sleeplate' | 'screen' | 'reply' | 'session'
+  // Spec v5 (decided 9): the only call with a tool is `search`, and its only tool is web search.
+  | 'search' | 'propose' | 'factcheck' | 'notecheck' | 'actcheck' | 'trialreview' | 'scout' | 'fieldnote' | 'buildplan' | 'buildreview'
+
+/** The v5 call kinds (decided 9), for lists and tests. */
+export const V5_CALL_KINDS = ['search', 'propose', 'factcheck', 'notecheck', 'actcheck', 'trialreview', 'scout', 'fieldnote', 'buildplan', 'buildreview'] as const satisfies readonly CallKind[]
+
+/** The only tool a call may carry (spec v5 2.2.3), and only a `search` call. A type here; lane A builds the call. */
+export type LlmTool = 'web_search'
 
 /** A picture for the model to look at: the eye-cam frame. */
 export interface LlmImage {
@@ -15,8 +24,14 @@ export interface LlmImage {
 /** What a 512 px frame costs in input tokens, near enough for a budget guard. */
 export const IMAGE_TOKENS = 350
 
-export interface LlmRequest<T = unknown> {
-  kind: CallKind
+/**
+ * A request. `tools` may be set only on a `search` call and holds only web search (spec v5 2.2.3, decided 9.2): with `K` inferred from
+ * a literal `kind`, any other kind with `tools` does not compile, and a request typed with the default `K` (any kind) cannot carry it.
+ */
+export interface LlmRequest<T = unknown, K extends CallKind = CallKind> {
+  kind: K
+  /** Only a `search` call: `['web_search']`. */
+  tools?: [K] extends ['search'] ? readonly ['web_search'] : never
   model: ModelId
   /** The stable prefix: persona, verbs, rules. Cached. */
   system: string
@@ -33,7 +48,7 @@ export interface LlmRequest<T = unknown> {
 }
 
 /** Effort per call kind (spec 13). The calls that decide, reflect or review think at medium; the rest are low. */
-const MEDIUM_KINDS: ReadonlySet<CallKind> = new Set(['morning', 'decide', 'weekly', 'goalreview', 'tinker', 'repair', 'sketch', 'tend', 'found', 'reflection'])
+const MEDIUM_KINDS: ReadonlySet<CallKind> = new Set(['morning', 'decide', 'weekly', 'goalreview', 'tinker', 'repair', 'sketch', 'tend', 'found', 'reflection', 'scout', 'propose', 'trialreview', 'buildplan', 'buildreview'])
 export const effortFor = (kind: CallKind): 'low' | 'medium' => (MEDIUM_KINDS.has(kind) ? 'medium' : 'low')
 
 /** Haiku 5.5 thinks by default and accepts `disabled` at effort `high` or below, so low-effort Haiku rows run without it (spec 13). */
@@ -63,7 +78,7 @@ export type BatchOutcome =
 
 /** The mind talks to a model only through this, so tests can swap in a fake. */
 export interface LlmClient {
-  complete<T>(request: LlmRequest<T>): Promise<LlmResult<T>>
+  complete<T, K extends CallKind = CallKind>(request: LlmRequest<T, K>): Promise<LlmResult<T>>
   /** Queues one request on the Batch API (half price, answered within a day) and returns its id. */
   submitBatch(request: LlmRequest): Promise<string>
   fetchBatch(id: string, schema: z.ZodType): Promise<BatchOutcome>

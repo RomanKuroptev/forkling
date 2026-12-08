@@ -1,12 +1,13 @@
 /**
- * The ten mind verbs and the validation of a plan made of them (spec 2.4 and 2.6). Pure. Code checks a plan and gives
+ * The mind verbs (ten in v4, and propose in v5) and the validation of a plan made of them (spec 2.4 and 2.6). Pure. Code checks a plan and gives
  * its reasons back to the next decide call; it never chooses a step.
  */
+import { MAX_FIELD_NOTES_PER_WEEK, parseHintTarget, PROPOSAL_LIMITS, PROPOSE_WAYS, type ProposalState } from '@forkling/schema'
 import { planCost, stepCost, type PricedStep, type Prices } from './allowance.ts'
 import { tiredLimits, type MoodState } from './mood.ts'
 import { sameWork, writesOnTopic, type WrittenPage } from './topic-cluster.ts'
 
-export const MIND_VERBS = ['wander', 'tend', 'revisit', 'expand', 'found', 'tinker', 'write', 'reply', 'rest', 'build'] as const
+export const MIND_VERBS = ['wander', 'tend', 'revisit', 'expand', 'found', 'tinker', 'write', 'reply', 'rest', 'build', 'propose'] as const
 export type MindVerb = (typeof MIND_VERBS)[number]
 
 /**
@@ -23,6 +24,8 @@ export const VERB_MINUTES: Record<Exclude<MindVerb, 'build'>, readonly [number, 
   write: [20, 45],
   reply: [10, 10],
   rest: [30, 90],
+  // Spec v5 3.3.2.
+  propose: [30, 60],
 }
 
 /**
@@ -52,6 +55,47 @@ export interface MindStep extends PricedStep {
   minutes: number
   /** The want this step serves. Care steps (tend, revisit, expand) serve their place instead. */
   wantId?: string | null
+  /** Spec v5 6.2: what the step is, in up to 60 characters. */
+  plain?: string
+  /** Decided 8.2: the proposal the step serves. */
+  proposal?: string
+  /** Decided 4.2: a write step that is a field note; its target is the quest event it starts from. */
+  kind?: 'fieldnote'
+  /** Decided 7.10: a wander's search string. The target stays the question in Merge's words. */
+  query?: string
+}
+
+/**
+ * What the propose checks need (spec v5 3, decided 3.2, 3.3, 4.1). Present only when v5 is on: without it `propose` is not one of the
+ * verbs, and a plan is checked exactly as in v4.
+ */
+export interface ProposalsContext {
+  /** Every proposal Merge has, by id and title. `answeredAt` is when it became `later` (by label or by the 7 days without one). */
+  known: readonly { id: string; title: string; state: ProposalState; answeredAt: string | null; romanCommented: boolean }[]
+  /** The map of ways is missing or older than the latest trial end (decided 4.1.2): a new proposal waits for it. */
+  mapDue: boolean
+  /** New or revised proposals started today (one a day). */
+  proposedToday: number
+  /** Map revisions started today (one a day, its own slot). */
+  mapToday: number
+}
+
+/** What the field note checks need (decided 4.2). Present only when v5 is on. */
+export interface FieldNotesContext {
+  /** Field notes published in the last 7 days. */
+  publishedThisWeek: number
+  /** A field note is being written or checked. */
+  inWork: boolean
+  /** The quest events a note may start from: proposal ids, and `ways` once the map exists. */
+  from: ReadonlySet<string>
+}
+
+/** What the hint checks need (decided 4.3). Present only when v5 is on. Targets are `hint:<id>`. */
+export interface HintsContext {
+  /** Hints passed on and not yet answered. */
+  waiting: ReadonlySet<string>
+  /** Hints that have waited 48 hours or more: the plan must answer each. */
+  overdue: ReadonlySet<string>
 }
 
 /**
@@ -124,6 +168,14 @@ export interface MindPlanContext {
   buildAvailable?: boolean
   /** Steps code took out of the plan before this check (a wander from a used starting point). They still count toward the plan's 3 to 8, so code's own edit never makes a plan too short. */
   removedSteps?: number
+  /** Spec v5: proposals. Absent while v5 is off, and then `propose` is not a verb. */
+  proposals?: ProposalsContext
+  /** Spec v5: field notes. Absent while v5 is off, and then a write cannot be a field note. */
+  fieldnotes?: FieldNotesContext
+  /** Spec v5: Roman's hints. Absent while v5 is off, and then a reply cannot answer one. */
+  hints?: HintsContext
+  /** Decided 7.10: search can run here. Without it a wander may not carry a query. */
+  searchAvailable?: boolean
 }
 
 export type MindPlanResult = { ok: true; steps: MindStep[] } | { ok: false; reasons: string[] }
@@ -143,6 +195,17 @@ const STARTING_POINT_MIN_LEFT_MS = 3 * 3_600_000
 /** A reply takes 10 minutes and nothing starts in the last 45 before bed, so the reply rule is not asked in the last hour. */
 const REPLY_MIN_LEFT_MS = 3_600_000
 const MAX_REPLIES_PER_DAY = 5
+const MAX_PLAIN = 60
+const MAX_PROPOSAL_TITLE = 60
+const DAY_MS = 86_400_000
+const NUMBER_WORDS: Record<number, string> = { 9: 'nine', 10: 'ten', 11: 'eleven' }
+const RUNNING: readonly ProposalState[] = ['trial', 'review', 'kept']
+const CLOSED: readonly ProposalState[] = ['no', 'failed', 'dropped', 'ended']
+
+/** The verbs this plan may use: `build` where sessions can run, `propose` where v5 is on. */
+export function verbsAvailable(c: Pick<MindPlanContext, 'buildAvailable' | 'proposals'>): MindVerb[] {
+  return MIND_VERBS.filter((v) => (v !== 'build' || c.buildAvailable === true) && (v !== 'propose' || c.proposals !== undefined))
+}
 export const MAX_FOUND_PER_WEEK = 1
 const BUILD_VERBS = new Set<MindVerb>(['expand', 'found', 'tinker', 'build'])
 const isVerb = (v: unknown): v is MindVerb => (MIND_VERBS as readonly unknown[]).includes(v)
@@ -150,8 +213,9 @@ const isVerb = (v: unknown): v is MindVerb => (MIND_VERBS as readonly unknown[])
 export function validateMindPlan(input: readonly MindStep[], c: MindPlanContext): MindPlanResult {
   const reasons: string[] = []
   /** A step with what decides its price: an expand on a place that earned it, a write aimed at a place or a work (spec v4 2.2, 5.1). */
-  const priced = <T extends PricedStep>(s: T, target: string | null): T => {
+  const priced = <T extends PricedStep & { kind?: 'fieldnote' }>(s: T, target: string | null): T => {
     if (s.verb === 'expand' && target && c.expandEarned?.has(target)) return { ...s, earned: true }
+    if (s.verb === 'write' && s.kind === 'fieldnote') return { ...s, fieldnote: true }
     if (s.verb === 'write' && target && c.captionTargets?.has(target)) return { ...s, caption: true }
     return s
   }
@@ -176,6 +240,10 @@ export function validateMindPlan(input: readonly MindStep[], c: MindPlanContext)
   const matches = (list: readonly { id: string; name: string }[], target: string) => list.find((p) => p.id === target.toLowerCase() || p.name.toLowerCase() === target.toLowerCase())
   let building = projects.building.length
   let spent = 0
+  let proposedToday = c.proposals?.proposedToday ?? 0
+  let mapToday = c.proposals?.mapToday ?? 0
+  let notesThisWeek = c.fieldnotes?.publishedThisWeek ?? 0
+  let noteInWork = c.fieldnotes?.inWork ?? false
 
   steps.forEach((s, i) => {
     const n = `step ${i + 1}`
@@ -184,9 +252,9 @@ export function validateMindPlan(input: readonly MindStep[], c: MindPlanContext)
     startMs += (isVerb(s.verb) ? s.minutes : 0) * 60_000
     verbs.push(s.verb)
 
-    if (!isVerb(s.verb)) {
-      const verbsHere = MIND_VERBS.filter((v) => v !== 'build' || c.buildAvailable)
-      reasons.push(`${n}: "${String(s.verb)}" is not one of the ${verbsHere.length === 10 ? 'ten' : 'nine'} verbs (${verbsHere.join(', ')})`)
+    const verbsHere = verbsAvailable(c)
+    if (!isVerb(s.verb) || (s.verb === 'propose' && !c.proposals)) {
+      reasons.push(`${n}: "${String(s.verb)}" is not one of the ${NUMBER_WORDS[verbsHere.length] ?? verbsHere.length} verbs (${verbsHere.join(', ')})`)
       return
     }
     if (s.verb === 'build' && !c.buildAvailable) {
@@ -203,6 +271,14 @@ export function validateMindPlan(input: readonly MindStep[], c: MindPlanContext)
     else if (reason.length > MAX_REASON) here.push(`${n}: the reason is over ${MAX_REASON} characters (${reason.length})`)
 
     if (s.wantId != null && !wantIds.has(s.wantId)) here.push(`${n}: want "${s.wantId}" does not exist`)
+    if (s.plain !== undefined && s.plain.trim().length > MAX_PLAIN) here.push(`${n}: the plain line is over ${MAX_PLAIN} characters (${s.plain.trim().length})`)
+    if (s.proposal !== undefined) {
+      if (!c.proposals) here.push(`${n}: there are no proposals here`)
+      else if (!c.proposals.known.some((p) => p.id === s.proposal)) here.push(`${n}: there is no proposal "${s.proposal}"`)
+    }
+    if (s.kind === 'fieldnote' && verb !== 'write') here.push(`${n}: only a write step can be a field note`)
+    if (s.query !== undefined && verb !== 'wander') here.push(`${n}: only a wander can carry a search`)
+    else if (s.query !== undefined && !c.searchAvailable) here.push(`${n}: search is not available here`)
 
     if (at > c.bedMs - NO_NEW_STEP_BEFORE_BED_MS) {
       const minutes = Math.round((c.bedMs - at) / 60_000)
@@ -253,7 +329,15 @@ export function validateMindPlan(input: readonly MindStep[], c: MindPlanContext)
         }
         break
       case 'write':
-        if (!target) here.push(`${n}: write needs a place or a subject`)
+        if (s.kind === 'fieldnote') {
+          if (!c.fieldnotes) here.push(`${n}: a field note is not available here`)
+          else if (!target) here.push(`${n}: a field note names the quest event it starts from (a proposal or "${PROPOSE_WAYS}")`)
+          else if (!c.fieldnotes.from.has(target)) here.push(`${n}: a field note starts from a proposal you have or from "${PROPOSE_WAYS}", and "${target}" is neither`)
+          else if (noteInWork) here.push(`${n}: one field note is in work at a time`)
+          else if (notesThisWeek >= MAX_FIELD_NOTES_PER_WEEK) here.push(`${n}: at most ${MAX_FIELD_NOTES_PER_WEEK} field notes are published in 7 days`)
+          noteInWork = true
+          notesThisWeek++
+        } else if (!target) here.push(`${n}: write needs a place or a subject`)
         else if (c.variety?.sameTopicWrites) {
           const { limit, days, pages } = c.variety.sameTopicWrites
           const hits = writesOnTopic({ target, reason: s.reason }, [...pages, ...plannedPages], { nowMs: c.startMs, days })
@@ -265,6 +349,11 @@ export function validateMindPlan(input: readonly MindStep[], c: MindPlanContext)
         }
         break
       case 'reply':
+        if (target && parseHintTarget(target) !== null) {
+          // A hint's answer (decided 4.3): not one of the 5 replies a day.
+          if (!c.hints || !c.hints.waiting.has(target)) here.push(`${n}: there is no waiting hint "${target}"`)
+          break
+        }
         if (!target) here.push(`${n}: reply needs a note`)
         else if (!c.notes.has(target)) here.push(`${n}: there is no waiting note "${target}"`)
         replies++
@@ -273,6 +362,44 @@ export function validateMindPlan(input: readonly MindStep[], c: MindPlanContext)
       case 'rest':
         if (target) here.push(`${n}: rest takes no target`)
         break
+      case 'propose': {
+        const p = c.proposals!
+        if (!target) {
+          here.push(`${n}: propose needs a new title, the id of a proposal, or "${PROPOSE_WAYS}" for the map`)
+          break
+        }
+        if (target === PROPOSE_WAYS) {
+          if (mapToday >= 1) here.push(`${n}: the map of ways is revised at most once a day`)
+          mapToday++
+          break
+        }
+        const known = p.known.find((k) => k.id === target || k.title.toLowerCase() === target.toLowerCase())
+        let usesSlot = true
+        if (!known) {
+          if (target.length < 3 || target.length > MAX_PROPOSAL_TITLE) here.push(`${n}: the title of a new proposal must be 3 to ${MAX_PROPOSAL_TITLE} characters`)
+          const waiting = p.known.find((k) => k.state === 'waiting')
+          if (waiting) here.push(`${n}: "${waiting.title}" is waiting for Roman, and one proposal waits at a time`)
+          if (p.mapDue) here.push(`${n}: the map of ways is due first: revise it with propose on "${PROPOSE_WAYS}"`)
+        } else if (RUNNING.includes(known.state)) {
+          // Ending its own trial, with the step's reason (decided 3.2.10). It does not use the day's slot.
+          usesSlot = false
+        } else if (CLOSED.includes(known.state)) {
+          here.push(`${n}: "${known.title}" is ${known.state}, and it is closed`)
+        } else if (known.state === 'checking') {
+          here.push(`${n}: "${known.title}" is being checked`)
+        } else if (known.state === 'waiting' && !known.romanCommented) {
+          here.push(`${n}: "${known.title}" is waiting for Roman, and it may be revised only after he comments`)
+        } else if (known.state === 'later') {
+          const since = known.answeredAt ? Date.parse(known.answeredAt) : NaN
+          const days = PROPOSAL_LIMITS.resendDays
+          if (!Number.isFinite(since) || at - since < days * DAY_MS) here.push(`${n}: "${known.title}" may be sent again ${days} days after Roman's later`)
+        }
+        if (usesSlot) {
+          if (proposedToday >= 1) here.push(`${n}: one new or revised proposal a day`)
+          proposedToday++
+        }
+        break
+      }
       case 'build': {
         if (!target) {
           here.push(`${n}: build needs the name of a new project or the id of one you are building`)
@@ -305,6 +432,13 @@ export function validateMindPlan(input: readonly MindStep[], c: MindPlanContext)
     const answered = new Set(steps.filter((s) => s.verb === 'reply').map((s) => s.target?.trim() ?? ''))
     for (const id of c.overdueNotes) {
       if (c.notes.has(id) && !answered.has(id)) reasons.push(`the note "${id}" has waited 3 hours or more for an answer: add a reply step for it (you may reply, decline it with a reason, or keep it)`)
+    }
+  }
+
+  if (c.hints && c.hints.overdue.size > 0 && c.bedMs - c.startMs >= REPLY_MIN_LEFT_MS) {
+    const answered = new Set(steps.filter((s) => s.verb === 'reply').map((s) => s.target?.trim() ?? ''))
+    for (const id of c.hints.overdue) {
+      if (c.hints.waiting.has(id) && !answered.has(id)) reasons.push(`Roman's hint "${id}" has waited 48 hours or more for your answer: add a reply step for it`)
     }
   }
 

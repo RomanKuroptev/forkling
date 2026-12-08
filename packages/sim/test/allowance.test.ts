@@ -41,7 +41,7 @@ describe('the daily allowance (spec v4 5.2)', () => {
   })
 
   it('starts with the prices of spec v4 5.1', () => {
-    expect(PRICES).toEqual({ fullWork: 150, expand: 50, expandEarned: 20, trip: 3, tend: 2, sketch: 30, found: 80, revisit: 1, caption: 1, page: 10, reply: 0, rest: 0 })
+    expect(PRICES).toEqual({ fullWork: 150, expand: 50, expandEarned: 20, trip: 3, tend: 2, sketch: 30, found: 80, revisit: 1, caption: 1, page: 10, reply: 0, rest: 0, propose: 160, fieldnote: 30 })
   })
 })
 

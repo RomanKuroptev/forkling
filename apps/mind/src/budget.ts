@@ -1,7 +1,7 @@
 import { BudgetLedger, type BudgetCall, type Credit } from '@forkling/schema'
 import { localDate } from '@forkling/sim'
 
-export type ModelId = 'claude-haiku-5-5' | 'claude-sonnet-5-5'
+export type ModelId = 'claude-haiku-5-5' | 'claude-sonnet-5-5' | 'claude-opus-5-5'
 
 export interface Usage {
   /** Input tokens that were not served from or written to the cache. */
@@ -9,12 +9,19 @@ export interface Usage {
   cacheRead: number
   cacheWrite: number
   output: number
+  /** Web searches the call ran (spec v5 2.2.5), each billed at `SEARCH_USD`. Absent for every other call. */
+  searches?: number
 }
+
+/** What one web search costs on top of its tokens (spec v5 2.2.5). */
+export const SEARCH_USD = 0.01
 
 /** US dollars per million tokens. Haiku's rates hold for prompts up to 100K tokens; above that they jump 5x. */
 const PRICES: Record<ModelId, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
   'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  // To be confirmed by lane C against the current price list before the release. Cache rates at Sonnet's ratios (x0.1 read, x1.25 write).
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 },
 }
 
 /** Every prompt stays under this, so Haiku never reaches its higher price tier. */

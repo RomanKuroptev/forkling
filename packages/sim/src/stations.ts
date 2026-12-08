@@ -9,6 +9,8 @@ const BY_VERB: Record<string, (target: string | undefined) => string[]> = {
   wander: () => ['desk', 'home'],
   write: () => ['desk', 'home'],
   reply: () => ['desk', 'home'],
+  // Spec v5 3.2: a proposal is written at the desk, like a page.
+  propose: () => ['desk', 'home'],
   tinker: () => ['workbench', 'workshop', 'home'],
   tend: (target) => [target ?? '', 'home'],
   revisit: (target) => [target ?? '', 'home'],

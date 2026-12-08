@@ -11,6 +11,7 @@
     "build": "mind_tinker",
     "write": "mind_write",
     "reply": "mind_write",
+    "propose": "mind_write",
     "rest": "mind_rest"
   },
   "perception": {

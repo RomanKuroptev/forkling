@@ -7,7 +7,7 @@ import { POINTS_HELD_MAX } from '@forkling/schema'
 import { localDate } from './sleep.ts'
 import { localHour, localWeekday, WEEKLY_REVIEW_HOUR } from './weekly.ts'
 
-export type PricedVerb = 'wander' | 'tend' | 'revisit' | 'expand' | 'found' | 'tinker' | 'write' | 'reply' | 'rest' | 'build'
+export type PricedVerb = 'wander' | 'tend' | 'revisit' | 'expand' | 'found' | 'tinker' | 'write' | 'reply' | 'rest' | 'build' | 'propose'
 
 export interface Prices {
   /** A tinker that makes a whole work: the build plus the average repair. */
@@ -30,9 +30,16 @@ export interface Prices {
   /** Replies have a rail of their own (5 a day) and cost nothing from the allowance. */
   reply: number
   rest: number
+  /**
+   * A propose step (spec v5 3.3.2): one Opus propose call and one check. A map revision costs the same. The starting 160 is about 15K
+   * tokens in and 3K out on Opus ($0.12) and a Sonnet second reader ($0.04); set again on Sundays from the `propose` and `factcheck` calls.
+   */
+  propose: number
+  /** A field note (decided 4.2): one Sonnet call that writes it and one that checks it. Set again on Sundays from `fieldnote` and `notecheck`. */
+  fieldnote: number
 }
 
-export const PRICES: Prices = { fullWork: 150, expand: 50, expandEarned: 20, trip: 3, tend: 2, sketch: 30, found: 80, revisit: 1, caption: 1, page: 10, reply: 0, rest: 0 }
+export const PRICES: Prices = { fullWork: 150, expand: 50, expandEarned: 20, trip: 3, tend: 2, sketch: 30, found: 80, revisit: 1, caption: 1, page: 10, reply: 0, rest: 0, propose: 160, fieldnote: 30 }
 
 /** Points at each wake until the first Sunday formula has set another figure (spec v4 5.2). */
 export const DAILY_POINTS = 300
@@ -51,6 +58,8 @@ export interface PricedStep {
   deep?: boolean
   /** Only an expand: the place has earned the lower price. */
   earned?: boolean
+  /** Only a write: it is a field note (decided 4.2), priced apart from a page. */
+  fieldnote?: boolean
 }
 
 /** Points in hand after waking: what was saved, plus the day's grant (`daily`, 300 until a Sunday sets it), up to the most that may be held. */
@@ -82,6 +91,7 @@ function mayBeDeep(step: PricedStep): boolean {
 }
 
 export function stepCost(step: PricedStep, prices: Prices = PRICES): number {
+  if (step.verb === 'write' && step.fieldnote) return prices.fieldnote
   if (step.deep && mayBeDeep(step)) return DEEP_COST
   switch (step.verb) {
     case 'wander':
@@ -103,6 +113,8 @@ export function stepCost(step: PricedStep, prices: Prices = PRICES): number {
       return prices.reply
     case 'rest':
       return prices.rest
+    case 'propose':
+      return prices.propose
     case 'build':
       // A build session is metered as it runs (spec-v4 3.3: 1 point per $0.001 spent), so it costs nothing when it starts.
       return 0
@@ -175,6 +187,13 @@ export function pricesFromLedger(calls: readonly LedgerCall[], nowMs: number, cu
   const asked = of('found')
   const built = of('foundbuild')
   if (asked.length >= MIN_CALLS_FOR_PRICE && built.length >= MIN_CALLS_FOR_PRICE) set('found', mean(asked) + mean(built))
+  // v5: a propose step is its propose call plus a check; a field note is its writing call plus its check.
+  const proposed = of('propose')
+  const checked = of('factcheck')
+  if (proposed.length >= MIN_CALLS_FOR_PRICE && checked.length >= MIN_CALLS_FOR_PRICE) set('propose', mean(proposed) + mean(checked))
+  const notes = of('fieldnote')
+  const noteChecks = of('notecheck')
+  if (notes.length >= MIN_CALLS_FOR_PRICE && noteChecks.length >= MIN_CALLS_FOR_PRICE) set('fieldnote', mean(notes) + mean(noteChecks))
   return next
 }
 

@@ -39,7 +39,7 @@ const reasons = (steps: MindStep[], c: MindPlanContext = ctx()) => {
 
 describe('the ten verbs', () => {
   it('are wander, tend, revisit, expand, found, tinker, write, reply, rest and build', () => {
-    expect([...MIND_VERBS]).toEqual(['wander', 'tend', 'revisit', 'expand', 'found', 'tinker', 'write', 'reply', 'rest', 'build'])
+    expect([...MIND_VERBS]).toEqual(['wander', 'tend', 'revisit', 'expand', 'found', 'tinker', 'write', 'reply', 'rest', 'build', 'propose'])
   })
 
   it('have the durations in spec 2.4, and code clamps what the model chooses', () => {
@@ -123,7 +123,7 @@ describe('validateMindPlan', () => {
     const sketches = [wander(), { ...write(), verb: 'tinker', size: 'sketch', target: 'a lamp' } as MindStep, { ...write(), verb: 'tinker', size: 'sketch', target: 'a door' } as MindStep]
     // At 30 points each two sketches plus a trip cost 63; at 23 they cost 49.
     expect(reasons(sketches, ctx({ pointsInHand: 60 }))).toEqual([expect.stringContaining('costs 63 points')])
-    expect(reasons(sketches, ctx({ pointsInHand: 60, prices: { fullWork: 150, expand: 50, expandEarned: 20, trip: 3, tend: 2, sketch: 23, found: 80, revisit: 1, caption: 1, page: 10, reply: 0, rest: 0 } }))).toEqual([])
+    expect(reasons(sketches, ctx({ pointsInHand: 60, prices: { fullWork: 150, expand: 50, expandEarned: 20, trip: 3, tend: 2, sketch: 23, found: 80, revisit: 1, caption: 1, page: 10, reply: 0, rest: 0, propose: 160, fieldnote: 30 } }))).toEqual([])
   })
 
   it('rejects a step that starts in the 45 minutes before bed', () => {

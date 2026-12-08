@@ -48,7 +48,8 @@ export function createTick(dir: string, deps: TickDeps): Tick {
 
   // Where the body is now: exactly what a viewer would have seen since the last commit.
   const places = readPlaces(dir)
-  const world = bodyWorldFor({ seed: forkling.seed, places, kit })
+  // The quest board stands while `dayOne` is set (spec v5 8.2), the one condition the viewer reads too.
+  const world = bodyWorldFor({ seed: forkling.seed, places, kit, questBoard: forkling.dayOne !== undefined })
   const playbackInput = { forkling, pack, behaviors, world, goals: w.goals, stateTime: playbackStateTime(forkling) }
   const playback = startPlayback(playbackInput, nowMs)
   // What the body really did on the plan step since the last write: the step's effect waits on it.

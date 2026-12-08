@@ -1,7 +1,34 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
-import { Artifact, Beliefs, BudgetLedger, type Credit, Forkling, Goals, Interests, MindState, SourceStats, Tools, Visitors, Wants, actTools, type Note, type NotesHidden } from '@forkling/schema'
+import {
+  Act,
+  Artifact,
+  Audience,
+  Beliefs,
+  BudgetLedger,
+  type Credit,
+  type FieldNote,
+  Forkling,
+  Goals,
+  Hints,
+  Interests,
+  MindState,
+  parseFieldNote,
+  parseProposal,
+  Powers,
+  type Proposal,
+  ProposalCheck,
+  SearchDay,
+  SourceStats,
+  Tools,
+  Visitors,
+  Wants,
+  WaysMap,
+  actTools,
+  type Note,
+  type NotesHidden,
+} from '@forkling/schema'
 import { readCredits } from './credits.ts'
 import { readNotes, readNotesHidden } from './notes.ts'
 import { DEFAULT_SEED } from './seed.ts'
@@ -127,6 +154,71 @@ export function readWorld(dir: string, monthFor: (forkling: Forkling) => string)
     }),
   }
 }
+
+/**
+ * Where the v5 files live in a world repo (spec v5, decided 3 to 7, 13.5). The server writes them; a pull request may never touch them.
+ * Nothing reads or writes them while v5 is off; the readers here are for the lanes that will.
+ */
+export const V5_PATHS = {
+  proposal: (id: string) => `proposals/${id}.md`,
+  proposalCheck: (id: string) => `proposals/${id}.check.json`,
+  act: (id: string) => `acts/${id}.json`,
+  outbox: (id: string) => `outbox/${id}`,
+  powers: 'mind/powers.json',
+  ways: 'quest/ways.json',
+  waysPage: 'quest/ways.md',
+  fieldNote: (id: string) => `fieldnotes/${id}.md`,
+  hints: 'mind/hints.json',
+  searchDay: (date: string) => `mind/searches/${date}.json`,
+  audience: 'mind/audience.json',
+} as const
+
+/** The files of a folder with one ending, sorted, as paths from the world's top. */
+function listFiles(dir: string, rel: string, ending: string): string[] {
+  const full = join(dir, rel)
+  if (!existsSync(full)) return []
+  return readdirSync(full)
+    .filter((f) => f.endsWith(ending))
+    .sort()
+    .map((f) => `${rel}/${f}`)
+}
+
+/** `proposals/*.md`, every one that fits; a file that does not is left out. None when the folder is missing. */
+export function readProposals(dir: string): Proposal[] {
+  return listFiles(dir, 'proposals', '.md').flatMap((rel) => {
+    const p = parseProposal(readFileSync(join(dir, rel), 'utf8'))
+    return p ? [p] : []
+  })
+}
+
+/** `proposals/<id>.check.json`, or null when there is none. A file that does not fit is an error. */
+export const readProposalCheck = (dir: string, id: string): ProposalCheck | null => (existsSync(join(dir, V5_PATHS.proposalCheck(id))) ? readJson(dir, V5_PATHS.proposalCheck(id), ProposalCheck) : null)
+
+/** `acts/*.json`. A file that does not fit is an error: an act is never guessed at. */
+export const readActs = (dir: string): Act[] => listFiles(dir, 'acts', '.json').map((rel) => readJson(dir, rel, Act))
+
+/** `mind/powers.json`, or none. */
+export const readPowers = (dir: string): Powers => readJson(dir, V5_PATHS.powers, Powers, [])
+
+/** `quest/ways.json`, or null before the first map. */
+export const readWays = (dir: string): WaysMap | null => (existsSync(join(dir, V5_PATHS.ways)) ? readJson(dir, V5_PATHS.ways, WaysMap) : null)
+
+/** `fieldnotes/*.md`, every one that fits. */
+export function readFieldNotes(dir: string): FieldNote[] {
+  return listFiles(dir, 'fieldnotes', '.md').flatMap((rel) => {
+    const n = parseFieldNote(readFileSync(join(dir, rel), 'utf8'))
+    return n ? [n] : []
+  })
+}
+
+/** `mind/hints.json`, or none. */
+export const readHints = (dir: string): Hints => readJson(dir, V5_PATHS.hints, Hints, [])
+
+/** `mind/searches/<date>.json`, or null for a day with none. */
+export const readSearchDay = (dir: string, date: string): SearchDay | null => (existsSync(join(dir, V5_PATHS.searchDay(date))) ? readJson(dir, V5_PATHS.searchDay(date), SearchDay) : null)
+
+/** `mind/audience.json`, or no weeks. */
+export const readAudience = (dir: string): Audience => readJson(dir, V5_PATHS.audience, Audience, {})
 
 const normalize = (text: string) => text.replace(/\r\n/g, '\n')
 
