@@ -54,10 +54,20 @@ export interface IssueClient {
   openIssue(args: { kind: IssueKind; title: string; body: string }): Promise<{ number: number; url: string }>
   /** Locks it, so only collaborators can comment (decided 2.3). */
   lockIssue(number: number): Promise<void>
-  /** The labels (with who and when) and the comments of one issue. */
+  /**
+   * One issue: its labels, with who set each and when (from ALL its events, every page, replayed in order: `labeled` then
+   * `unlabeled`), whether it is open and locked, and ALL its comments, every page. Throws for a pull request, for an answer that does
+   * not fit, and when the events do not yet agree with the issue's labels: a throw means "no answer yet", never a change of state.
+   */
   readIssue(number: number): Promise<IssueState>
-  /** Adds a comment; the body must start with `MERGE_WRITES` and carry `FORKLING_MARK`. Returns the comment id. */
+  /**
+   * Adds a comment; the body must start with `MERGE_WRITES`, carry `FORKLING_MARK` and be built by `markedBody` (no live mention, no
+   * `<` or `>` outside the marks). At most 40 comments and 10 issues a local day. Returns the comment id.
+   */
   comment(number: number, body: string): Promise<{ id: number }>
-  /** The pinned ledger or hints issue, opened (and pinned and locked) once if missing. Returns its number. */
+  /**
+   * The ledger or hints issue, found by its label (decided 2.6) among open and closed issues, opened by the owner and marked. A closed one
+   * is reopened and an unlocked one locked again; a second is never opened while one exists. Opened and locked once when none exists.
+   */
   pinned(which: 'ledger' | 'hints'): Promise<{ number: number }>
 }

@@ -7,15 +7,18 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 | Slice | Branch | PR | State |
 |---|---|---|---|
 | 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | #516 | merged |
-| 1. The issue client | `claude/v5-B-issues` | #521 | merged |
-| 2. Proposal states and the plan context | `claude/v5-B-states` | | open |
-| 3. The propose step and the map | | | |
-| 4. The fact check and the second reader | | | |
-| 5. The issue queue | | | |
-| 6. Trials | | | |
-| 7. Field notes | | | |
-| 8. Roman's hints | | | |
-| 9. The purpose in the system prompt | | | |
+| 1. The issue client | `claude/v5-B-issues` | #521 | merged before its safety review |
+| 1b. The issue client: safety review fixes | `claude/v5-B-issues-safety` | | open, safety review |
+| 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
+| 3. The propose step and the map | `claude/v5-B-propose` | #543 | blocked by review, fixing |
+| 4. The fact check and the second reader | `claude/v5-B-check` | #545 | blocked by review, fixing |
+| 5. The issue queue | `claude/v5-B-queue` | #542 | blocked by review, fixing |
+| 6. Trials and the day-30 review | `claude/v5-B-trials` | #547 | blocked by review, fixing |
+| 7. Field notes | `claude/v5-B-fieldnotes` | #548 | blocked by review, fixing |
+| 8. Roman's hints | `claude/v5-B-hints` | #549 | blocked by review, fixing |
+| 9. The purpose in the system prompt | `claude/v5-B-purpose` | #550 | passed safety; waits for Roman's wording |
+
+Every lane B PR that touches issues, proposal states, a fetch or prompt text is merged by the coordinator after its review, never by the lane.
 
 Slice 2a went first because lanes A, C and F wait on its seams.
 
@@ -40,6 +43,14 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - Lane C: the `Adapter` type.
 
 ## Chosen by lane B
+
+- **The issue client after its safety review.** Everything it posts goes through `defangPosted`: `<` and `>` become entities, and `@login`, `owner/repo#n` and `GH-n` get a zero-width joiner. `markedBody` applies it, and `bodyProblem` refuses a body built any other way. A hidden marker `<!-- forkling proposal:<id> -->` is allowed.
+- `ownerComments` drops quoted lines (`>`), comments carrying `MERGE_WRITES` or the mark, and comments left empty. GitHub's page on quoting does not say whether "Quote reply" copies the hidden mark, so both rules hold.
+- At most 10 issues and 40 comments a local day (Europe/Stockholm) on the injected clock. The count is in the client, and the callers keep their own limits on disk.
+- On 403 or 429 it waits for `retry-after` (seconds), or until `x-ratelimit-reset` (epoch seconds) when `x-ratelimit-remaining` is 0. Otherwise it waits a minute, doubling to an hour. It never follows a redirect.
+- Every answer is parsed with Zod, and an answer that does not fit throws ("no answer yet").
+- `readIssue` replays `labeled` and `unlabeled` in order over every page and must agree with the issue's labels. A pull request throws.
+- `pinned` searches `state=all` and adopts only an issue the owner opened with a marked body. It reopens a closed one (`PATCH state: open`), locks an unlocked one, and never opens a second.
 
 - The registries live in `tick/v5-seams.ts` rather than inline in `tick.ts`. `tick.ts` calls `runV5(t, V5_INTAKE)` and `runV5(t, V5_WORK)`.
 - A user block's tag is lowercase letters and dashes, at most 40 characters. A block with any other tag, or with no lines, is left out.
