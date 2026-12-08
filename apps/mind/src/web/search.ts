@@ -171,7 +171,16 @@ function writeDay(dir: string, day: SearchDay): void {
   mkdirSync(dirname(full), { recursive: true })
   const tmp = `${full}.tmp`
   writeFileSync(tmp, `${JSON.stringify(checked, null, 2)}\n`)
-  renameSync(tmp, full)
+  // On Windows a rename over a file another handle (a virus scanner, an indexer) still has open can fail for a moment.
+  for (let tries = 1; ; tries++) {
+    try {
+      renameSync(tmp, full)
+      return
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (tries >= 5 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw error
+    }
+  }
 }
 
 /** Searches left today in a world repo (an unreadable day file leaves none). */
