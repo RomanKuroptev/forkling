@@ -8,13 +8,13 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 |---|---|---|---|
 | 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | #516 | merged |
 | 1. The issue client | `claude/v5-B-issues` | #521 | merged |
-| 2. Proposal states and the plan context | `claude/v5-B-states` | | open |
+| 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
 | 3. The propose step and the map | | | |
 | 4. The fact check and the second reader | | | |
 | 5. The issue queue | | | |
 | 6. Trials | | | |
 | 7. Field notes | | | |
-| 8. Roman's hints | | | |
+| 8. Roman's hints | `claude/v5-B-hints` | #549 | open, prompt review |
 | 9. The purpose in the system prompt | | | |
 
 Slice 2a went first because lanes A, C and F wait on its seams.
