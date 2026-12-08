@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BudgetCall, BudgetLedger, Project } from '@forkling/schema'
-import { canSpend, costUsd, estimateCallUsd, sessionPoints, type ModelId } from '../budget.ts'
+import { canSpend, costUsd, estimateCallUsd, modelFor, sessionPoints, type ModelId, type Money } from '../budget.ts'
 import { buildPlanSystem, buildPlanUser, buildReviewSystem, buildReviewUser, REVIEW_FIXES } from '../prompts/build-plan.ts'
-import { modelForBuildCall, type BuildCallKind } from './build-models.ts'
+type BuildCallKind = 'buildplan' | 'buildreview'
 import { listProjectFiles, resolveProjectPath } from './project-files.ts'
 import { PHONE_IMAGE_TOKENS, type SessionModel } from './session.ts'
 
@@ -40,6 +40,8 @@ export interface BuildCallDeps {
   ledger: () => BudgetLedger
   book: (call: BudgetCall) => void
   now: () => number
+  /** The month's credits (or, under v5, the earned money), for the cap and the model: Opus, and Sonnet near the cap (`modelFor`). */
+  money?: Money
   /** Merge is in bed: no call is made (decided 8.9). */
   asleep?: () => boolean
 }
@@ -74,15 +76,15 @@ function estimateAsk(model: ModelId, system: string, content: Content, maxTokens
 }
 /** Within the call's $0.30, the month's budget and, when given, the points left. */
 const affordable = (d: BuildCallDeps, kind: BuildCallKind, system: string, content: Content, maxTokens: number, images: number, pointsLeft?: number): boolean => {
-  const estimate = estimateAsk(modelForBuildCall(kind, d.ledger()), system, content, maxTokens, images)
-  return estimate <= BUILD_CALL_LIMIT_USD && canSpend(d.ledger(), estimate) && (pointsLeft === undefined || sessionPoints(estimate) <= pointsLeft)
+  const estimate = estimateAsk(modelFor(kind, d.ledger(), d.money), system, content, maxTokens, images)
+  return estimate <= BUILD_CALL_LIMIT_USD && canSpend(d.ledger(), estimate, d.money) && (pointsLeft === undefined || sessionPoints(estimate) <= pointsLeft)
 }
 
 /** One call with no tools. Null when it is not made (asleep, not affordable), the model failed or it said nothing. A call that fails is booked at its estimate: a cut stream is not free. */
 async function ask(d: BuildCallDeps, kind: BuildCallKind, system: string, content: Content, maxTokens: number, images: number, pointsLeft?: number): Promise<{ text: string; usd: number } | null> {
   if (d.asleep?.()) return null
   if (!affordable(d, kind, system, content, maxTokens, images, pointsLeft)) return null
-  const model = modelForBuildCall(kind, d.ledger())
+  const model = modelFor(kind, d.ledger(), d.money)
   let answer
   try {
     answer = await d.model.turn({ model, system, messages: [{ role: 'user', content }], tools: [], maxTokens, kind, stream: true })

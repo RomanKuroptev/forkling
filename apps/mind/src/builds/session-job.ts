@@ -5,7 +5,7 @@ import { BudgetLedger, Forkling, Goals, SessionJob, type BudgetCall } from '@for
 import { isAsleepAt } from '@forkling/sim'
 import type { BuildHandler } from '../build-worker.ts'
 import { guardLedger, monthOf, recordCall, rollLedger, sessionPoints } from '../budget.ts'
-import { readCredits } from '../credits.ts'
+import { readMoney } from '../credits.ts'
 import { clampText } from '../decision.ts'
 import { DEFAULT_SEED } from '../seed.ts'
 import type { GitRunner } from '../tick/git.ts'
@@ -53,7 +53,7 @@ function ledgerOnDisk(dir: string, month: string): BudgetLedger {
   }
   const parsed = BudgetLedger.safeParse(stored)
   // For the guard only: its cap is the effective one, with this month's credits (spec v4 5.3).
-  return guardLedger(rollLedger(parsed.success ? parsed.data : BudgetLedger.parse({ month }), month), readCredits(dir))
+  return guardLedger(rollLedger(parsed.success ? parsed.data : BudgetLedger.parse({ month }), month), readMoney(dir))
 }
 
 /** Every file under `dir`, relative to it, with `/`. */
@@ -128,7 +128,7 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       const projDir = join(scratch, PROJECTS_DIR, project.id)
       const matters = v5 && mattersProject(project, bigWorkOf(world))
       // The night rule (decided 8.9): no plan or review call while Merge is in bed.
-      const calling = { dir: projDir, model: o.model, ledger, book: (call: BudgetCall) => calls.push(call), now: o.now, asleep: () => asleepAt(world, o.now()) }
+      const calling = { dir: projDir, model: o.model, ledger, money: readMoney(world), book: (call: BudgetCall) => calls.push(call), now: o.now, asleep: () => asleepAt(world, o.now()) }
       let points = req.pointsInHand
       // The plan only where the session can start after it has been paid for: the points for the plan come on top of the session's own minimum.
       const canStart = (!o.requireSandbox || o.sandbox.sandboxed) && points >= SESSION_LIMITS_V5.startPoints + sessionPoints(BUILD_CALL_LIMIT_USD)

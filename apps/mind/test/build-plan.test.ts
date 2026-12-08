@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BudgetLedger, SessionJob, type Project } from '@forkling/schema'
 import { createProject, readProject, writeProject } from '../src/builds/projects.ts'
-import { modelForBuildCall } from '../src/builds/build-models.ts'
+import { modelFor } from '../src/budget.ts'
 import { BUILD_CALL_LIMIT_USD, changedFiles, filesForReview, mattersProject, readReview, writeReview } from '../src/builds/build-plan.ts'
 import { Forkling } from '@forkling/schema'
 import { sleepWindow } from '@forkling/sim'
@@ -100,8 +100,8 @@ describe('the prompts hold only what decided 8.6 allows', () => {
 
 describe('the model of a plan or review call', () => {
   it('is Opus, and Sonnet within $1.50 of the cap', () => {
-    expect(modelForBuildCall('buildplan', { capUsd: 15, spentUsd: 3 })).toBe('claude-opus-5-5')
-    expect(modelForBuildCall('buildreview', { capUsd: 15, spentUsd: 13.6 })).toBe('claude-sonnet-5-5')
+    expect(modelFor('buildplan', BudgetLedger.parse({ month: '2026-12', capUsd: 15, spentUsd: 3 }))).toBe('claude-opus-5-5')
+    expect(modelFor('buildreview', BudgetLedger.parse({ month: '2026-12', capUsd: 15, spentUsd: 13.6 }))).toBe('claude-sonnet-5-5')
   })
 })
 
