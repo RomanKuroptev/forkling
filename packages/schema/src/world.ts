@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { Vec3 } from './geometry.ts'
 import { Intention, Timestamp } from './intention.ts'
+import { HttpsUrl } from './acts.ts'
 import type { SpeciesPack } from './species.ts'
 
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'lowercase letters, digits and dashes')
@@ -35,6 +36,13 @@ const ForklingShape = z.object({
   lateNight: z.iso.date().optional(),
   /** IANA time zone of the forkling's world, so every viewer agrees on the time of day. */
   timezone: z.string().refine(isTimezone, 'not a known IANA time zone').default('UTC'),
+  /**
+   * Spec v5 1.6, decided 1.4: the local date of day 1, written by `migrate-fresh` (or a fast-forward run's first day). Day N is the
+   * local days since it, plus 1. While it is set the quest board stands in the world (`questBoardSpot`), for the body and the viewer alike.
+   */
+  dayOne: z.iso.date().optional(),
+  /** Spec v5 4.4: the tip link Roman sets. The site shows it when set. */
+  tipUrl: HttpsUrl.optional(),
 })
 
 /**

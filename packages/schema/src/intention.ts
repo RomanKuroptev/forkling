@@ -17,5 +17,7 @@ export const Intention = z.object({
   reason: z.string().min(1).max(200),
   /** Which goal this serves: `long`, or `today:<step index>`. Absent for utility AI choices. */
   goalRef: z.string().regex(/^(long|today:\d+)$/, 'long or today:<n>').optional(),
+  /** Spec v5 6.2: the plan step's plain line (up to 60 characters), copied when a step starts. Absent for utility AI choices. */
+  plain: z.string().min(1).max(60).optional(),
 })
 export type Intention = z.infer<typeof Intention>

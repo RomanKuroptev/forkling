@@ -17,6 +17,14 @@ export const MindConfig = z
         sameWorkTinker: z.strictObject({ on: z.boolean().default(false), limit: z.number().int().min(1).max(10).default(2) }).prefault({}),
       })
       .prefault({}),
+    /** Spec v5: every new behaviour reads this switch. Off, Merge behaves exactly as v0.19.4 (decided 1.1). */
+    v5: z.strictObject({ on: z.boolean().default(false) }).prefault({}),
+    /** Hosts Roman adds to the code's base blocklist, matched on the host and every parent domain (decided 7.3). */
+    blocklist: z.array(z.string().min(1).max(253).regex(/^[a-z0-9.-]+$/, 'a host name in lowercase')).max(200).default([]),
+    /** Adapters whose acts no longer wait for Roman's yes (decided 5.7). Code counts the approvals; Roman flips the switch. */
+    actsWithoutAsking: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'an adapter id')).max(20).default([]),
+    /** The model of build sessions (spec v5 6.5): Haiku by default, Sonnet by this switch. */
+    builderModel: z.enum(['claude-haiku-5-5', 'claude-sonnet-5-5']).default('claude-haiku-5-5'),
   })
   .prefault({})
 export type MindConfig = z.infer<typeof MindConfig>

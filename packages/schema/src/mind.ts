@@ -111,6 +111,10 @@ export const MindState = z.object({
       write: z.number().int().min(1).optional(),
       reply: z.number().int().min(0),
       rest: z.number().int().min(0),
+      /** Spec v5 3.3.2: a propose step (one Opus call and one check). Absent before v5: the starting price stands. */
+      propose: z.number().int().min(1).optional(),
+      /** Decided 4.2: a field note (one Sonnet call that writes and checks it). */
+      fieldnote: z.number().int().min(1).optional(),
     })
     .optional(),
   /** The local date the prices were last set, so it is once a Sunday. */

@@ -29,6 +29,14 @@ export const PlanStep = z
     /** Beliefs (`memory/beliefs.json` ids) this step follows from, so a change of mind can be traced to a changed choice. */
     because: z.array(z.string().regex(/^b\d+$/)).max(3).optional(),
     minutes: z.number().int().min(1).max(240),
+    /** Spec v5 6.2, decided 8.2: what the step is, in up to 60 characters, for the front page ("drawing the title screen"). */
+    plain: z.string().min(1).max(60).optional(),
+    /** Decided 8.2: the proposal (a running trial, or the one a propose step works on) this step serves. */
+    proposal: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/).optional(),
+    /** Decided 4.2: a write step that is a field note (Sonnet, 150 words). Its target is the quest event it starts from. */
+    kind: z.enum(['fieldnote']).optional(),
+    /** Decided 7.10: a wander's search string. Its target stays the question in Merge's plain words. */
+    query: z.string().min(1).max(200).optional(),
   })
   .refine((s) => !(s.targetId !== undefined && s.position !== undefined), { message: 'a step has a targetId or a position, not both' })
 export type PlanStep = z.infer<typeof PlanStep>
@@ -41,6 +49,8 @@ export const Goals = z.object({
       reason: z.string().min(1).max(200),
       setAt: Timestamp,
       reviewedAt: Timestamp,
+      /** Decided 8.4: the big work, a project id. */
+      project: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/).optional(),
     })
     .optional(),
   today: z

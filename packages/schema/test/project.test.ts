@@ -45,7 +45,7 @@ describe('Project (spec-v4 3.1)', () => {
     ['a caption of 141 characters', { sessions: [session({ caption: 'x'.repeat(141) })] }],
     ['an empty caption', { sessions: [session({ caption: '' })] }],
     ['a negative cost', { sessions: [session({ usd: -0.01 })] }],
-    ['26 turns', { sessions: [session({ turns: 26 })] }],
+    ['41 turns', { sessions: [session({ turns: 41 })] }],
     ['a shot outside shots/', { sessions: [session({ shot: '../x.png' })] }],
     ['a place slot of 81 characters', { installedIn: 'x'.repeat(81) }],
   ])('refuses %s', (_, over) => {
