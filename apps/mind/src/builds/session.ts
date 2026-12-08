@@ -234,7 +234,10 @@ const STOPPED: Record<Exclude<SessionStop, 'finish'>, string> = {
   quiet: 'Stopped without a caption.',
 }
 
-const tokensOf = (system: string, messages: readonly SessionMessage[]) => {
+/** Spec v5: a 390 by 844 picture is about 440 tokens, not the 350 of `IMAGE_TOKENS` (which v5 off keeps). */
+export const PHONE_IMAGE_TOKENS = 450
+
+const tokensOf = (system: string, messages: readonly SessionMessage[], imageTokens: number = IMAGE_TOKENS) => {
   let images = 0
   const plain = JSON.stringify(messages, (key, value: unknown) => {
     if (key === 'source' && value && typeof value === 'object' && (value as { type?: string }).type === 'base64') {
@@ -243,7 +246,7 @@ const tokensOf = (system: string, messages: readonly SessionMessage[]) => {
     }
     return value
   })
-  return estimateTokens(system) + estimateTokens(plain) + images * IMAGE_TOKENS
+  return estimateTokens(system) + estimateTokens(plain) + images * imageTokens
 }
 
 /** Runs one session to its end and saves the project. Never throws for what the model does. */
@@ -340,11 +343,13 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
   }
 
   while (!finish) {
+    let tokens = 0
+    let estimate = 0
     if (turns >= limits.turns) stop = 'turns'
     else if (d.now() - started >= limits.minutes * 60_000) stop = 'time'
     else {
-      const tokens = tokensOf(system, messages)
-      const estimate = estimateCallUsd(modelId, tokens, TURN_MAX_TOKENS)
+      tokens = tokensOf(system, messages, d.v5 ? PHONE_IMAGE_TOKENS : IMAGE_TOKENS)
+      estimate = estimateCallUsd(modelId, tokens, TURN_MAX_TOKENS)
       if (tokens > PROMPT_STOP_TOKENS) stop = 'size'
       else if (usd + estimate > limits.usd + 1e-9) stop = 'usd'
       else if (sessionPoints(usd + estimate) > d.pointsInHand) stop = 'points'
@@ -356,6 +361,11 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
     try {
       answer = await d.model.turn({ model: modelId, system, messages, tools: SESSION_TOOLS, maxTokens: TURN_MAX_TOKENS, ...(d.v5 ? { stream: true } : {}) })
     } catch {
+      // Under v5 a turn that fails (a cut stream) is not free: its estimate is booked, as a turn that was paid for.
+      if (d.v5) {
+        usd += estimate
+        d.book({ at: new Date(d.now()).toISOString(), kind: 'session', model: modelId, input: tokens, cacheRead: 0, cacheWrite: 0, output: 0, usd: estimate })
+      }
       stop = 'model'
       break
     }

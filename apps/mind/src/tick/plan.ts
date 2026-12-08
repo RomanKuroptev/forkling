@@ -1,7 +1,7 @@
 import { SessionJob, sessionJobId, type PlanStep } from '@forkling/schema'
 import { readWorks } from '../builds/works.ts'
 import { MIND_VERBS, daysSinceCare, foundsInWeek, livePrices, overdueNotes, stepCost, validateMindPlan, type MindPlanContext, type MindStep, type MindVerb, type Trigger } from '@forkling/sim'
-import { clampText, planStepFrom, type LlmStep } from '../decision.ts'
+import { clampText, planStepFrom, type LlmStep, type LlmStepV5 } from '../decision.ts'
 import type { ThinkKind } from '../prompts.ts'
 import type { Tick } from './context.ts'
 import { dropRepeatedStarts, startKey } from '../web/rails.ts'
@@ -32,6 +32,10 @@ const mindStepOf = (s: PlanStep): MindStep => ({
   wantId: s.wantId ?? null,
   ...(s.deep ? { deep: true } : {}),
   ...(s.size ? { size: s.size } : {}),
+  ...(s.plain ? { plain: s.plain } : {}),
+  ...(s.proposal ? { proposal: s.proposal } : {}),
+  ...(s.kind ? { kind: s.kind } : {}),
+  ...(s.query ? { query: s.query } : {}),
 })
 
 /** The ids of the places the plan may name: the place files, or Home and the Workshop in a world that has none yet. */
@@ -99,7 +103,7 @@ export function planContext(t: Tick): MindPlanContext {
  * out first (the trip-start rail, spec 12.2) and the rest stands, so the check sees the plan as it will run. The steps come
  * back with their minutes clamped to the verb's range.
  */
-export function checkPlan(t: Tick, plan: LlmStep[]) {
+export function checkPlan(t: Tick, plan: (LlmStep | LlmStepV5)[]) {
   const steps = plan.map((s) => planStepFrom(s))
   const made = steps.filter((s): s is PlanStep => s !== null)
   if (made.length !== steps.length) return { usable: made, droppedStarts: [] as string[], check: { ok: false, reasons: ['a step was missing its verb or its reason'] } as const }
@@ -137,6 +141,8 @@ export function startStep(t: Tick, index: number, reason?: string): void {
     seed: intentionSeed(t.forkling.seed, t.nowMs),
     reason: clampText(reason?.trim() || step.reason, 200),
     goalRef: `today:${index}`,
+    // Spec v5: the step's plain line, for the front page (decided 8.2). Only a v5 plan has one.
+    ...(step.plain ? { plain: step.plain } : {}),
   }
   t.started = started
   // A step spends its points when it starts, so the next plan is made with what is left.

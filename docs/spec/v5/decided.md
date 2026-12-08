@@ -245,3 +245,22 @@ Roman asked that anything that needs a test of behaviour is tested by the fast-f
 **Runs:** T1 dry, 7 days; a dry run of 35 days for the trial's end; T2 real, 3 days, $1; T3 real, 7 days, $3. T2 and T3 use the live web and live search, because recorded results would mostly miss real queries.
 
 **What the simulation cannot test,** and who does: whether the proposals are good and the story is worth following (Roman, on T3); the real search tool and the organisation's setting (lane A, live, under a small cap); the real token's rights on issues (the coordinator, once, with Roman's go); real adapters and real money (nothing in this build); the look of the pages and the world (the look reviewer and Roman's yes on the mockups). The site has no automatic checks today beyond its unit tests; lane D adds a check that no page is wider than a 390-pixel screen.
+
+## 15. Settled with the lanes on 8 December
+
+Answers the coordinator gave to the lanes' plans. They bind every lane.
+
+1. **More owners.** Lane B also owns `tick/context.ts`, `tick/create.ts` and `serve.ts` (all wiring in one place). Lane F also owns `tick/now.ts`. Lane C makes its one-line swap of the credits reader in `world.ts` and `complete.ts`.
+2. **How a lane hands lines to lane B:** a tick step as `{module, function, list, position}`, where the list is `V5_INTAKE` (code only, before routing) or `V5_WORK` (after the reply step); a prompt block as its lines and the field they read; all through the coordinator, written in the lane's own file.
+3. **The tick's dependencies** get `issues?`, `pageReader?`, `search?` and `adapters?`. Polling runs on the loop's clock.
+4. **The quest board stands exactly when `forkling.dayOne` is set,** for the mind, the viewer and the qa walk alike. Arrival beside Merge and "Take me to Merge" follow the same condition. Only `migrate-fresh` and a fast-forward run write `dayOne`.
+5. **Proposals:** there is a state `checked` (checked, not yet sent). The check's result is `proposals/<id>.check.json`. A proposal carries its `history`. A wander with a `query` keeps a target: the question in Merge's words.
+6. **The ledger and hints issues are found by their label,** not by pinning (pinning needs a different API). Roman may pin them by hand. The server may set a kind label when it opens an issue; it can never set an answer label.
+7. **Powers** are derived by lane C from the proposal files lane B writes. There is no hook between the two.
+8. **An act whose outbox changed after the yes fails.** Merge drafts a new act, which needs its own yes. An adapter in `actsWithoutAsking` still gets its issue, as the record.
+9. **The open web** is used by wander, pictures and the fact check. Tinker's manuals and the meme reads stay on their lists. The server's own address comes from an optional `FORKLING_PUBLIC_ADDRESSES`; unset, that one item is skipped.
+10. **Search can be faked in one place:** `SearchSource`, a function from a query to results, the number of searches and usage.
+11. **The 3-day review's text** goes to `mind/reviews/<date>.md`. Hints are due 72 hours after they were passed to Merge. A hint reply does not count toward the 5 replies a day.
+12. **Whole-run spend in the simulation:** total ≤ (effective cap ÷ days in the month) × days of the run × (1 + the existing slack).
+13. **The site writes `quest.json` at its root;** the viewer reads `../quest.json`. With `dayOne` set and no quest data, the board shows the day and NO SIGNAL.
+14. **Sample worlds** are in `test/fixtures/v5/` and are loaded by path (`samples.ts`).
