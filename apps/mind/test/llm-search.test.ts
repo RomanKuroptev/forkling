@@ -87,4 +87,28 @@ describe('the search call (lane A, decided 7.11)', () => {
     expect(got.usage.searches).toBe(1)
     expect(create.mock.calls[1]![0].tools[0].type).toBe('web_search_20260318')
   })
+
+  it('never lets the SDK retry a search (each try could be billed)', async () => {
+    const create = vi.fn().mockResolvedValue({ content: [], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'end_turn' })
+    await anthropicClient({ messages: { create } } as unknown as Anthropic).search!(request)
+    expect(create.mock.calls[0]![1]).toEqual({ maxRetries: 0 })
+  })
+
+  it('on a 400 for an invalid blocked domain tries once more without the list, and never takes it for search off', async () => {
+    const bad = Object.assign(new Error('400 blocked_domains: invalid domain "x..y"'), { status: 400 })
+    const create = vi.fn().mockRejectedValueOnce(bad).mockResolvedValueOnce({ content: response, usage: { input_tokens: 9, output_tokens: 1, server_tool_use: { web_search_requests: 1 } }, stop_reason: 'end_turn' })
+    const got = await anthropicClient({ messages: { create } } as unknown as Anthropic).search!(request)
+    expect(got.hits).toHaveLength(2)
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(create.mock.calls[1]![0].tools[0]).not.toHaveProperty('blocked_domains')
+    const twice = vi.fn().mockRejectedValue(bad)
+    await expect(anthropicClient({ messages: { create: twice } } as unknown as Anthropic).search!(request)).rejects.not.toBeInstanceOf(SearchOffError)
+    expect(twice).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not retry other errors', async () => {
+    const create = vi.fn().mockRejectedValue(Object.assign(new Error('overloaded'), { status: 529 }))
+    await expect(anthropicClient({ messages: { create } } as unknown as Anthropic).search!(request)).rejects.toThrow('overloaded')
+    expect(create).toHaveBeenCalledTimes(1)
+  })
 })

@@ -81,6 +81,16 @@ describe('the credit gate', () => {
 
 describe('creditGuarded', () => {
   const request = {} as LlmRequest
+  it('passes search through the gate when the client has it, and leaves it out when not (lane A)', async () => {
+    const result = { hits: [], errors: [], queries: [], usage: { input: 1, cacheRead: 0, cacheWrite: 0, output: 1, searches: 1 }, stopReason: 'end_turn' }
+    const inner: LlmClient = { ...noBatch, complete: async () => ({ parsed: null, stopReason: null, usage: result.usage }), search: async () => result }
+    const gate = createCreditGate()
+    const llm = creditGuarded(inner, gate, () => 0)
+    expect(await llm.search!({} as never)).toBe(result)
+    expect(creditGuarded({ ...noBatch, complete: inner.complete }, gate, () => 0).search).toBeUndefined()
+    gate.failed(0)
+    await expect(llm.search!({} as never)).rejects.toBeInstanceOf(CreditWaitError)
+  })
   it('sends nothing while waiting, starts the wait on a credit error, and ends it on a call that goes through', async () => {
     let fail = true
     let sent = 0
