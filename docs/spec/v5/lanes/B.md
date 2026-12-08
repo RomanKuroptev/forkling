@@ -10,7 +10,7 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 | 1. The issue client | `claude/v5-B-issues` | #521 | merged |
 | 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
 | 3. The propose step and the map | `claude/v5-B-propose` | | open, prompt review |
-| 4. The fact check and the second reader | | | |
+| 4. The fact check and the second reader | `claude/v5-B-check` (on slice 3) | | open, prompt review |
 | 5. The issue queue | | | |
 | 6. Trials | | | |
 | 7. Field notes | | | |
@@ -58,4 +58,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The map's "allows AI" quote is first matched against what Merge already holds (a souvenir, or a search result's cited line). Only otherwise is the page fetched, through the fact check's reader, at most 5 pages per map. A page that is not read gives `found: null` ("page not read").
 - A `needs` entry that is not a known adapter is left out of `needs`, and Merge is told why. Until lane C's adapters land, the only adapters are those in `deps.adapters`.
 - Merge ending its own trial (a propose step on a running trial's id) needs no call: the state becomes `ended`, and the step's reason is the `endReason`.
+- The fact check reads the pages in a job in this process, outside the tick, and keeps the result in memory until a tick takes it. A restart starts the job again. The day's 15 check fetches are counted in the process too, until `MindState.quest` exists. The second reader then runs in a tick, through the budget guard, only while Merge is awake. If Sonnet cannot be afforded, it waits without a call or a note.
+- An unreadable main page is tried again 3 hours later. A second failure sends the proposal back without using a check. Only the three reasons of decided 3.2.2 send a proposal back. The second reader's `verdict` itself is shown to Roman, not acted on.
+- `checks` goes up when a check reaches a verdict. A proposal that comes back on its third check is `failed`.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
