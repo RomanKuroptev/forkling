@@ -3,6 +3,8 @@ import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
 import { App } from './App.tsx'
 import { Boot } from './ui/Boot.tsx'
 import { speciesPacks } from './species/registry.ts'
+import { desktopHref } from './ui/topbar.ts'
+import { questStore, questUrls, startQuestSync } from './world/questStore.ts'
 import { fixtureNotes } from './world/fixtureNotes.ts'
 import { mindUrlFrom, startLiveSync } from './world/liveSync.ts'
 import { startNotesSync } from './world/notesClient.ts'
@@ -66,7 +68,7 @@ export function Root() {
     if (local && query.has('fixture')) {
       // Built at the world's moment, so `?time=` and `?at=` show the neglect and the construction of that moment, not of the real clock.
       const nowMs = createWorldClock(templateForkling.timezone, location.search).now()
-      setState({ status: 'ready', world: loadFixtureWorld(Number(query.get('fixture')) || 10, speciesPacks.cat!, nowMs) })
+      setState({ status: 'ready', world: loadFixtureWorld(Number(query.get('fixture')) || 10, speciesPacks.cat!, nowMs, { dayOne: query.has('dayOne') }) })
       return
     }
     // Inside a forkling's own site (`<site>/world/`, built with VITE_WORLD) the one world is fixed; on the engine's own address a visit for Merge's world goes to Merge's site.
@@ -139,6 +141,23 @@ export function Root() {
       },
     })
   }, [live])
+
+  // The quest numbers for the board (v5, only a world with `dayOne`): the server's now.json, else quest.json in the site root (decided 10.1).
+  const dayOneWorld = state.status === 'ready' && state.world.forkling.dayOne !== undefined
+  useEffect(() => {
+    const first = shown.current
+    if (!dayOneWorld || !first) return
+    const query = new URLSearchParams(location.search)
+    const local = first.ref === LOCAL_REF
+    const siteRoot = local ? `${location.origin}${import.meta.env.BASE_URL}` : desktopHref({ fixed: Boolean(import.meta.env.VITE_WORLD), href: location.href, ref: first.ref })
+    return startQuestSync({
+      // A local or fixture world has no server; its own address then stands in for one (`now.json` beside the viewer).
+      urls: questUrls({ mindUrl: local ? (siteRoot ?? '').replace(/\/+$/, '') || null : mindUrlFrom(query.get('mind'), import.meta.env.VITE_MIND_URL as string | undefined), siteRoot }),
+      intervalMs: 60_000,
+      fetch: (input, init) => fetch(input, init),
+      onQuest: (q) => questStore.set(q),
+    })
+  }, [dayOneWorld])
 
   // The paper notes (spec 10.1): read from the server's /notes.json when there is a server, or made up in a fixture world.
   const notesReady = state.status === 'ready'

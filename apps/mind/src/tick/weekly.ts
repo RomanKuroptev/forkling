@@ -1,5 +1,5 @@
 import { kit } from '@forkling/schema/kit'
-import { Health, LongGoalReview, WeeklyReview, WorkMeta, requestAnswerForPrompt } from '@forkling/schema'
+import { Health, LongGoalReview, LongGoalReviewV5, WeeklyReview, WorkMeta, requestAnswerForPrompt } from '@forkling/schema'
 import { checkAbout, cutWords, goalReviewDue, MAX_REVIEW_RENAMES, neglectFor, validatePlacePatch, weeklyDue, WEEKLY_RETRY_MS } from '@forkling/sim'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,7 +8,7 @@ import { readWorks } from '../builds/works.ts'
 import { clampText } from '../decision.ts'
 import { claimsHuman, wordCount } from '../honesty.ts'
 import { stopFailure } from '../llm.ts'
-import { buildGoalReviewUser, GOAL_REVIEW_MAX_TOKENS, MOVED_WORDS, type GoalReviewV5 } from '../prompts/goal-review.ts'
+import { buildGoalReviewUser, GOAL_REVIEW_MAX_TOKENS, GOAL_REVIEW_MAX_TOKENS_V5, MOVED_WORDS, type GoalReviewV5 } from '../prompts/goal-review.ts'
 import { buildWeeklyUser, type WeeklyInput } from '../prompts/weekly.ts'
 import { readSelfRequests } from '../self-requests.ts'
 import { readTimelineSince } from '../stream.ts'
@@ -159,16 +159,19 @@ function questInput(t: Tick): GoalReviewV5 {
  * Under v5 (decided 8.3, 8.4): `moved` is kept as `mind/reviews/<date>.md` for the next morning, cut to 150 words and dropped if it
  * claims to be human; `project` marks the big work on the long goal, if it is a project that is being built. Code acts on nothing else.
  */
-function applyMoved(t: Tick, review: LongGoalReview): void {
+function applyMoved(t: Tick, review: LongGoalReviewV5): void {
   const moved = review.moved?.trim()
+  // A note is always written after a usable answer: it is the record that this review ran, which keeps the next one 3 days away.
+  let text = NO_NOTE
   if (moved) {
     if (claimsHuman(moved)) t.notes.push('claim dropped, what moved: it claimed to be human')
-    else if (!t.deps.dryRun) {
+    else {
       const fitted = cutWords(moved, MOVED_WORDS)
       if (fitted.cut) t.notes.push(`what moved: cut to ${MOVED_WORDS} words`)
-      writeReviewNote(t.dir, { date: t.today, at: t.nowIso, text: fitted.text })
+      text = clampText(fitted.text, 1200)
     }
   }
+  if (!t.deps.dryRun) writeReviewNote(t.dir, { date: t.today, at: t.nowIso, text })
   const id = review.project?.trim()
   if (!id) return
   const long = t.goals.long
@@ -177,11 +180,14 @@ function applyMoved(t: Tick, review: LongGoalReview): void {
   if (!project || project.status !== 'building') return void t.notes.push(`the big work was not marked: ${clampText(id, 48)} is not a project being built`)
   if (long.project !== id) {
     t.goals.long = { ...long, project: id }
-    t.remember.push({ at: t.nowIso, kind: 'event', text: clampText(`${project.name} is my big work now.`, 300) })
+    const why = clampText(review.reason.trim(), 200)
+    t.remember.push({ at: t.nowIso, kind: 'event', text: clampText(`${project.name} is my big work now${why ? `: ${why}` : '.'}`, 300) })
     t.parts.push('named the big work')
   }
 }
 const GOAL_REVIEW_STEP_DAYS = 3
+/** What the note says when the answer kept none. */
+const NO_NOTE = 'The review kept no note.'
 
 /**
  * The long goal is looked at every 3 days, not only on Sunday (it stood unreviewed from its first hour). One Sonnet call asks the
@@ -213,15 +219,16 @@ export async function goalReviewStep(t: Tick): Promise<void> {
       .map(([topic, i]) => `${topic} (${Math.round(i.weight)})`),
     ...(early && mind.goalReviewEarly ? { closedForWriting: { pages: mind.goalReviewEarly.closed, days: t.config.variety.sameTopicWrites.days } } : {}),
   })
-  const result = await t.ask('goalreview', 'claude-sonnet-5-5', user, LongGoalReview, GOAL_REVIEW_MAX_TOKENS)
-  const parsed = LongGoalReview.safeParse(result?.parsed)
+  const schema = v5 ? LongGoalReviewV5 : LongGoalReview
+  const result = await t.ask('goalreview', 'claude-sonnet-5-5', user, schema, v5 ? GOAL_REVIEW_MAX_TOKENS_V5 : GOAL_REVIEW_MAX_TOKENS)
+  const parsed = schema.safeParse(result?.parsed)
   if (!result || !parsed.success || stopFailure(result.stopReason, result.parsed)) {
     if (!t.deps.dryRun) t.notes.push(`the long goal review gave nothing usable: trying again in ${WEEKLY_RETRY_MS / 60_000} minutes`)
     mind.goalReviewTriedAt = t.nowIso
     return
   }
   applyLongGoal(t, parsed.data)
-  if (v5) applyMoved(t, parsed.data)
+  if (v5) applyMoved(t, parsed.data as LongGoalReviewV5)
   if (parsed.data.action === 'continue' && long) t.remember.push({ at: t.nowIso, kind: 'event', text: clampText(`I looked at my long goal and kept it: ${parsed.data.reason.trim() || 'It is still what I want.'}`, 300) })
   delete mind.goalReviewTriedAt
   if (early) {
@@ -297,7 +304,8 @@ function applyLongGoal(t: Tick, goal: WeeklyReview['longGoal']): void {
     t.notes.push('claim dropped, long goal: it claimed to be human')
     return
   }
-  t.goals.long = { text, reason, setAt: current?.text === text ? current.setAt : t.nowIso, reviewedAt: t.nowIso }
+  // The big work belongs to the goal's holder, not to its wording: a change of goal keeps it.
+  t.goals.long = { text, reason, setAt: current?.text === text ? current.setAt : t.nowIso, reviewedAt: t.nowIso, ...(current?.project ? { project: current.project } : {}) }
   t.remember.push({ at: t.nowIso, kind: 'event', text: clampText(`My long goal is now "${text}": ${reason}`, 300) })
   t.parts.push('new long goal')
 }
