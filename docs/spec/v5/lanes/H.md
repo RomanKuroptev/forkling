@@ -7,8 +7,8 @@ Lane H builds the fast-forward's v5 rules (decided 14), the simulated Roman, the
 | Slice | Branch | PR | State |
 |---|---|---|---|
 | 1. The switch and the changed old rules | `claude/v5-H-rules` | #531 | merged |
-| 2, 4, 5. The simulated Roman, one judge per row of the table, the run report's quest part | `claude/v5-H-roman` | | open |
-| 6. `migrate-fresh` to `archive/v2`, with `dayOne` | `claude/v5-H-fresh` | | next |
+| 2, 4, 5. The simulated Roman, one judge per row of the table, the run report's quest part | `claude/v5-H-roman` | #540 | merged |
+| 6. `migrate-fresh` to `archive/v2`, with `dayOne` | `claude/v5-H-fresh` | #541 | open |
 | 3. Fakes: new call kinds, recorded pages and search, resolver, adapter, crash hook | `claude/v5-H-fakes` | | waits for seams (below) |
 | 7. qa fixtures with the v5 files; then T1 and the 35-day dry run (on the coordinator's word) | `claude/v5-H-qa-fixtures` | | |
 
@@ -20,13 +20,19 @@ Slices 2, 4 and 5 went in one PR because the run wires all three into the same l
 - On: Opus is allowed; spend is judged over the whole run (each day's share of its month's effective cap, plus `PACE_AHEAD_SHARE`); a session, a proposal or its revision, a field note or a map revision counts as made; the off-allowlist rail is off; the run writes `forkling.dayOne` as its first day.
 - Every call's tools are recorded and judged.
 
-## Slices 2, 4, 5
+## Slices 2, 4, 5 (merged)
 
 - `fast-forward-issues.ts`: the fake `IssueClient` with a simulated Roman (`--roman yes|no|mixed|silent`, seeded per issue, answering as the owner at the next 09:00), `--money "<day>:<usd> ..."`, `--hints <file>` and a planted stranger (`earned 500` on the ledger, a hint, a `yes` label on every issue). The server's own comments show as the owner's, as on GitHub, so only the mark tells them apart.
 - `fast-forward-judges.ts`: one pure judge per row of decided 14, each tested failing on a planted bad run and passing on a good one.
 - `fast-forward-v5.ts`: the recorder (proposal states, map revisions, started steps with their plain line, each call's model, tools and what the month had left) and `judgeV5Run`, which gives every row a result. A row whose behaviour is not in the run yet is "not judged", never passed.
 - The run report gains the quest (rent, proposals and facts, the map, searches, acts, hints, field notes) and the rules, in plain words. With v5 off it reads as before.
 - A v5 dry run now fails until lanes A, B, C and F have landed the behaviour: the map on day 1, the logbook and the plain line are judged already.
+
+## Slice 6
+
+- `migrate-fresh --archive v2` moves the life to `archive/v2/` and leaves `archive/v1/` as it is. The default stays `v1`.
+- The quest moves too: proposals, acts, outbox, the map, field notes, powers, hints and searches. `mind/audience.json` stays with the visitors; config, budget and credits stay (spec 9.2).
+- A fresh start to `v2` or later sets `forkling.dayOne` to the world's date. A second run is a no-op.
 
 ## Which lane's merge each rule needs to run for real
 
