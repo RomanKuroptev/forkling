@@ -44,6 +44,8 @@ export interface TripDeps {
   /** Looks the day still allows. Missing means none. */
   looksLeft?: number
   onLook?(item: Item, outcome: LookOutcome): void
+  /** How a failed read is written in the trail and the notes; `<code>: <message>` by default, plain words on the open web. */
+  describeFailure?(error: unknown): string
 }
 
 export interface TripInput {
@@ -161,7 +163,7 @@ export async function runTrip(deps: TripDeps, input: TripInput): Promise<TripRes
     } catch (error) {
       reads++
       failures++
-      const reason = describe(error)
+      const reason = (deps.describeFailure ?? describe)(error)
       pages.push({ url: url.slice(0, 500), title: lastSegment(url).slice(0, 200), fetchedAt: deps.now(), failed: reason.slice(0, 200), topics: [], ...guessMark(url) })
       stat(hostOf(url)).reads++
       stat(hostOf(url)).failures++

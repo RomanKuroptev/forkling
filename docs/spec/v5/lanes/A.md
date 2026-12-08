@@ -7,8 +7,8 @@ Lane A builds the open web of spec v5 2.1 to 2.3 to the rules of decided section
 | Slice | Branch | PR | State |
 |---|---|---|---|
 | 1. The blocklist, the credential rule, tracking parameters | `claude/v5-A-blocklist` | #511 | open, for Roman's look |
-| 2. The address check, the pinned connection, the shared gaps and robots | `claude/v5-A-address` (stacked on slice 1) | (this PR) | open, for the safety review |
-| 3. The general reader, the full-text mode, pictures from any allowed host | `claude/v5-A-reader` | | |
+| 2. The address check, the pinned connection, the shared gaps and robots | `claude/v5-A-address` (stacked on slice 1) | #519 | open, for the safety review |
+| 3. The general reader, the full-text mode, pictures from any allowed host | `claude/v5-A-reader` (stacked on slice 2) | (this PR) | open, for the safety review |
 | 4. The narrow news rule | `claude/v5-A-news` | | |
 | 5. Search | `claude/v5-A-search` | | |
 | 6. A wander step with a query | `claude/v5-A-wander-query` | | |
@@ -27,7 +27,7 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
 
 ## What other lanes import
 
-- **Lane B (fact check):** `createFetcher({ open: { blocklist, selfAddresses } })` from `web/fetch.ts` is the fetch that passes the rails. The full-text reader comes in slice 3.
+- **Lane B (fact check):** `createFetcher({ open: { blocklist, selfAddresses } })` from `web/fetch.ts` is the fetch that passes the rails. `readFullText(fetcher, url): Promise<{ url, title, text }>` from `web/sources/general.ts` (also exported from `web/sources/index.ts`) gives the whole cleaned page with no 3,000-token cut, up to the 2 MB limit; it throws a `WebError`, and `plainFailure(error)` from `web/fetch.ts` says it in plain words ("could not read: 403"). Lane B counts its own 15 check fetches a day.
 - **Lane H:** from `web/address.ts`: `type Resolver = (host: string) => Promise<string[]>`, `isPublicAddress(ip)`, `staticResolver(map)`. `FetcherOptions.resolver` takes the fake resolver, and `FetcherOptions.fetchImpl` takes recorded pages for any host. With `open` set, the address check runs before every hop (robots.txt and pictures too), and `fetchImpl(url, init)` is called only after it passes. Pass `shared: createSharedWebState()` for a run of its own, or leave it out to share the process's state.
 
 ## Chosen by lane A
@@ -41,6 +41,12 @@ It is in `apps/mind/src/web/blocklist.ts`, grouped. Every entry blocks the host 
 - On the open web robots.txt is obeyed for the `forkling` group (else `*`), and also for every group that names `claude-user`, `claudebot` or `anthropic-ai` exactly. A 404 or 410 means no rules.
 - The shared state keeps robots.txt for at most 500 hosts, dropping the oldest.
 - `pausedHosts` keeps the 200 pauses that end last.
+- The general reader takes the text, the links and the pictures from the page's first `<article>`, else `<main>`, else `<body>`, so menus and footers stay out. The `og:image` comes first among the pictures. Pictures carry no licence the code can read, so they can be looked at, never kept.
+- A general page is tier `reference` (a fact may be kept with its evidence). Plain text is read as it is, with no links. Any other content type is "not a page of text".
+- The full-text mode cleans the whole page, not only its main part, because a quote may sit anywhere on it.
+- On the open web a host's own adapter still reads the addresses it knows (a Wikipedia article, a GitHub repository); any other address on that host goes to the general reader.
+- A failed read on the open web is written in the trail and the step's result in plain words, from `plainFailure`. On the allowlist path the old wording stays.
+- `apps/qa/src/sources` gains `sources.never-blocked`: reddit.com, redd.it and knowyourmeme.com (and their `www.`) must be refused by the blocklist.
 - Prediction markets with real money (polymarket.com, kalshi.com) are in the betting group, after spec v5 5 ("for now" rule 2).
 
 ## Needs from other lanes

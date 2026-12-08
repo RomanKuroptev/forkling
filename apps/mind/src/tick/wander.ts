@@ -9,7 +9,8 @@ import { rememberSeen, type SeenPage } from '../web/lookup.ts'
 import { startKey } from '../web/rails.ts'
 import { dweetIdOf, dwitterDweet, dwitterHotLinks, frontPageLinks, githubRisingRepos, githubTopicRepos, imgflipTopLinks, lemmyMorningLinks, readUrl, risingTopicsFor, wikipediaMorningLinks, type Dweet } from '../web/sources/index.ts'
 import { renderDweet } from '../builds/dweet-run.ts'
-import type { Fetcher } from '../web/fetch.ts'
+import { plainFailure, type Fetcher } from '../web/fetch.ts'
+import { openAllowed } from '../web/blocklist.ts'
 import type { Item } from '../web/item.ts'
 import { resolveStart } from '../web/start.ts'
 import { MAX_READS_PER_DAY, runTrip } from '../web/trip.ts'
@@ -160,7 +161,9 @@ export async function tripStep(t: Tick): Promise<void> {
   // A topic is matched with the titles of pages it has really seen (no search: robots.txt allows none); nothing is guessed into an address.
   const pool: SeenPage[] = [...(t.mind.seen ?? []), ...t.startingPoints.map((p) => ({ title: p.title, url: p.url }))]
   const target = step.targetId ?? ''
-  const start = resolveStart(target, t.wander.souvenirs, pool, t.wander.readBefore)
+  // On the open web (v5) any address that passes the open rule may start a trip, if Merge was shown it.
+  const open = fetcher.open
+  const start = resolveStart(target, t.wander.souvenirs, pool, t.wander.readBefore, open ? (url) => openAllowed(url, open.blocklist) : undefined)
   if (!start.ok && start.unseen) {
     // A title or address it was never shown: no fetch, no trail, and said as plainly as a trip that read nothing.
     const looked = target.trim().slice(0, 200)
@@ -198,6 +201,8 @@ export async function tripStep(t: Tick): Promise<void> {
       // Booked at once, so the guard sees the cost before the next call.
       onRead: (_item, outcome) => book('read', outcome.usage, outcome.usd, outcome.answer !== null, outcome.note),
       onLook: (_item, outcome) => book('vision', outcome.usage, outcome.usd, outcome.text !== null, outcome.note),
+      // A failed read is said plainly on the open web: "could not read: 403" (spec v5 2.1 item 5b).
+      ...(open ? { describeFailure: plainFailure } : {}),
     },
     { id, date: today, purpose: step.reason, startKind: start.kind, startValue: start.value, startUrl: start.url },
   )
@@ -241,9 +246,10 @@ export async function tripStep(t: Tick): Promise<void> {
     return
   }
   if (result.trail.pages.every((p) => p.failed)) {
-    const why = 'the page could not be read'
+    const first = result.trail.pages[0]?.failed
+    const why = open && first?.startsWith('could not read') ? first : 'the page could not be read'
     remember.push({ at: nowIso, kind: 'reading', text: `Looked for ${start.value} and found nothing to read (${why}), so I read nothing about it.`, verb: 'wander', goalRef: `today:${pending.index}` })
-    justNow.push(`looked for ${start.value}: found nothing to read, so read nothing`)
+    justNow.push(open ? `looked for ${start.value}: ${why}, so read nothing` : `looked for ${start.value}: found nothing to read, so read nothing`)
     parts.push(`looked for ${start.value}, read nothing`)
     return
   }

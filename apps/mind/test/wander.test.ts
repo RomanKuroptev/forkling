@@ -11,6 +11,7 @@ import { runTick, type TickDeps } from '../src/tick.ts'
 import type { ReadAnswer } from '../src/web/read.ts'
 import { noBatch } from './noBatch.ts'
 import { risingTopicsFor } from '../src/web/sources/index.ts'
+import { createSharedWebState } from '../src/web/fetch.ts'
 
 const merge = fileURLToPath(new URL('../../../templates/merge', import.meta.url))
 const world = fileURLToPath(new URL('../../../templates/forkling-world', import.meta.url))
@@ -660,5 +661,57 @@ describe('interests across days', () => {
     const once = Interests.parse(readJson('brain/interests.json')).topics.moon!.weight
     await tick(at(30), fake(wanderPlan), { web: undefined })
     expect(Interests.parse(readJson('brain/interests.json')).topics.moon!.weight).toBe(once)
+  })
+})
+
+describe('a wander step on the open web (v5)', () => {
+  const external = 'https://example.com/moths'
+  const moths = `<html><head><title>Moths at night</title></head><body><article><p>Moths fly to the lamp. ${words(400)}</p><a href="https://other.example/lamps">Lamps</a></article></body></html>`
+  function openWeb(answers: Record<string, () => Response>) {
+    const { web, asked } = webWith()
+    return {
+      asked,
+      web: {
+        ...web,
+        resolver: async () => ['93.184.215.14'],
+        shared: createSharedWebState(),
+        open: { blocklist: [] },
+        fetchImpl: async (url: string) => (answers[url] ? answers[url]() : web.fetchImpl(url)),
+      } satisfies TickDeps['web'],
+    }
+  }
+  const openPlan = plan([step('wander', external), step('rest', null), step('write', 'home'), pointStep])
+
+  beforeEach(() => writeJson('mind/state.json', MindState.parse({ seen: [{ title: 'Moths at night', url: external }] })))
+
+  it('reads a page it was shown on a host with no adapter, through the general reader, and keeps its links as seen', async () => {
+    const { web } = openWeb({ [external]: () => new Response(moths, { status: 200, headers: { 'content-type': 'text/html' } }) })
+    const llm = fake(openPlan, (url) => (url === external ? { reaction: 'Lamps!', topics: ['moths'], interest: 7, souvenir: { kind: 'quote', content: 'Moths fly to the lamp.', evidence: '', why: 'Plain.', picture: null }, next: null, look: null } : null))
+    await tick(MORNING, llm, { web })
+    await tick(at(31), llm, { web })
+    const trail = Trail.parse(readJson(`trails/${DAY}-1.json`))
+    expect(trail.pages[0]).toMatchObject({ url: external, title: 'Moths at night', reaction: 'Lamps!' })
+    expect(MindState.parse(readJson('mind/state.json')).seen?.map((p) => p.url)).toContain('https://other.example/lamps')
+  })
+
+  it('says a failed read plainly: "could not read: 403"', async () => {
+    const { web } = openWeb({ [external]: () => new Response('no', { status: 403 }) })
+    const llm = fake(openPlan)
+    await tick(MORNING, llm, { web })
+    const result = await tick(at(31), llm, { web })
+    const stream = readFileSync(file(`memory/stream/${DAY}.jsonl`), 'utf8')
+    expect(stream).toContain(`Looked for ${external} and found nothing to read (could not read: 403), so I read nothing about it.`)
+    expect(Trail.parse(readJson(`trails/${DAY}-1.json`)).pages[0]?.failed).toBe('could not read: 403')
+    expect(result.summary).toMatch(/read nothing/)
+  })
+
+  it('never starts from a blocked address, even one it was shown', async () => {
+    writeJson('mind/state.json', MindState.parse({ seen: [{ title: 'Moths', url: 'https://www.reddit.com/r/moths' }] }))
+    const { web, asked } = openWeb({})
+    const llm = fake(plan([step('wander', 'https://www.reddit.com/r/moths'), step('rest', null), step('write', 'home'), pointStep]))
+    await tick(MORNING, llm, { web })
+    await tick(at(31), llm, { web })
+    expect(asked.some((u) => u.includes('reddit.com'))).toBe(false)
+    expect(existsSync(file(`trails/${DAY}-1.json`))).toBe(false)
   })
 })
