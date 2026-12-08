@@ -676,6 +676,7 @@ describe('a wander step on the open web (v5)', () => {
         resolver: async () => ['93.184.215.14'],
         shared: createSharedWebState(),
         open: { blocklist: [] },
+        unpinnedForTests: true,
         fetchImpl: async (url: string) => (answers[url] ? answers[url]() : web.fetchImpl(url)),
       } satisfies TickDeps['web'],
     }

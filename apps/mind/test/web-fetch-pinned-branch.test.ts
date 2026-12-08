@@ -58,3 +58,15 @@ describe('the pinned branch of the fetcher (safety review of #519)', () => {
     expect(pins.map((p) => p.url)).toEqual(['https://steady.example/robots.txt', 'https://steady.example/x'])
   })
 })
+
+describe('pinned by default (the second review of #519)', () => {
+  it('pins even when a wrapper around fetch is passed in, as fast-forward and qa do', async () => {
+    pins.length = 0
+    let wrapperCalls = 0
+    const watched = async (url: string, init?: RequestInit) => (wrapperCalls++, fetch(url, init))
+    const fetcher = createFetcher({ fetchImpl: watched, resolver: async () => ['93.184.215.14'], shared: createSharedWebState(), open: { blocklist: [] }, sleep: async () => {} })
+    expect(await fetcher.text('https://steady.example/y')).toBe('hello')
+    expect(wrapperCalls).toBe(0)
+    expect(pins.map((p) => p.url)).toEqual(['https://steady.example/robots.txt', 'https://steady.example/y'])
+  })
+})

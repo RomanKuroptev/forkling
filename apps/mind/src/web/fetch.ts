@@ -51,7 +51,13 @@ export interface FetchLine {
 export interface FetcherOptions {
   /** Who is reading (default `wander`): a host is only fetched for a verb it allows, at every step of a redirect too. */
   verb?: ReadVerb
+  /**
+   * The fetch used for hosts on the allowlist. On the open web a request is always pinned to the address the check approved,
+   * and this is not used, unless `unpinnedForTests` is set.
+   */
   fetchImpl?: FetchImpl
+  /** Tests only: on the open web, call `fetchImpl` after the address check instead of the pinned connection. Never set in a run. */
+  unpinnedForTests?: true
   now?: () => number
   sleep?: (ms: number) => Promise<void>
   /** Hosts an earlier tick paused, with the time each pause ends. */
@@ -360,10 +366,9 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
       // The gap table keeps the hosts asked most lately; one not asked for 1,000 hosts has long passed its gap.
       while (lastAt.size > MAX_GAP_HOSTS) lastAt.delete(lastAt.keys().next().value!)
 
-      // Pinned to the checked address, unless a test gave its own fake fetch (called only after the check passed). The global
-      // fetch passed as a fetchImpl is not a fake: it is pinned too. A real run passes no fetchImpl.
-      const injected = options.fetchImpl !== undefined && options.fetchImpl !== globalThis.fetch
-      const pinned = pin && !injected ? pinnedFetch(pin) : null
+      // Pinned to the checked address, always: any fetchImpl (a wrapper around real fetch too) is not used on the open web.
+      // Only a test that says so (`unpinnedForTests`) gets its fake fetch here, called after the check passed.
+      const pinned = pin && options.unpinnedForTests !== true ? pinnedFetch(pin) : null
       try {
         return await oneHop(url, host, accept, pinned ? pinned.fetch : fetchImpl)
       } catch (error) {
@@ -420,8 +425,16 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
       note(url, 'ok')
       return { bytes, res, url }
     } catch (error) {
-      if (error instanceof WebError) note(url, error.code)
-      throw error
+      // The 10 seconds can run out while the body is read: that is a timeout too, said the same way.
+      const name = (error as Error)?.name
+      const failure =
+        error instanceof WebError
+          ? error
+          : name === 'TimeoutError' || name === 'AbortError'
+            ? new WebError('timeout', `${url}: timed out`)
+            : new WebError('network', `${url}: ${(error as Error)?.message ?? String(error)}`)
+      note(url, failure.code)
+      throw failure
     }
   }
 
