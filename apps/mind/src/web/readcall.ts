@@ -67,7 +67,7 @@ export async function performRead(deps: ReadDeps, item: Item, options: { choosin
   if (!deps.llm) return { answer: null, souvenir: {}, usd: 0, note: 'no model' }
 
   const picture = deps.showPicture === true && item.kind === 'record' ? await pictureOf(deps.fetcher, item) : null
-  const system = readSystem(deps.seed)
+  const system = readSystem(deps.seed, item.open === true)
   const user = buildReadPrompt({ item, purpose: deps.purpose, interests: deps.interests, withImage: picture !== null })
   const estimate = estimateCallUsd(HAIKU, estimateTokens(system + user) + (picture ? IMAGE_TOKENS * 6 : 0), READ_MAX_TOKENS)
   if (deps.mayCall && !deps.mayCall(estimate)) return { answer: null, souvenir: {}, usd: 0, note: 'over the budget' }
