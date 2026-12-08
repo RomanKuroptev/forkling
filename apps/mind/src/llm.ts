@@ -79,7 +79,8 @@ export interface LlmResult<T = unknown> {
 export interface SearchRequest {
   kind: 'search'
   tools: readonly ['web_search']
-  model: ModelId
+  /** Only Haiku searches (decided 9). */
+  model: 'claude-haiku-5-5'
   system: string
   user: string
   /** Plain hostnames the search must never return (the blocklist's hosts). */
@@ -126,7 +127,7 @@ export function searchParams(request: SearchRequest) {
     system: [{ type: 'text' as const, text: request.system }],
     messages: [{ role: 'user' as const, content: request.user }],
     output_config: { effort: 'low' as const },
-    ...(request.model === 'claude-haiku-5-5' ? { thinking: { type: 'disabled' as const } } : {}),
+    thinking: { type: 'disabled' as const },
     tools: [
       {
         type: WEB_SEARCH_TOOL,
@@ -327,12 +328,21 @@ export function anthropicClient(client: Anthropic = new Anthropic()): LlmClient 
       return { status: 'failed', reason: 'no result' }
     },
     async search(request) {
+      // No retries by the SDK: each try could be a billed search whose usage would be lost (#534 review).
+      const send = (r: SearchRequest) => client.messages.create(searchParams(r), { maxRetries: 0 })
       let response
       try {
-        response = await client.messages.create(searchParams(request))
+        response = await send(request)
       } catch (error) {
         if (isSearchOff(error)) throw new SearchOffError()
-        throw error
+        // Another 400 (a domain entry the API refused, say) is tried once more without the list: code filters the results anyway.
+        if ((error as { status?: unknown })?.status !== 400 || request.blockedDomains.length === 0) throw error
+        try {
+          response = await send({ ...request, blockedDomains: [] })
+        } catch (again) {
+          if (isSearchOff(again)) throw new SearchOffError()
+          throw again
+        }
       }
       // A `pause_turn` is not continued: the call keeps what it found, so one search costs at most one request.
       return { ...searchHitsOf(response.content), usage: searchUsageOf(response.usage), stopReason: response.stop_reason }

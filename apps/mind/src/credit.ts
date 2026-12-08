@@ -115,6 +115,8 @@ export function creditGuarded(llm: LlmClient, gate: CreditGate, clock: () => num
     submitBatch: (request) => guard(true, () => llm.submitBatch(request)),
     fetchBatch: (id, schema) => guard(false, () => llm.fetchBatch(id, schema)),
     cancelBatch: (id) => guard(false, () => llm.cancelBatch(id)),
+    // Lane A (#534 review): without this line search would be silently off behind the gate.
+    ...(llm.search ? { search: (r: Parameters<NonNullable<LlmClient['search']>>[0]) => guard(true, () => llm.search!(r)) } : {}),
   }
 }
 

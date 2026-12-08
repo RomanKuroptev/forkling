@@ -15,7 +15,7 @@ import { createSharedWebState } from '../src/web/fetch.ts'
 import { createTick } from '../src/tick/create.ts'
 import { tripStep } from '../src/tick/wander.ts'
 import { SearchOffError } from '../src/llm.ts'
-import type { SearchSource } from '../src/web/search.ts'
+import { FAILED_SEARCH_USAGE, resetSearchOff, type SearchSource } from '../src/web/search.ts'
 import { SearchDay } from '@forkling/schema'
 
 const merge = fileURLToPath(new URL('../../../templates/merge', import.meta.url))
@@ -722,6 +722,7 @@ describe('a wander step on the open web (v5)', () => {
     const queryStep = { verb: 'wander', targetId: 'what draws moths to lamps', reason: 'I want to know.', minutes: 30, query: 'moths lamps' }
     /** A tick ready to run one wander step with a query, with the search faked. */
     function ready(search: SearchSource | undefined, reader: (url: string) => ReadAnswer | null) {
+      resetSearchOff()
       const { web, asked } = openWeb({
         [external]: () => new Response(moths, { status: 200, headers: { 'content-type': 'text/html' } }),
         [lamps]: () => new Response(lampPage, { status: 200, headers: { 'content-type': 'text/html' } }),
@@ -771,7 +772,8 @@ describe('a wander step on the open web (v5)', () => {
       expect(t.calls).toEqual([])
       expect(t.attempts).toEqual([{ kind: 'search', model: 'claude-haiku-5-5', usd: 0, ok: false, error: 'search is off' }])
       expect(t.justNow).toContain('search is off, so I could not search, so read nothing')
-      expect(existsSync(file(`mind/searches/${DAY}.json`))).toBe(false)
+      // The attempt was taken back: nothing counts toward the 20.
+      expect(SearchDay.parse(readJson(`mind/searches/${DAY}.json`)).searches).toEqual([])
     })
 
     it('makes no search for a query of news the rule skips', async () => {
@@ -781,6 +783,27 @@ describe('a wander step on the open web (v5)', () => {
       await tripStep(t)
       expect(called).toBe(false)
       expect(t.justNow[0]).toMatch(/news about election/)
+    })
+
+    it('books a failed search at its conservative cost, with the real searches of a good one', async () => {
+      const { t } = ready(async () => {
+        throw new Error('socket hang up')
+      }, () => null)
+      await tripStep(t)
+      expect(t.calls).toHaveLength(1)
+      expect(t.calls[0]).toMatchObject({ kind: 'search', input: FAILED_SEARCH_USAGE.input, output: FAILED_SEARCH_USAGE.output })
+      expect(t.calls[0]!.usd).toBeGreaterThanOrEqual(0.01)
+      expect(t.attempts[0]).toMatchObject({ kind: 'search', ok: false, error: 'socket hang up' })
+      expect(SearchDay.parse(readJson(`mind/searches/${DAY}.json`)).searches).toHaveLength(1)
+    })
+
+    it('makes no search while asleep', async () => {
+      let called = false
+      const { t } = ready(async () => ((called = true), { results, searches: 1, usage }), () => null)
+      t.asleep = true
+      await tripStep(t)
+      expect(called).toBe(false)
+      expect(t.justNow).toContain('could not wander: it is night: no search while asleep')
     })
 
     it('cannot search without a search source', async () => {

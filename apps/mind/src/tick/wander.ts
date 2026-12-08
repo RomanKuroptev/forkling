@@ -14,7 +14,7 @@ import { openAllowed } from '../web/blocklist.ts'
 import type { Item } from '../web/item.ts'
 import { resolveStart, type Start } from '../web/start.ts'
 import { narrowNewsWord } from '../web/news-skip.ts'
-import { plainSearch, runSearch, SEARCH_INPUT_ESTIMATE, SEARCH_MAX_TOKENS, SEARCH_OFF, searchItem } from '../web/search.ts'
+import { plainSearch, runSearch, SEARCH_INPUT_ESTIMATE, SEARCH_MAX_TOKENS, SEARCH_MAX_USES, SEARCH_OFF, searchItem } from '../web/search.ts'
 import { MAX_READS_PER_DAY, runTrip } from '../web/trip.ts'
 import { creditWait } from './ask.ts'
 import type { Tick } from './context.ts'
@@ -172,7 +172,7 @@ export async function tripStep(t: Tick): Promise<void> {
       const call: BudgetCall = { at: nowIso, kind, model: HAIKU, input: usage.input, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, output: usage.output, usd }
       t.calls.push(call)
       t.budget = recordCall(t.budget, call)
-      t.attempts.push({ kind, model: HAIKU, usd, ok })
+      t.attempts.push({ kind, model: HAIKU, usd, ok, ...(kind === 'search' && !ok && note ? { error: note.slice(0, 200) } : {}) })
     } else if (note) {
       t.attempts.push({ kind, model: HAIKU, usd: 0, ok: false, error: note.slice(0, 200) })
     }
@@ -184,13 +184,17 @@ export async function tripStep(t: Tick): Promise<void> {
   if (step.query !== undefined) {
     const search = t.deps.search
     if (!search || !open) return skip('search is not available here')
-    const estimate = estimateCallUsd(HAIKU, SEARCH_INPUT_ESTIMATE, SEARCH_MAX_TOKENS) + SEARCH_USD
+    // No model call while asleep (CLAUDE.md), and a search is one.
+    if (t.asleep) return skip('it is night: no search while asleep')
+    // The guard sees the most a search can cost: the input its results may be, its output, and every search it may run.
+    const estimate = estimateCallUsd(HAIKU, SEARCH_INPUT_ESTIMATE, SEARCH_MAX_TOKENS) + SEARCH_USD * SEARCH_MAX_USES
     if (!canSpend(t.budget, estimate, t.credits)) return skip('the budget has no room for a search')
-    const found = await runSearch({ dir: t.dir, date: today, at: nowIso, query: step.query, source: search, blocklist: open.blocklist })
+    const found = await runSearch({ dir: t.dir, now: t.nowMs, query: step.query, source: search, blocklist: open.blocklist })
+    // Booked with the real `usage.searches` (a failed attempt with its conservative usage, since it may have been billed).
     if (found.kind === 'ok') book('search', found.usage, costUsd(HAIKU, found.usage), true, undefined)
     // "Search is off" is a plain state: told to Merge, booked as nothing, and marked for the health file.
     else if (found.kind === 'off') t.attempts.push({ kind: 'search', model: HAIKU, usd: 0, ok: false, error: SEARCH_OFF })
-    else if (found.kind === 'failed') book('search', undefined, 0, false, found.reason)
+    else if (found.kind === 'failed') book('search', found.usage, costUsd(HAIKU, found.usage), false, found.reason)
     const said = plainSearch(found)
     notes.push(`wander: ${said}`)
     if (found.kind !== 'ok' || found.results.length === 0) {
