@@ -2,6 +2,7 @@ import type { KitPart, PlacedPart, Place } from '@forkling/schema'
 import { CHUNK_SIZE, chunkAt, createLand, placeCentre, toLandPlace, type Chunk } from './land.ts'
 import { createNavGrid, isWalkable, nearestWalkable, type NavGrid, type Point2, type Spot } from './nav.ts'
 import type { Vec3Tuple } from './sky.ts'
+import { questBoardSpot } from './quest-board.ts'
 import { starterPlaces } from './starter-places.ts'
 
 /** Where something stands: a point on the ground, the height there and the way it faces (radians). */
@@ -122,7 +123,7 @@ export function furnitureSpots(
  * The land with its buildings. The body may walk on owned chunks and the edge chunks around them, not in the fog. A building
  * is a ring of wall around its footprint with one door in the front (+z) wall; inside it is open, since furniture does not block.
  */
-export function buildBodyWorld(seed: number, places: readonly Place[], kit?: BodyKit): BodyWorld {
+export function buildBodyWorld(seed: number, places: readonly Place[], kit?: BodyKit, opts: { questBoard?: boolean } = {}): BodyWorld {
   const landPlaces = places.map(toLandPlace)
   const land = createLand(seed, landPlaces)
 
@@ -163,6 +164,19 @@ export function buildBodyWorld(seed: number, places: readonly Place[], kit?: Bod
     }
   }
 
+  // Spec v5 8.2: the quest board stands where `questBoardSpot` says, and no cell its foot touches (with a margin) is walkable.
+  const board = opts.questBoard ? questBoardSpot(places) : null
+  if (board) {
+    const margin = 0.3
+    const c = Math.abs(Math.cos(board.yaw))
+    const s = Math.abs(Math.sin(board.yaw))
+    const hx = (board.size[0] * c + board.size[1] * s) / 2 + margin
+    const hz = (board.size[0] * s + board.size[1] * c) / 2 + margin
+    for (let row = Math.max(0, Math.floor(board.z - hz - originZ)); row <= Math.min(rows - 1, Math.floor(board.z + hz - originZ)); row++) {
+      for (let col = Math.max(0, Math.floor(board.x - hx - originX)); col <= Math.min(cols - 1, Math.floor(board.x + hx - originX)); col++) walkable[row * cols + col] = 0
+    }
+  }
+
   const spots: Record<string, Spot[]> = {}
   const add = (name: string, at: Spot) => {
     // A seat stays where it is when the body can stand there; otherwise the nearest open cell, which is no seat.
@@ -198,10 +212,13 @@ export function buildBodyWorld(seed: number, places: readonly Place[], kit?: Bod
 }
 
 /**
+ * `questBoard` is true while `forkling.dayOne` is set (spec v5 8.2): the board then blocks its cells. Everyone passes the same
+ * condition, read from `forkling.json`, so the mind, the replay and the viewer walk the same grid.
+ *
  * What the body walks on, for the mind, the replay and the viewer: the land with its buildings and doors. A world with no
  * places is walked as Home and the Workshop (`starterPlaces`), so there is always somewhere to stand and the same spots to
  * go to. Everyone makes this choice from the same files with this one function, which keeps playback identical.
  */
-export function bodyWorldFor(o: { seed: number; places: readonly Place[]; kit: BodyKit }): BodyWorld {
-  return buildBodyWorld(o.seed, o.places.length > 0 ? o.places : starterPlaces(), o.kit)
+export function bodyWorldFor(o: { seed: number; places: readonly Place[]; kit: BodyKit; questBoard?: boolean }): BodyWorld {
+  return buildBodyWorld(o.seed, o.places.length > 0 ? o.places : starterPlaces(), o.kit, { questBoard: o.questBoard === true })
 }

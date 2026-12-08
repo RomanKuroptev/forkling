@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { Project, PROJECT_LIMITS, Wish, WorkMeta } from '@forkling/schema'
+import { Project, PROJECT_DOCS, PROJECT_LIMITS, Wish, WorkMeta } from '@forkling/schema'
 import { kit } from '@forkling/schema/kit'
 import { validatePlace } from '@forkling/sim'
 import type { WorkChecker } from './builds/browser-check.ts'
@@ -10,6 +10,8 @@ import { checkProjectPath, listProjectFiles, resolveProjectPath } from './builds
 import { staticCheck } from './builds/work-check.ts'
 import type { GitRunner } from './tick/git.ts'
 
+/** The most a project's PLAN.md or REVIEW.md may hold (decided 8.6). */
+const MAX_DOC_BYTES = 64_000
 /** The only folders a pull request from a build may change (spec 11.1, CLAUDE.md). */
 const ALLOWED = ['places/', 'works/', 'wishes/']
 const WORK_FILES = new Set(['index.html', 'meta.json', 'thumb.png'])
@@ -222,7 +224,10 @@ function checkProject(world: string, id: string, changes: readonly Change[], pro
     } else if (name === 'share/timelapse.mp4') {
       // The timelapse the server makes after a session (sharing S4): only that one file, of a sane size.
       if (readFileSync(join(folder, name)).length > MAX_VIDEO_BYTES) here(`${name} is over ${MAX_VIDEO_BYTES / 1_000_000} MB`)
-    } else here(`${name} is outside project.json, src/, shots/ and share/timelapse.mp4`)
+    } else if (PROJECT_DOCS.includes(name)) {
+      // Spec v5 (decided 8.6): the plan and the review of a project that matters, written beside project.json.
+      if (readFileSync(join(folder, name)).length > MAX_DOC_BYTES) here(`${name} is over ${MAX_DOC_BYTES / 1000} KB`)
+    } else here(`${name} is outside project.json, src/, shots/, share/timelapse.mp4, PLAN.md and REVIEW.md`)
   }
 
   const read = existsSync(join(folder, 'project.json')) ? readJson(join(folder, 'project.json')) : { ok: false as const }

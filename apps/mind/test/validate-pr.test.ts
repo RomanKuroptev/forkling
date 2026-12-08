@@ -290,6 +290,16 @@ describe('projects/ in a pull request (spec-v4 3.1: the server commits it; a per
     expect(r.problems).toEqual([])
   })
 
+  it('passes PLAN.md and REVIEW.md beside project.json (spec v5, decided 8.6)', async () => {
+    putProject()
+    put('projects/tide-clock/PLAN.md', '# Plan')
+    put('projects/tide-clock/REVIEW.md', '# Review')
+    const r = await run(added('projects/tide-clock/project.json', 'projects/tide-clock/PLAN.md', 'projects/tide-clock/REVIEW.md'))
+    expect(r.problems).toEqual([])
+    put('projects/tide-clock/NOTES.md', '# Notes')
+    expect((await run(added('projects/tide-clock/project.json', 'projects/tide-clock/NOTES.md'))).problems.join(' ')).toMatch(/NOTES\.md is outside/)
+  })
+
   it('never lets the build worker\'s branch touch projects/', async () => {
     putProject()
     const r = await run(added('projects/tide-clock/project.json'), { branch: 'work/tide-clock' })
@@ -320,5 +330,14 @@ describe('projects/ in a pull request (spec-v4 3.1: the server commits it; a per
     rmSync(join(dir, 'projects/tide-clock/src'), { recursive: true })
     for (let i = 0; i < 5; i++) put(`projects/tide-clock/src/f${i}.js`, Buffer.alloc(450 * 1024, 97))
     expect((await run(added('projects/tide-clock/src/f0.js'))).problems.join(' ')).toMatch(/2 MB/)
+  })
+})
+
+describe('the v5 files are never in a pull request (decided 5.8)', () => {
+  it.each(['proposals/jam.md', 'proposals/jam.check.json', 'acts/post.json', 'outbox/post/text.txt', 'quest/ways.json', 'quest/ways.md', 'fieldnotes/n.md', 'mind/powers.json', 'mind/hints.json', 'mind/searches/2026-12-08.json', 'mind/audience.json', 'brain/credits.json'])('refuses %s', async (path) => {
+    put(path, '{}')
+    const r = await run(added(path))
+    expect(r.ok).toBe(false)
+    expect(r.problems).toEqual([`${path} is outside places/, works/ and wishes/, which a build may not change`])
   })
 })

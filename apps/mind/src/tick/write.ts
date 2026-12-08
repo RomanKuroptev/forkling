@@ -1,8 +1,26 @@
-import { Forkling, formatRequest, formatSelfRequest, type Goals, type Intention, type MindState } from '@forkling/schema'
+import {
+  Forkling,
+  formatFieldNote,
+  formatProposal,
+  formatRequest,
+  formatSelfRequest,
+  type Act,
+  type Audience,
+  type FieldNote,
+  type Goals,
+  type Hints,
+  type Intention,
+  type MindState,
+  type Powers,
+  type Proposal,
+  type ProposalCheck,
+  type SearchDay,
+  type WaysMap,
+} from '@forkling/schema'
 import { toRepoIntention } from '@forkling/sim'
 import { renderPlan } from '../plan-page.ts'
 import { appendStream, appendTimeline, prune } from '../stream.ts'
-import { writeBytes, writeJson, writeText } from '../world.ts'
+import { V5_PATHS, writeBytes, writeJson, writeText } from '../world.ts'
 import type { Tick, TickResult } from './context.ts'
 import { pageHistoryPath } from './page.ts'
 import { aboutHistoryPath, renderAboutHistory } from './weekly.ts'
@@ -132,3 +150,17 @@ export function writeWorld(t: Tick): TickResult {
   const summary = parts.length > 0 ? parts.join(', ') : written.length > 0 ? 'sync' : ''
   return { changed: written.length > 0, logged: false, summary, written, notes: t.notes, calls: t.calls, ...(t.prompt ? { prompt: t.prompt } : {}) }
 }
+
+/*
+ * The v5 files (spec v5, decided 3 to 7, 13.5). Each returns whether the file changed. Nothing calls them while v5 is off; the lanes
+ * that build the behaviour call them from the server, which commits these files itself.
+ */
+export const writeProposal = (dir: string, p: Proposal): boolean => writeText(dir, V5_PATHS.proposal(p.id), formatProposal(p))
+export const writeProposalCheck = (dir: string, c: ProposalCheck): boolean => writeJson(dir, V5_PATHS.proposalCheck(c.proposal), c)
+export const writeAct = (dir: string, a: Act): boolean => writeJson(dir, V5_PATHS.act(a.id), a)
+export const writePowers = (dir: string, powers: Powers): boolean => writeJson(dir, V5_PATHS.powers, powers)
+export const writeWays = (dir: string, map: WaysMap): boolean => writeJson(dir, V5_PATHS.ways, map)
+export const writeFieldNote = (dir: string, n: FieldNote): boolean => writeText(dir, V5_PATHS.fieldNote(n.id), formatFieldNote(n))
+export const writeHints = (dir: string, hints: Hints): boolean => writeJson(dir, V5_PATHS.hints, hints)
+export const writeSearchDay = (dir: string, day: SearchDay): boolean => writeJson(dir, V5_PATHS.searchDay(day.date), day)
+export const writeAudience = (dir: string, audience: Audience): boolean => writeJson(dir, V5_PATHS.audience, audience)
