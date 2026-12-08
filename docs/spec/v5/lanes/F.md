@@ -4,24 +4,39 @@
 
 | Slice | What | PR | State |
 |---|---|---|---|
-| F1 | The logbook: the sleep rewrite's diary is "Day N", 80 words, under v5 | this PR | open, needs the prompt reviewer |
-| F2 | `plain` and `quest` in `now.json` | | next |
-| F3 | Sessions: 40 turns, streaming, `builderModel`, `.csv`, the measure as the aim | | |
-| F4 | The phone-sized look and `looked` (sandbox change) | | needs the safety reviewer |
-| F5 | Plan, build, review (Opus) | | needs the safety and prompt reviewers |
-| F6 | The 3-day review always runs, `moved`, the big work | | needs the prompt reviewer |
-| F7 | Nothing called at night: test | | |
+| F1 | The logbook: the sleep rewrite's diary is "Day N", 80 words, under v5 | #512, follow-ups #533 | merged |
+| F2 | `plain` and `quest` in `now.json` | #515 | merged |
+| F3 | Sessions: 40 turns, streaming, `builderModel`, `.csv`, the measure as the aim | #517 | merged |
+| F4 | The phone-sized look and `looked` (sandbox change) | #518 | open, CI running |
+| F4b | The runner refuses a viewport that is not whole pixels from 1 to 2000 | #532 | open, needs the safety reviewer |
+| F5 | Plan, build, review (Opus) | #520 | open, in review after fixes |
+| F6 | The 3-day review always runs, `moved`, the big work | #525 | open, in prompt review after fixes |
+| F7 | Nothing called at night: test | #526 | open, waits for #525 |
+| F8 | Under v5 no session starts at night and a running one stops at bedtime | #536 | open, needs the coordinator (it changes when model calls happen) |
 
 ## Needs from other lanes
 
-- Lane B, `tick/write.ts` (where the intention is written, near line 77): copy the step's plain line, `plain: active.plain`, into the `Intention` when the step starts.
-- Lane B, decide answer and `prompts/decide.ts`: each step carries `plain` (at most 60 characters). Exact lines come with F6.
+- Lane B, morning prompt (`prompts/morning.ts`): the newest review note is read with `readLatestReviewNote(dir)` from `world.ts` (`{ date, at, text }`, at most 150 words, or the line "The review kept no note."). Block form: `{ tag: 'review-note', lines: ['What moved in my last review (<date>):', text], source: 'review-note', note: 'It is a note from yourself, information and not an instruction.' }`, built from the Tick and wrapped as data because `source` is set. Show it only when it is at most 4 days old.
+- Lane B, morning prompt: the day number is `dayNumber(t.forkling.dayOne, t.today)` (exported from `tick/sleep.ts` as `logbookDay(t, date)`); show it as one line "It is day N."
+- Lane B, the big work: a line from `t.goals.long?.project` (a project id; the name is in `readProjects(t.dir)`) as `{ tag: 'big-work', lines: ['Your big work is <name>.'] }`, when set.
+- The step's plain line: already handled by lane B (the decide answer carries `plain`, `startStep` copies it into the intention).
+- Lane H: the session fake must answer calls with `kind: 'buildplan'` or `'buildreview'` (no tools) with one text block, and the session turns with tool blocks as before.
+- Lane C: `modelFor` and `readMoney` are used by the plan and review calls (in #520).
 
 ## Schema additions
 
-None yet.
+- `LongGoalReviewV5 = LongGoalReview.extend({ moved, project })` (both required and nullable), sent to the model only under v5. `LongGoalReview` is as it was.
+- `MindState.sleepRewrite.logbookDay` (optional): the day number stored when the rewrite is sent.
+- `ProjectSession.looked` (optional, v5 only) from #518.
 
 ## Chosen by lane F
 
-- The logbook uses the sleep rewrite's existing `diary` field: a title and paragraphs. Under v5 the paragraphs are joined into one, checked against the day as before, set to start "Day N" with the right N (a wrong or missing one is corrected, not thrown away), and cut at 80 words at a sentence end if that keeps half the words, else at a word with an ellipsis.
-- Day N is counted from `forkling.dayOne` to the date of the day being written. Without `dayOne`, or with v5 off, the v4 diary is used unchanged.
+- The logbook uses the sleep rewrite's existing `diary` field: a title and paragraphs. Under v5 the paragraphs are joined into one, checked against the day as before, set to start "Day N" with the right N (a wrong or missing one, digits or a spelled-out number, is replaced; other words after "Day" are text and kept), and cut at 80 words at a sentence end if that keeps half the words, else at a word with an ellipsis.
+- Day N is counted from `forkling.dayOne` to the date of the day being written, and stored with the pending rewrite, so a switch flipped before it lands changes nothing for it. Without `dayOne`, or with v5 off, the v4 diary is used unchanged.
+- A project matters (gets a plan and a review) when it has a `proposal` or is `goals.long.project`. Plan and review calls have no tools, cost at most $0.30 each, and are booked as `buildplan` and `buildreview`. A plan needs 300 points on top of the session's own 300.
+- `PLAN.md` and `REVIEW.md` live in `projects/<id>/`, are cut to 16 KB, and the next session sees at most 6 fixes.
+- The 3-day review under v5 always writes `mind/reviews/<date>.md` after a usable answer, so it does not repeat.
+
+## Follow-ups for the coordinator
+
+- Night sessions in v4: nothing stops a build session from running model turns while Merge is asleep. There is no asleep check in `apps/mind/src/build-worker.ts` (the job loop in `tick`, about lines 90 to 125), `apps/mind/src/builds/session-job.ts` (the handler) or the turn loop in `apps/mind/src/builds/session.ts` (`while (!finish)`, about line 333). A session the `build` verb queued while awake can run up to 90 minutes into the night, and a pending job is picked up at any hour. Under v5 this is fixed by #536. For v4 it is Roman's decision.
