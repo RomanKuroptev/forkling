@@ -3,7 +3,7 @@ import type { Place } from '@forkling/schema'
 import { kit } from '@forkling/schema/kit'
 import { starterPlaces } from '@forkling/sim'
 import { exhibitSpots } from '../src/world/exhibitGeometry.ts'
-import { SCREEN_FACE, screenFaces } from '../src/world/screenFaces.ts'
+import { SCREEN_FACE, fitRect, screenFaces } from '../src/world/screenFaces.ts'
 import { LOCAL_REF } from '../src/world/localWorld.ts'
 import { worldFileUrl } from '../src/world/worldData.ts'
 
@@ -88,5 +88,26 @@ describe('a project on a screen (spec v5 8.3)', () => {
     const without = screenFaces([place], kit, () => 0, new Set()).find((f) => f.exhibitId === 'screen-with-thumb')!
     expect(without.picture).toBeNull()
     expect(without.title).toBe('Pocket Toy')
+  })
+})
+
+describe('fitting a picture on a screen', () => {
+  it('keeps the picture whole and its shape: a tall phone picture gets side bars', () => {
+    const r = fitRect(390, 844, { x: 0, y: 0, w: 512, h: 254 })
+    expect(r.h).toBeCloseTo(254)
+    expect(r.w / r.h).toBeCloseTo(390 / 844)
+    expect(r.x).toBeGreaterThan(100)
+    expect(r.x + r.w / 2).toBeCloseTo(256)
+  })
+  it("a wide picture gets bands, and one of the screen's own shape fills it", () => {
+    expect(fitRect(1000, 100, { x: 0, y: 0, w: 500, h: 250 })).toMatchObject({ x: 0, w: 500, h: 50, y: 100 })
+    expect(fitRect(512, 254, { x: 0, y: 0, w: 512, h: 254 })).toMatchObject({ x: 0, y: 0, w: 512, h: 254 })
+  })
+  it('a project has a name strip, a work has none', () => {
+    const place = workshop()
+    place.exhibits[0] = { ...place.exhibits[0]!, kind: 'project', ref: 'projects/pocket-toy', label: 'Pocket Toy: a toy' }
+    const faces = screenFaces([place], kit, () => 0, new Set(['with-thumb']))
+    expect(faces.find((f) => f.exhibitId === 'screen-with-thumb')!.strip).toBe('Pocket Toy')
+    expect(faces.find((f) => f.exhibitId === 'screen-no-thumb')!.strip).toBeNull()
   })
 })

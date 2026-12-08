@@ -19,6 +19,15 @@ export interface ScreenFace {
   picture: string | null
   /** The words shown when there is no picture (and while it loads). */
   title: string
+  /** A project's name, shown on a strip under its picture so the screen says which project it is (look review of #529); null for a work. */
+  strip: string | null
+}
+
+/** Where a picture of `w` by `h` goes in a `box`, whole and centred, never stretched: the largest size that fits. Side bars or bands are left round it. */
+export function fitRect(w: number, h: number, box: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } {
+  if (!(w > 0) || !(h > 0)) return box
+  const k = Math.min(box.w / w, box.h / h)
+  return { x: box.x + (box.w - w * k) / 2, y: box.y + (box.h - h * k) / 2, w: w * k, h: h * k }
 }
 
 /** A work ref the picture path may be made from: `works/<id>`, nothing that climbs out. The refs are data. */
@@ -57,6 +66,7 @@ export function screenFaces(places: readonly Place[], kit: Kit, baseOf: (place: 
         size: [SCREEN_FACE.w, SCREEN_FACE.h],
         picture: id && thumbs.has(id) ? `works/${id}/thumb.png` : project ? (shots.get(project) ?? null) : null,
         title: titleOf(e.label),
+        strip: project ? titleOf(e.label) : null,
       })
     }
   }
