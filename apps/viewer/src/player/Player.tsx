@@ -12,11 +12,15 @@ import { applyLookDrag, lookEuler, type Look } from './look.ts'
 import { mergeMovement } from './touchInput.ts'
 import { keepOnLand } from './keepOnLand.ts'
 import { keepAwayStep, keepFor } from './keepAway.ts'
+import { arrivalNear } from './arrival.ts'
+import { goToMerge } from './goToMerge.ts'
 import { mergeSpot } from '../forkling/spot.ts'
 import { worldLand } from '../world/worldLand.ts'
 import { qaMode } from '../qa/params.ts'
 import { qaRegistry } from '../qa/registry.ts'
 
+/** How long the first picture waits for Merge's first position before it stays at the old start (ms). */
+const ARRIVAL_WAIT_MS = 2000
 const CAPSULE_RADIUS = 0.3
 const CAPSULE_HALF_HEIGHT = 0.45
 /** Eyes sit this far above the capsule's centre, about 1.6 m above the ground. */
@@ -38,7 +42,7 @@ const clipMode = new URLSearchParams(location.search).has('clip')
  * faces, so turning the view turns the walk. Dragging on the canvas (mouse or one finger) looks around.
  */
 export function Player() {
-  const { simWorld, world } = useWorld()
+  const { simWorld, world, dayOne, board } = useWorld()
   const land = useMemo(() => worldLand(world), [world])
   // `?stand=x,z,yaw` starts the visitor somewhere else, to look at a part of the world.
   const at = parseStand(location.search)
@@ -48,6 +52,8 @@ export function Player() {
   const frame = useRef(0)
   /** Where the visitor stood last frame, on the land: a step over its end is cut there (`keepOnLand`). */
   const lastOnLand = useRef({ x: spawn.x, z: spawn.z })
+  /** Until the first playback position is known (or `ARRIVAL_WAIT_MS` passes) the visitor is at the old start; then, in a dayOne world, beside Merge. */
+  const arriving = useRef(dayOne && !at && !clipMode && !lookAtForkling ? performance.now() : null)
   const [, getKeys] = useKeyboardControls()
   const gl = useThree((s) => s.gl)
   const camera = useThree((s) => s.camera)
@@ -79,12 +85,28 @@ export function Player() {
         },
       }
     }
+    if (dayOne) {
+      goToMerge.run = () => {
+        const pb = live.playback
+        const b = body.current
+        if (!pb || !b) return
+        const a = arrivalNear({ merge: pb.state.pos, places: world.places, world: simWorld, board })
+        if (!a) return
+        b.body.setTranslation({ x: a.x, y: simWorld.heightAt(a.x, a.z) + 1.5, z: a.z }, true)
+        b.body.setLinvel({ x: 0, y: 0, z: 0 }, true)
+        lastOnLand.current = { x: a.x, z: a.z }
+        look.current = { yaw: a.yaw, pitch: 0 }
+      }
+    }
     if (clipMode) {
       const forward = { x: Math.sin(spawn.yaw), z: Math.cos(spawn.yaw) }
       const cat = { x: spawn.x + forward.x * 3.5, z: spawn.z + forward.z * 3.5 }
       const y = simWorld.heightAt(cat.x, cat.z)
       camera.position.set(cat.x + forward.z * 1.4, y + 0.5, cat.z - forward.x * 1.4)
       camera.lookAt(cat.x, y + 0.2, cat.z)
+    }
+  return () => {
+      goToMerge.run = null
     }
   }, [])
 
@@ -126,6 +148,13 @@ export function Player() {
     const b = body.current
     if (!b) return
     // The touch controls add to the keyboard; with nothing touched this is the keyboard's state unchanged.
+    if (arriving.current !== null) {
+      // The first picture is beside Merge, once Merge's first position is known; after 2 s without one, the old start stands.
+      if (live.playback) {
+        arriving.current = null
+        goToMerge.run?.()
+      } else if (performance.now() - arriving.current > ARRIVAL_WAIT_MS) arriving.current = null
+    }
     const stick = touchUi ? (useJoystickStore.getState().joysticks.default ?? { x: 0, y: 0, active: false }) : undefined
     b.setMovement(mergeMovement(getKeys(), stick, { jump: useButtonStore.getState().buttons.jump }))
     const p = b.currPos
