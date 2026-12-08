@@ -41,6 +41,13 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 
 ## Chosen by lane B
 
+- **After the review of #543:**
+  - What a call may cite comes in this order: souvenirs first, newest first, then search results (at most 40), then pages only read; 60 in all, 3 lines each. A fact souvenir gives its evidence, never its paraphrase, and an image gives nothing.
+  - The propose and scout prompts quote the limits from `proposals/rules.ts` (spec section 5 and section 0 test 5, tested word for word against the spec).
+  - Why a proposal came back and Roman's comments (the last 5, at most 600 characters each) are data blocks.
+  - On the map: pay is "unknown" without its page, a row that claims to be human is dropped, and a rejected way stays.
+  - The map's page reads count against the day's 15 in `MindState.quest`. Propose, scout and the other quest calls never set `lastThinkAt` or `thinkFailedAt`.
+
 - The registries live in `tick/v5-seams.ts` rather than inline in `tick.ts`. `tick.ts` calls `runV5(t, V5_INTAKE)` and `runV5(t, V5_WORK)`.
 - A user block's tag is lowercase letters and dashes, at most 40 characters. A block with any other tag, or with no lines, is left out.
 - The fact check's reader is `FullPageReader` in `proposals/reader.ts`, with `fakePageReader` for tests. A failed read is a result, not an exception.
