@@ -13,6 +13,17 @@ export interface SystemInput {
   tools?: readonly Pick<Tool, 'name' | 'what'>[] | undefined
   /** Build sessions can run (spec-v4 3.3): only then is `build` one of the verbs. Absent or false gives the nine verbs. */
   build?: boolean | undefined
+  /**
+   * Spec v5, only while `v5.on`: the lanes' blocks (registered in `tick/v5-seams.ts`). Each is a heading and its lines, placed after the
+   * verbs and the things it can do. Absent or empty, the prompt is the v4 one, word for word.
+   */
+  v5?: { blocks: readonly SystemBlock[] } | undefined
+}
+
+/** One block of the cached prompt: `## title`, then its lines. Nothing in it may change from tick to tick. */
+export interface SystemBlock {
+  title: string
+  lines: readonly string[]
 }
 
 const range = (verb: Exclude<MindVerb, 'build'>) => {
@@ -44,6 +55,7 @@ export function buildSystem(input: SystemInput): string {
     `- rest: sit at home and do nothing. No target. ${range('rest')}. Free.`,
     ...(input.build ? [`- build: work on a project of your own, something you build over more than one sitting. You write its code, run it and see it, in a session at your Workshop bench. A build session is how you can run and test a toy you made: you rebuild it there as a project and run it as often as you like, with its errors and a screenshot each time. Target: the name of a new project (you start it, and the step's reason is its first aim), or the id of a project you are building. You may finish a project or drop it whenever you like, with a reason. A session costs what it uses: 1 point for each $0.001 it spends, taken as it runs, and you need ${BUILD_START_POINTS} points in hand to start one. It has no set minutes: the plan waits while it runs (at most ${BUILD_HOLD_MINUTES} minutes), and the next step starts when it ends. At most ${MAX_PROJECTS_BUILDING} projects are building at once.`] : []),
     ...((input.tools ?? []).length > 0 ? ['', '## Things you can do', ...input.tools!.map((t) => `- ${t.name}: ${t.what}`)] : []),
+    ...(input.v5?.blocks ?? []).flatMap((b) => ['', `## ${b.title}`, ...b.lines]),
     '',
     '## How planning works',
     '- A plan is 3 to 8 steps. Each step is one verb (spelled exactly), a target, one reason in your voice (up to 140 characters), the minutes, and the want it serves, if any (its id, or "long" for your long goal; null if it serves none).',
