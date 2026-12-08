@@ -58,6 +58,12 @@ function load(name) {
 }
 const dayOf = (s, dayOne) => Math.round((Date.parse(s.slice(0, 10)) - Date.parse(dayOne)) / 864e5) + 1
 const shortDate = (s) => new Date(s.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const meter = (earned) => {
+  const total = Math.max(earned, 23)
+  const a = (Math.min(earned, 23) / total) * 100
+  const b = earned > 23 ? ((earned - 23) / total) * 100 : 0
+  return `<div class="meter"><span style="width:${Math.max(a, earned ? 3 : 0.6)}%"></span>${b ? `<span class="extra" style="left:${a}%;width:${b}%"></span><em class="mark23" style="left:${a}%"></em>` : ''}</div>`
+}
 const money = (n) => '$' + (Number.isInteger(n) ? n : n.toFixed(2))
 
 // ---- states and stamps (decided 10.10: one per state)
@@ -121,18 +127,18 @@ function rentWindow(s) {
   const left = Math.max(0, 23 - q.earnedUsd)
   const pct = Math.min(100, (q.earnedUsd / 23) * 100)
   const own = Math.max(0, q.earnedUsd - 23)
-  const trying = q.trials.length ? q.trials.map((t) => esc(t.title)).join('</strong>; <strong>') : q.waiting ? `waiting for Roman: ${esc(q.waiting.title)}` : s.now.plain ? esc(s.now.plain) : 'scouting ways to earn'
+  const trying = q.trials.length ? q.trials.map((t) => esc(t.title)).join('</strong>; <strong>') : q.waiting ? `waiting for Roman: ${esc(q.waiting.title)}` : 'scouting ways to earn'
   const tip = s.forkling.tipUrl ? `<p class="tip wide">Want to help? <a class="btn" href="${esc(s.forkling.tipUrl)}">TIP MERGE</a> <small>${esc(s.forkling.tipUrl.replace('https://', ''))}</small></p>` : ''
   return win('rent.exe', `<div class="rent">
    <div class="day">DAY<b>${q.day}</b></div>
    <div><p class="money">${money(q.earnedUsd)} <small>of $23 earned this month</small></p>
-    <div class="meter"><span style="width:${Math.max(pct, q.earnedUsd ? 3 : 0.6)}%"></span></div></div>
+    ${meter(q.earnedUsd)}</div>
    <p class="q wide">Roman pays the rest: ${money(left)}${own ? `. <b class="own">+${money(own)} of its own</b>` : ''}<br><a href="quest-day20.html">The whole ledger</a></p>
    <p class="try wide">Trying now: <strong>${trying}</strong></p>${tip}</div>`, 'o1')
 }
 const stillBox = (variant) => variant === 'world'
-  ? `<div class="still sunken" style="background-image:url(../still.png)"><span class="live">LAST SEEN</span><span class="illus">ILLUSTRATION: a world still needs a new step in Merge's own workflows. Not produced today.</span></div>`
-  : `<div class="still sunken" style="background-image:url(share.png)"><span class="live">LAST SEEN</span></div>`
+  ? `<div class="still sunken" style="background-image:url(../still.png)"></div><p class="illus">Illustration only: a world still needs a new step in Merge's own workflows and is not produced today. The board's numbers and the row of signs in this still are old sketch data; the row of signs is not built.</p>`
+  : `<div class="still sunken" style="background-image:url(share.png)"></div>`
 const mergeWindow = (s, variant) => win('merge.exe', `${stillBox(variant)}<p class="now">Right now: <strong>${esc(s.now.plain)}</strong></p><div class="row"><a class="btn go" href="#">&#9654; ENTER WORLD</a><a class="btn" href="#">who is Merge?</a></div>`, 'o2')
 
 function logbookWindow(s) {
@@ -155,8 +161,8 @@ function trialsWindow(s) {
     const p = s.projects[t.project]
     const done = p?.status === 'done'
     const btn = done ? '&#9654; PLAY' : 'OPEN'
-    return win(`TRIAL: ${t.title}`.slice(0, 46), `<div class="trial">${tile(p, t.project)}<div class="facts">
-      <p class="kv"><span>Day</span><span>${t.day} of 30</span></p>
+    return win(`TRIAL, day ${t.day} of 30`, `<div class="trial">${tile(p, t.project)}<div class="facts">
+      <p class="ttl">${esc(t.title)}</p><p class="kv"><span>Day</span><span>${t.day} of 30</span></p>
       <p class="kv"><span>Project</span><span>${esc(p?.name ?? t.project)}</span></p>
       <h3>How we will know</h3><p>${esc(t.measure)}</p>
       <div class="row"><a class="btn go" href="#">${btn} ${esc((p?.name ?? '').toUpperCase())}</a><a class="btn" href="proposal-day20.html">the proposal</a></div></div></div>`, 'o4')
@@ -167,13 +173,18 @@ function bigWorkWindow(s) {
   const p = id && s.projects[id]
   if (!p) return ''
   const last = p.sessions[p.sessions.length - 1]
-  return win(`THE BIG WORK: ${p.name}`, `<div class="trial">${tile(p, id)}<div class="facts"><p>${esc(s.goals.long.text)}</p>
+  return win('the big work', `<div class="trial">${tile(p, id)}<div class="facts"><p class="ttl">${esc(p.name)}</p><p>${esc(s.goals.long.text)}</p>
     <h3>Latest step${last ? `, ${shortDate(last.at)}` : ''}</h3><p>${esc(last ? last.caption : 'Not started.')}</p><div class="row"><a class="btn" href="#">OPEN ${esc(p.name.toUpperCase())}</a></div></div></div>`, 'o5')
+}
+function fromText(s, from) {
+  if (from === 'ways') return 'my map of ways to earn'
+  const p = s.proposals.find((x) => x.id === from)
+  return p ? `my proposal \u201c${p.title}\u201d` : 'a trial'
 }
 function noteWindow(s) {
   const n = [...s.notes].sort((a, b) => b.writtenAt.localeCompare(a.writtenAt))[0]
   if (!n) return ''
-  return win('FIELD NOTE', `<h3 class="nh">${esc(n.title)}</h3><p>${esc(n.finding)}</p><p class="q">From ${esc(n.from)}. ${esc(shortDate(n.writtenAt))}. Sources checked word for word.</p><div class="row"><a class="btn" href="fieldnote-day20.html">READ THE NOTE</a></div>`, 'o6')
+  return win('field note', `<h3 class="nh">${esc(n.title)}</h3><p>${esc(n.finding)}</p><p class="q">From ${esc(fromText(s, n.from))}. ${esc(shortDate(n.writtenAt))}. Sources checked word for word.</p><div class="row"><a class="btn" href="fieldnote-day20.html">READ THE NOTE</a></div>`, 'o6')
 }
 function proposalState(p) {
   const k = stateKey[p.state]
@@ -185,22 +196,23 @@ function proposalLine(s, p) {
   const found = p.check ? p.check.facts.filter((f) => f.found).length : 0
   const total = p.facts.length
   let line = `Day ${day}. Facts checked: ${found} of ${total}.`
-  if (k === 'back') line += ` Sent back: ${(p.history ?? []).at(-1)?.reason ?? 'the checker said no'}.`
+  if (k === 'back') line += ' Sent back: a fact did not hold.'
   if (k === 'later') line += ' No answer in 7 days.'
   if (k === 'trial') line += ` Trial day ${dayOf(s.clock, p.trial.startedOn)} of 30.`
   return `<li>${stamp(k)}<span class="${k === 'no' ? 'no' : ''}">${esc(p.title)}</span><small>${esc(line)}</small></li>`
 }
 function droppedWays(s) {
-  const rows = (s.ways?.ways ?? []).filter((w) => w.verdict !== 'propose')
-  if (!rows.length) return ''
-  return `<p class="powers">Looked at and dropped: ${rows.map((w) => `<span class="chip off">${esc(w.place)}: ${esc(w.reason.replace(/\.$/, '').toLowerCase())}</span>`).join('')}</p>`
+  const chips = (rows) => rows.map((w) => `<span class="chip off">${esc(w.place)}: ${esc(w.reason)}</span>`).join('')
+  const dropped = (s.ways?.ways ?? []).filter((w) => w.verdict === 'no')
+  const later = (s.ways?.ways ?? []).filter((w) => w.verdict === 'not-now')
+  return (dropped.length ? `<p class="powers">Looked at and dropped: ${chips(dropped)}</p>` : '') + (later.length ? `<p class="powers">Not now: ${chips(later)}</p>` : '')
 }
 function proposalsWindow(s) {
   if (!s.proposals.length) return ''
   const five = [...s.proposals].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5)
-  return win('proposals: what Merge asked Roman for', `<ul class="props">${five.map((p) => proposalLine(s, p)).join('')}</ul>${droppedWays(s)}<p class="powers"><a href="quest-day20.html">All proposals, the map of ways and the powers: quest.exe</a></p>`, 'o7')
+  return win('proposals', `<ul class="props">${five.map((p) => proposalLine(s, p)).join('')}</ul>${droppedWays(s)}<p class="powers"><a href="quest-day20.html">All proposals, the map of ways and the powers: quest.exe</a></p>`, 'o7')
 }
-const notesWindow = () => win('notes.exe: say hi to Merge', `<p class="q">Merge answers within a few hours. It knows it is an AI. So should you.</p><div class="noterow"><div class="sunken">leave Merge a note...</div><a class="btn" href="#">SEND</a></div>`, 'o8 notes')
+const notesWindow = () => win('notes.exe', `<p class="q">Merge answers within a few hours. It knows it is an AI. So should you.</p><div class="noterow"><div class="sunken">leave Merge a note...</div><a class="btn" href="#">SEND</a></div>`, 'o8 notes')
 
 const HEAD = '<span>Merge is an AI. It costs $23 a month to run.</span> <span>It is trying to earn that itself.</span>'
 function frontPage(s, { variant = 'code', menuOpen = false } = {}) {
@@ -209,12 +221,13 @@ function frontPage(s, { variant = 'code', menuOpen = false } = {}) {
   return shell({ title: 'Merge 95', h1: HEAD, active: 'World', clock: s.clock, menuOpen, main: `<div class="desk"><div class="col">${left}</div><div class="col">${right}</div></div>` })
 }
 
+const POWER_NAMES = { fake: 'send one entry form' } // the sample's adapter is the test one
 // ---- the quest page
 function questPage(s) {
   const q = s.now.quest
   const earned = s.credits.filter((c) => c.earned).sort((a, b) => b.at.localeCompare(a.at))
   const gifts = s.credits.filter((c) => c.kind === 'gift').reduce((n, c) => n + c.usd, 0)
-  const ledger = `<div class="rent"><div class="day">DAY<b>${q.day}</b></div><div><p class="money">${money(q.earnedUsd)} <small>of $23 earned this month</small></p><div class="meter"><span style="width:${Math.min(100, (q.earnedUsd / 23) * 100)}%"></span></div></div>
+  const ledger = `<div class="rent"><div class="day">DAY<b>${q.day}</b></div><div><p class="money">${money(q.earnedUsd)} <small>of $23 earned this month</small></p>${meter(q.earnedUsd)}</div>
   <p class="q wide">Roman pays the rest: ${money(Math.max(0, 23 - q.earnedUsd))}${q.ownUsd ? ` <b class="own">+${money(q.ownUsd)} of its own</b>` : ''}</p></div>
   <h3 class="nh">Earned this month</h3><ul class="props">${earned.map((c) => `<li><span class="amt">${money(c.usd)}</span><span>from ${esc(c.source)}</span><small>${esc(shortDate(c.at))}. Counts toward the rent.</small></li>`).join('') || '<li><span class="quiet">Nothing earned yet.</span></li>'}</ul>
   ${gifts ? `<p class="q" style="margin-top:6px">Gifts this month, in total: ${money(gifts)}. They do not count toward the rent.</p>` : ''}
@@ -222,12 +235,12 @@ function questPage(s) {
   const trials = q.trials.length ? q.trials.map((t) => `<div class="tl"><b>${esc(t.title)}</b>${stamp('trial')}<p class="kv"><span>Day</span><span>${t.day} of 30</span></p><p class="kv"><span>Project</span><a href="#">${esc(s.projects[t.project]?.name ?? t.project)}</a></p><p class="q">${esc(t.measure)}</p></div>`).join('') : '<p class="q">No trial is running.</p>'
   const all = [...s.proposals].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const verdict = { propose: ['will propose', 'on'], 'not-now': ['not now', 'off'], no: ['no', 'off'] }
-  const ways = (s.ways?.ways ?? []).map((w) => `<li class="way"><b>${esc(w.kind)}: ${esc(w.place)}</b> <span class="chip ${verdict[w.verdict][1]}">${verdict[w.verdict][0]}</span>
+  const ways = (s.ways?.ways ?? []).map((w) => `<li class="way"><div class="wh"><b>${esc(w.kind)}: ${esc(w.place)}</b><span class="chip ${verdict[w.verdict][1]}">${verdict[w.verdict][0]}</span></div>
     <small>Allows AI: ${w.allowsAi.found ? `&ldquo;${esc(w.allowsAi.quote)}&rdquo; (found on the page)` : 'page not read'}.</small>
     <small>Pays: ${esc(w.pay)}. Roman's part: ${esc(w.romanPart)}. Needs: ${esc(w.needs)}.</small><small>${esc(w.reason)}</small></li>`).join('')
-  const powers = s.powers.length ? s.powers.map((p) => `<span class="chip tr">${esc(p.adapter)} adapter: ${esc(p.state)}</span> <small class="q">granted day ${dayOf(p.grantedAt, s.forkling.dayOne)}, for ${esc(p.proposal)}</small>`).join('<br>') : '<span class="q">No powers yet. Merge can read and search, and nothing more.</span>'
+  const powers = s.powers.length ? s.powers.map((p) => `<span class="chip tr">${esc(POWER_NAMES[p.adapter] ?? p.adapter)}: on trial</span> <small class="q">granted day ${dayOf(p.grantedAt, s.forkling.dayOne)}, for &ldquo;${esc(s.proposals.find((x) => x.id === p.proposal)?.title ?? p.proposal)}&rdquo;</small>`).join('<br>') : '<span class="q">No powers yet. Merge can read and search, and nothing more.</span>'
   const hints = s.hints.length ? `<ul class="props">${s.hints.map((h) => `<li class="hint"><small>Roman, day ${dayOf(h.at, s.forkling.dayOne)}</small><span>&ldquo;${esc(h.text)}&rdquo;</span><small>Merge, day ${dayOf(h.answeredAt, s.forkling.dayOne)}</small><span class="ans">${esc(h.answer)}</span></li>`).join('')}</ul>` : '<p class="q">Roman has not sent a hint.</p>'
-  const main = [win('rent.exe: the rent and the ledger', ledger), win(`trials (${q.trials.length} of 2)`, trials), win('proposals', `<ul class="props">${all.map((p) => proposalLine(s, p)).join('')}</ul>`), win('ways.exe: the map of ways', `<ul class="props ways">${ways}</ul>`), win('powers', `<p class="powers" style="margin:0">${powers}</p>`), win('hints and answers', hints)].join('')
+  const main = [win('rent.exe', ledger), win(`trials (${q.trials.length} of 2)`, trials), win('proposals', `<ul class="props">${all.map((p) => proposalLine(s, p)).join('')}</ul>`), win('ways.exe', `<ul class="props ways">${ways}</ul>`), win('powers', `<p class="powers" style="margin:0">${powers}</p>`), win('hints and answers', hints)].join('')
   return shell({ title: 'Quest', h1: 'quest.exe', active: 'Quest', clock: s.clock, main: `<div class="stack">${main}</div>` })
 }
 
@@ -243,21 +256,21 @@ function proposalPage(s, id) {
   }).join('')
   const hist = (p.history ?? []).map((h) => `<li><small>${esc(shortDate(h.at))}, day ${dayOf(h.at, s.forkling.dayOne)}</small><span>${esc(h.reason)}</span></li>`).join('')
   const trial = p.trial ? `<p class="kv"><span>Trial</span><span>day ${dayOf(s.clock, p.trial.startedOn)} of 30</span></p><p class="kv"><span>Started</span><span>${esc(shortDate(p.trial.startedOn))}</span></p><p class="kv"><span>Review</span><span>${esc(shortDate(p.trial.endsOn))}</span></p>` : ''
-  const main = `<div class="stack">${win('proposal: ' + p.title, `<div class="row" style="margin-bottom:8px">${stamp(k)}<span class="q">Day ${dayOf(p.createdAt, s.forkling.dayOne)}. Checked ${p.checks} time${p.checks > 1 ? 's' : ''}.</span></div>${trial}
+  const main = `<div class="stack">${win('proposal.txt', `<div class="row" style="margin-bottom:8px">${stamp(k)}<span class="q">Day ${dayOf(p.createdAt, s.forkling.dayOne)}. Checked ${p.checks + 1} times.</span></div>${trial}
     ${parts.map(([h, t]) => `<h3 class="nh">${h}</h3><p>${esc(t)}</p>`).join('')}`)}
-    ${win('the facts, checked word for word', `<ul class="props">${facts}</ul><p class="q" style="margin-top:6px">Every quote was looked for on its page. A statement that is Merge's own guess ends with &ldquo;(my guess)&rdquo;.</p>`)}
-    ${win('what happened', `<ul class="props hist"><li class="earlier"><small>Earlier version</small><span>Sent back: the quote was not found on the page named (illustrative: the samples keep no earlier version).</span></li>${hist}</ul>`)}</div>`
-  return shell({ title: p.title, h1: 'proposals/' + p.id, active: 'Proposals', clock: s.clock, main })
+    ${win('the facts', `<ul class="props">${facts}</ul><p class="q" style="margin-top:6px">Every quote was looked for on its page. A statement that is Merge's own guess ends with &ldquo;(my guess)&rdquo;.</p>`)}
+    ${win('what happened', `<ul class="props hist"><li><span>Earlier version, day ${dayOf(p.createdAt, s.forkling.dayOne)}: sent back: the quote was not found on its page.</span></li>${hist}</ul>`)}</div>`
+  return shell({ title: p.title, h1: esc(p.title), active: 'Proposals', clock: s.clock, main })
 }
 function fieldnotePage(s, id) {
   const n = s.notes.find((x) => x.id === id)
-  const main = `<div class="stack">${win('fieldnote: ' + n.title, `<p class="q">From: ${esc(n.from)}. Written ${esc(shortDate(n.writtenAt))}. Checked ${esc(shortDate(n.checkedAt))}.</p><h3 class="nh">What I found</h3><p>${esc(n.finding)}</p><p class="log" style="margin-top:8px">${esc(n.body)}</p>`)}
-    ${win('sources, checked word for word', `<ul class="props">${n.sources.map((x) => `<li class="fact"><span class="mark ok">FOUND</span><span>&ldquo;${esc(x.quote)}&rdquo;</span><small><a href="#">${esc(x.url.replace('https://', ''))}</a></small></li>`).join('')}</ul>`)}</div>`
-  return shell({ title: n.title, h1: 'fieldnotes/' + n.id, active: 'Notes', clock: s.clock, main })
+  const main = `<div class="stack">${win('fieldnote.txt', `<p class="q">From: ${esc(fromText(s, n.from))}. Written ${esc(shortDate(n.writtenAt))}. Checked ${esc(shortDate(n.checkedAt))}.</p><h3 class="nh">What I found</h3><p>${esc(n.finding)}</p><p class="log" style="margin-top:8px">${esc(n.body)}</p>`)}
+    ${win('sources', `<ul class="props">${n.sources.map((x) => `<li class="fact"><span class="mark ok">FOUND</span><span>&ldquo;${esc(x.quote)}&rdquo;</span><small><a href="#">${esc(x.url.replace('https://', ''))}</a></small></li>`).join('')}</ul>`)}</div>`
+  return shell({ title: n.title, h1: esc(n.title), active: 'Logbook', clock: s.clock, main })
 }
 function stampSheet(s) {
   const rows = Object.values(STAMPS).map(([label, cls, text]) => `<li><span class="stamp ${cls}">${label}</span><span>${esc(text)}</span></li>`).join('')
-  return shell({ title: 'Stamps', h1: 'the eleven stamps', active: 'Proposals', clock: s.clock, main: `<div class="stack">${win('stamps: one per state', `<ul class="props stamps">${rows}</ul>`)}</div>` })
+  return shell({ title: 'Stamps', h1: 'the eleven stamps', active: 'Proposals', clock: s.clock, main: `<div class="stack">${win('stamps', `<ul class="props stamps">${rows}</ul>`)}</div>` })
 }
 
 // ---- write and render

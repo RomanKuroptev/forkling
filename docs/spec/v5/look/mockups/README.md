@@ -16,6 +16,8 @@ Not yet approved. Roman says yes or asks for changes before anything is built.
 | The menu open on a phone | `menu-open-day20-phone.png` |
 | The eleven stamps | `stamps-*` |
 
-Stand-ins, not data: the picture of Tap Hop (`../game.png`) is the pocket toy's picture, and the other projects show "no picture yet" because the samples have no screenshots. The "Earlier version" line on the proposal page is invented, because the samples keep no earlier version.
+Stand-ins, not data: the picture of Tap Hop (`../game.png`) is the pocket toy's picture, and the other projects show "no picture yet" because the samples have no screenshots. The "Earlier version, day 2: sent back" line on the proposal page is invented (so is "Checked 2 times"), because the samples keep no earlier version. The power "send one entry form" stands for the sample's adapter, which is the test one (`fake`).
 
 The picture in merge.exe is the code-drawn desktop (`share.png`, from `apps/site/src/desktop-picture.ts`). A still of the 3D world cannot be had without a new step in Merge's own workflows (no workflow takes one; the timelapse pictures are a project's own screenshots).
+
+On day 1 "Trying now" says "scouting ways to earn" (the map is due), so it does not repeat the "Right now" line; decided 10.4 would show the plain line there, so Roman or the coordinator may want to settle which.
