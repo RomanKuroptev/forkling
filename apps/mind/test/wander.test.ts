@@ -745,6 +745,8 @@ describe('a wander step on the open web (v5)', () => {
       expect(t.mind.seen?.map((p) => p.url)).not.toContain('https://news.example/war')
       const choose = llm.calls.find((c) => c.user.includes('url="search:moths lamps"'))!
       expect(choose.user).toContain('Moths fly to the lamp.')
+      expect(choose.user).toContain('<links>')
+      expect(choose.system).toContain('<links>')
       expect(choose.user).not.toContain('The war of the moths')
       expect(t.calls.map((c) => c.kind)).toEqual(['search', 'read', 'read'])
       expect(t.calls[0]!.usd).toBeGreaterThanOrEqual(0.01)

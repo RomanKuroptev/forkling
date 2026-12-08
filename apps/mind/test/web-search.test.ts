@@ -135,5 +135,6 @@ describe('the results as an item for the read call', () => {
     expect(item.text).toBe('1. Ochre (example.org)\n   "Ochre is an earth pigment."\n2. Red (example.net)')
     expect(item.links).toEqual([{ title: 'Ochre', url: 'https://example.org/ochre' }, { title: 'Red', url: 'https://example.net/red' }])
     expect(item.images).toEqual([])
+    expect(item.open).toBe(true)
   })
 })

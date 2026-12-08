@@ -149,6 +149,8 @@ export function searchItem(query: string, results: readonly SearchResult[]): Ite
     text,
     links: results.map((r) => ({ title: r.title, url: r.url })),
     images: [],
+    // Titles and cited words are anyone's: the read prompt wraps the links as data too.
+    open: true,
   }
 }
 
