@@ -342,7 +342,7 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
     if (turns >= limits.turns) stop = 'turns'
     else if (d.now() - started >= limits.minutes * 60_000) stop = 'time'
     else {
-      tokens = tokensOf(system, messages, d.v5 ? PHONE_IMAGE_TOKENS : IMAGE_TOKENS)
+      tokens = tokensOf(system, messages)
       estimate = estimateCallUsd(modelId, tokens, TURN_MAX_TOKENS)
       if (tokens > PROMPT_STOP_TOKENS) stop = 'size'
       else if (usd + estimate > limits.usd + 1e-9) stop = 'usd'

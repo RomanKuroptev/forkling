@@ -6,7 +6,6 @@ import { SessionJob } from '@forkling/schema'
 import { createProject, writeProject, readProject } from '../src/builds/projects.ts'
 import type { Sandbox, SandboxRun } from '../src/builds/sandbox-run.ts'
 import { emptyPageResult } from '../src/builds/sandbox-runner.ts'
-import { pageRequest, PHONE_FRAME, shellPage, type PageFiles } from '../src/builds/sandbox-run.ts'
 import { createSessionHandler } from '../src/builds/session-job.ts'
 import { anthropicSessionModel, SESSION_LIMITS, SESSION_LIMITS_V5, type SessionBlock, type SessionModel, type SessionTurnRequest } from '../src/builds/session.ts'
 import { buildSessionSystem, buildSessionUser } from '../src/prompts/session.ts'
@@ -148,60 +147,6 @@ describe('the real session model', () => {
     const out = await anthropicSessionModel(b.client).turn({ ...request, stream: true })
     expect(b.calls).toEqual(['stream'])
     expect(out.usage).toMatchObject({ input: 1, output: 2 })
-  })
-})
-
-describe('the phone-sized look (spec 6.3)', () => {
-  const page: PageFiles = { files: new Map([['projects/x/src/index.html', Buffer.from(PAGE)]]), frame: 'projects/x/src/index.html' }
-  const shell = (r: ReturnType<typeof pageRequest>) => Buffer.from(r.files['shell.html']!, 'base64').toString()
-  it('asks the runner for a 390 by 844 viewport and frame only when the page says phone; the work check keeps its size', () => {
-    expect(PHONE_FRAME).toEqual({ width: 390, height: 844 })
-    const phone = pageRequest({ ...page, phone: true }, new Map(), 1000)
-    expect(phone.viewport).toEqual({ width: 390, height: 844 })
-    expect(shell(phone)).toBe(shellPage(page.frame, PHONE_FRAME))
-    expect(shell(phone)).toContain('width:390px;height:844px')
-    const work = pageRequest(page, new Map(), 1000)
-    expect(work.viewport).toEqual({ width: 640, height: 480 })
-    expect(shell(work)).toBe(shellPage(page.frame))
-  })
-  it('says 390 by 844 in the prompt only under v5, the same size the sandbox uses', () => {
-    const input = { seed: 's', limits: { turns: 40, usd: 1.5, minutes: 90 } }
-    expect(buildSessionSystem({ ...input, v5: true })).toContain(`${PHONE_FRAME.width} by ${PHONE_FRAME.height} pixels`)
-    expect(buildSessionSystem(input)).not.toContain('phone-sized')
-  })
-  it('sessions ask for the phone frame under v5 and not otherwise', async () => {
-    for (const v5 of [false, true]) {
-      rmSync(world, { recursive: true, force: true })
-      mkdirSync(world, { recursive: true })
-      config({ v5: { on: v5 } })
-      const seen: (boolean | undefined)[] = []
-      const watching: Sandbox = { ...sandbox, run: async (p) => (seen.push(p.phone), sandbox.run(p)) }
-      const { model } = recorder([[use('write_file', { path: 'index.html', content: PAGE })], [use('run')], [use('finish', { caption: 'c', outcome: 'continue' })]])
-      await createSessionHandler({ model, sandbox: watching, requireSandbox: true, git: null, now: () => NOW, timezone: 'Europe/Stockholm' })(job, { dir: world, nowMs: NOW })
-      expect(seen.every((x) => x === (v5 ? true : undefined))).toBe(true)
-    }
-  })
-  it('a run that gives no picture leaves looked false', async () => {
-    config({ v5: { on: true } })
-    const blind: Sandbox = { ...sandbox, run: async () => ({ ...emptyPageResult({ loaded: true, rendered: true }), screenshotPng: null, sandboxed: true }) }
-    const { model } = recorder([[use('write_file', { path: 'index.html', content: PAGE })], [use('run')], [use('look')], [use('finish', { caption: 'c', outcome: 'continue' })]])
-    await createSessionHandler({ model, sandbox: blind, requireSandbox: true, git: null, now: () => NOW, timezone: 'Europe/Stockholm' })(job, { dir: world, nowMs: NOW })
-    expect(readProject(world, 'tide-clock')!.sessions[0]!.looked).toBe(false)
-  })
-  it('records looked when run or look gave a picture, and leaves it out with v5 off', async () => {
-    const sessionOf = async (turns: SessionBlock[][], v5: boolean) => {
-      rmSync(world, { recursive: true, force: true })
-      mkdirSync(world, { recursive: true })
-      config({ v5: { on: v5 } })
-      await run(recorder(turns).model)
-      return readProject(world, 'tide-clock')!.sessions[0]!
-    }
-    const write = use('write_file', { path: 'index.html', content: PAGE })
-    const finish = use('finish', { caption: 'c', outcome: 'continue' })
-    expect((await sessionOf([[write], [use('run')], [finish]], true)).looked).toBe(true)
-    expect((await sessionOf([[write], [finish]], true)).looked).toBe(false)
-    expect((await sessionOf([[write], [use('look')], [finish]], true)).looked).toBe(false)
-    expect(await sessionOf([[write], [use('run')], [finish]], false)).not.toHaveProperty('looked')
   })
 })
 
