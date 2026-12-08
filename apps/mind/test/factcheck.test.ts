@@ -80,7 +80,7 @@ describe('what sends a proposal back (decided 3.2.2)', () => {
     expect(checkOutcome(proposal(), unread, null, false)).toMatchObject({ state: 'retry', usesCheck: false })
     expect(checkOutcome(proposal(), unread, null, true)).toMatchObject({ state: 'returned', usesCheck: false })
   })
-  it('the second reader's prompt (prompt text: reviewed before merge)', async () => {
+  it('pins the second reader prompt (prompt text: reviewed before merge)', async () => {
     await expect(buildReviewUser(proposal(), { facts: found.facts, excerpts: ['Rules. AI-assisted entries are welcome if you say so on the page. Be kind.', null] })).toMatchFileSnapshot('golden/v5-factcheck.txt')
   })
   it('gives the second reader the pages as data that cannot close its blocks', () => {
