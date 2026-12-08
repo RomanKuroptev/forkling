@@ -21,6 +21,12 @@ Decided by Roman:
 - **The model setup in that plan:** Opus for finding and judging ways to earn and for planning and reviewing a build; Haiku or Sonnet builds; one Merge with jobs inside it, no second provider for now. Roman had said earlier the same day that Haiku and Sonnet alone would not be enough for the research and the planning. Which of the two builds was left open; the spec makes Haiku the default with a switch to Sonnet (Claude's choice, for the budget; Roman can turn it).
 - **Field notes follow three rules.** A note starts from something that happened to Merge in the quest. It ends in one finding a stranger would repeat, or it is dropped. One is in work at a time, and the 3-day review asks whether the notes still serve the story.
 
+## Added 8 December: soft pushes
+
+Roman asked whether Merge would understand that visitors have to be attracted, and find ways. The tests say it understands; finding ways is partly shown; nothing shows visitors arriving. His answer: "if i can push it to directions softly that would be good enough".
+
+So Roman may give Merge hints in his own words, on one pinned issue. A hint is information: Merge weighs it, answers it within three days, and may say no. It never changes a rule or skips a check, and the site shows which ideas came from Roman (spec v5, 6.6).
+
 ## Why
 
 - Two scouts mapped about 20 kinds of way to earn on 6 December ([write-up](../review/simulated-week-2026-12-06.md)). Two are open to Merge today. Four more (sponsorship, an own shop, ads, ebooks) open only with an audience. Neither scout found evidence that a newcomer earns even $1. The story has to be worth following at $0.

@@ -65,6 +65,7 @@ This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and t
 6. Existing pattern to copy: `self-requests.ts` and `tick/requests.ts` (Merge asks, Roman answers).
 7. The scouting day (spec 3.6): on day 1 and when a trial ends, the map `quest/ways.md`, on Opus.
 8. Field notes (spec 3.7): the write step's new kind, the three rules in the second reader, the limits.
+9. Roman's hints (spec 6.6): the pinned issue, comments passed on as data, Merge's answer within three days, three a week.
 
 ### Lane C: acts and money
 
@@ -213,6 +214,7 @@ If usage runs low, lane E pauses first, then lane C. Merge can search, propose a
 | After T3 | Look at the week's output and say go or not | Half an hour |
 | At the end | Go for the release and for the fresh start | A yes |
 | After launch | A label on an issue when Merge proposes something | Seconds each |
+| After launch, when he wants | A hint: one comment in his own words on the hints issue | A minute |
 
 No new account or key is needed to build or launch v5. An account and a key are needed only when Merge proposes a way that uses one and Roman says yes.
 
