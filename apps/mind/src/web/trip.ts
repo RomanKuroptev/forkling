@@ -175,7 +175,8 @@ export async function runTrip(deps: TripDeps, input: TripInput): Promise<TripRes
     usd += outcome.usd
     deps.onRead?.(first, outcome)
     const next = outcome.answer ? chosenLink(outcome.answer, first) : null
-    // A failed read goes on to the results it did not try, as it would from any page.
+    // The results are the previous page: when a chosen result cannot be read, the trip goes on to a result it did not try.
+    // When the choose call picks none, or gives no usable answer, the trip ends here with nothing fetched.
     previous = first
     if (!next) notes.push(`the read call chose none of the results for ${first.title}${outcome.note ? ` (${outcome.note})` : ''}`)
     url = next ? follow(next) : null

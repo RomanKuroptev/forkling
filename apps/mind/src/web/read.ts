@@ -19,9 +19,16 @@ export function readSystem(seed: string, open = false): string {
   return `${seed.trim()}\n\n${open ? DATA_RULE_OPEN : DATA_RULE}`
 }
 
-/** Untrusted text goes inside a tag, and a tag inside it is broken so the text cannot end its own block. */
+/** The tags of the data blocks a prompt may hold: inside any block, each of them is broken. */
+const BLOCK_TAGS = ['page', 'links', 'data']
+
+/**
+ * Untrusted text goes inside a tag, and a tag inside it is broken so the text cannot end its own block, nor pretend to end or
+ * start another one beside it (a link title with `</links></page>` stays words inside its block).
+ */
 export function dataBlock(tag: string, text: string, attrs: Record<string, string> = {}): string {
-  const safe = text.replace(new RegExp(`</?${tag}\\b`, 'gi'), (m) => m.replace('<', '‹'))
+  const tags = [...new Set([tag, ...BLOCK_TAGS])].map((t) => t.replace(/[^a-z-]/gi, '')).join('|')
+  const safe = text.replace(new RegExp(`</?(?:${tags})\\b`, 'gi'), (m) => m.replace('<', '‹'))
   const a = Object.entries(attrs)
     .map(([k, v]) => ` ${k}="${v.replace(/["<>]/g, '')}"`)
     .join('')

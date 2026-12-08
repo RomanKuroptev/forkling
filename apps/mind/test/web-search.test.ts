@@ -12,6 +12,7 @@ import {
   FAILED_SEARCH_USAGE,
   MAX_BLOCKED_DOMAINS,
   plainSearch,
+  privateQuery,
   resetSearchOff,
   resultOf,
   runSearch,
@@ -94,6 +95,26 @@ describe('the real search source', () => {
 
   it('says search is off when the client cannot search', async () => {
     await expect(createSearchSource({ llm: {} as LlmClient })('x')).rejects.toBeInstanceOf(SearchOffError)
+  })
+})
+
+describe('a private query', () => {
+  it("is one with a known visitor's name as a whole word, or a key-like word", () => {
+    expect(privateQuery('what Ada likes', ['Ada'])).toBe(true)
+    expect(privateQuery('adamant pigments', ['Ada'])).toBe(false)
+    expect(privateQuery('moths', ['Al'])).toBe(false)
+    expect(privateQuery('token "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"', [])).toBe(true)
+    expect(privateQuery('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc', [])).toBe(true)
+    expect(privateQuery('natural pigments from iron oxide', [])).toBe(false)
+  })
+
+  it('makes no call, writes nothing and does not repeat the query in its plain line', async () => {
+    const source = fake([])
+    const got = await runSearch({ dir, now: NOW, query: 'what Ada likes', source, visitorNames: ['Ada'] })
+    expect(got).toEqual({ kind: 'private', query: 'what Ada likes' })
+    expect(plainSearch(got)).not.toContain('Ada')
+    expect(source).not.toHaveBeenCalled()
+    expect(readSearchDay(dir, DAY)).toBeNull()
   })
 })
 
@@ -210,7 +231,7 @@ describe('one search for a wander step', () => {
     const got = await run('pigments', async () => {
       throw new Error('socket hang up')
     })
-    expect(got).toEqual({ kind: 'failed', query: 'pigments', reason: 'the search call failed', usage: FAILED_SEARCH_USAGE })
+    expect(got).toEqual({ kind: 'failed', query: 'pigments', reason: 'search failed', usage: FAILED_SEARCH_USAGE })
     expect(FAILED_SEARCH_USAGE.searches).toBe(1)
     expect(readSearchDay(dir, DAY)?.searches).toHaveLength(1)
   })
