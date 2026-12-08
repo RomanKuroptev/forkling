@@ -10,7 +10,7 @@ import type { SceneObject } from './open.ts'
 type Box = { min: readonly number[]; max: readonly number[] }
 
 /** The visitor's capsule radius (apps/viewer/src/player/Player.tsx). */
-export const CAPSULE = 0.3
+export const CAPSULE = 0.45
 /** A part lower than this is walked over (a rug, floor boards); one whose foot is higher than this above its floor hangs overhead. */
 export const LOW = 0.35
 export const OVERHEAD = 1.6

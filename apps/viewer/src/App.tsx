@@ -1,9 +1,11 @@
 import { KeyboardControls, Stats, useProgress, type KeyboardControlsEntry } from '@react-three/drei'
-import { Canvas } from '@react-three/fiber'
+import { Canvas, useThree } from '@react-three/fiber'
 import { Physics } from '@react-three/rapier'
-import { Suspense } from 'react'
+import { Suspense, useEffect } from 'react'
+import type * as THREE from 'three'
 import { DebugOverlay } from './forkling/DebugOverlay.tsx'
 import { Forkling } from './forkling/Forkling.tsx'
+import { fovFor } from './player/body.ts'
 import { Player } from './player/Player.tsx'
 import { Boot } from './ui/Boot.tsx'
 import { Cursor } from './ui/Cursor.tsx'
@@ -48,6 +50,18 @@ function Loading() {
   return active ? <Boot progress={progress} note={`Loading… ${Math.round(progress)}%`} /> : null
 }
 
+/** A narrow screen gets a taller field of view (`fovFor`), set again whenever the canvas changes shape. */
+function Lens() {
+  const camera = useThree((s) => s.camera)
+  const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height))
+  useEffect(() => {
+    const cam = camera as THREE.PerspectiveCamera
+    cam.fov = fovFor(aspect)
+    cam.updateProjectionMatrix()
+  }, [camera, aspect])
+  return null
+}
+
 export function App() {
   // The land with its places, paths and fog. A world with no places is shown as Home and the Workshop (`loadWorld`).
   return (
@@ -63,6 +77,7 @@ export function App() {
           {...(qaMode ? { frameloop: 'never' as const } : {})}
         >
           <Suspense fallback={null}>
+            <Lens />
             <Environment />
             <Physics debug={physicsDebug}>
               <Land />
