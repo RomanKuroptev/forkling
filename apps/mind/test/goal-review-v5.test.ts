@@ -211,7 +211,7 @@ describe('the shape sent to the model', () => {
   it('is LongGoalReview as it was with v5 off, and LongGoalReviewV5 (moved and project required, nullable) with v5 on', async () => {
     const off = tick(answer(), {}, GOAL, false)
     await goalReviewStep(off.t)
-    expect(Object.keys(off.seen[0]!.schema ? (off.seen[0]!.schema as unknown as { shape: object }).shape : {})).toEqual(Object.keys(LongGoalReview.shape))
+    expect(off.seen[0]!.schema).toBe(LongGoalReview)
     const on = tick(answer())
     await goalReviewStep(on.t)
     expect(Object.keys((on.seen[0]!.schema as unknown as { shape: object }).shape)).toEqual(['action', 'text', 'reason', 'moved', 'project'])
@@ -262,5 +262,48 @@ describe('when it runs', () => {
     const { t, seen } = tick(answer(), { forkling: {} }, null)
     await goalReviewStep(t)
     expect(seen).toHaveLength(0)
+  })
+})
+
+describe('the pace of the review under v5', () => {
+  const at = (iso: string, today: string) => ({ nowIso: iso, nowMs: Date.parse(iso), today })
+  it('day 4 begins at the world midnight (Stockholm), not at UTC midnight: dayOne 2026-12-10', async () => {
+    const before = tick(answer(), at('2026-12-12T22:59:00Z', '2026-12-12'), null)
+    await goalReviewStep(before.t)
+    expect(before.seen).toHaveLength(0)
+    const after = tick(answer(), at('2026-12-12T23:01:00Z', '2026-12-13'), null)
+    await goalReviewStep(after.t)
+    expect(after.seen).toHaveLength(1)
+  })
+  it('a good answer leaves its time as the last try, and a second step 31 minutes later asks nothing', async () => {
+    const { t, seen } = tick(answer(), at('2026-12-16T14:00:00Z', '2026-12-16'), null)
+    await goalReviewStep(t)
+    expect(t.mind.goalReviewTriedAt).toBe('2026-12-16T14:00:00Z')
+    Object.assign(t, at('2026-12-16T14:31:00Z', '2026-12-16'))
+    await goalReviewStep(t)
+    expect(seen).toHaveLength(1)
+  })
+  it('after an answer with nothing usable it waits 30 minutes, then tries again, and stops at 3 tries a day', async () => {
+    const { t, seen } = tick(null, at('2026-12-16T14:00:00Z', '2026-12-16'), null)
+    await goalReviewStep(t)
+    Object.assign(t, at('2026-12-16T14:10:00Z', '2026-12-16'))
+    await goalReviewStep(t)
+    expect(seen).toHaveLength(1)
+    for (const m of ['14:31', '15:02', '15:33', '16:04']) {
+      Object.assign(t, at(`2026-12-16T${m}:00Z`, '2026-12-16'))
+      await goalReviewStep(t)
+    }
+    expect(seen).toHaveLength(3)
+    Object.assign(t, at('2026-12-17T14:00:00Z', '2026-12-17'))
+    await goalReviewStep(t)
+    expect(seen).toHaveLength(4)
+  })
+  it('the trial line past day 30 says it is in review', () => {
+    const text = buildGoalReviewUser({
+      localTime: 'x', timeZone: 'Europe/Stockholm', longGoal: null, steps: [], interests: [],
+      v5: { day: 40, earnedUsd: 0, rentUsd: 20, trials: [{ title: 'Stickers', measure: 'm', day: 35 }], waiting: null, bigWork: null, projects: [], fieldNotes: [] },
+    })
+    expect(text).toContain('Trial, in review: Stickers')
+    expect(text).not.toContain('day 35 of 30')
   })
 })

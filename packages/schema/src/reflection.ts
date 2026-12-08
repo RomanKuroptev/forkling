@@ -57,11 +57,7 @@ export type SleepRewriteAnswer = z.infer<typeof SleepRewriteAnswer>
  * limits (300 words, 8 traits, 30% of the lines, 2 renames) are applied in code. `about` is the whole new `self/about.md`, or null
  * to leave it; `aboutChanges` is the reason for each change, kept beside the copy in `self/history/`.
  */
-export const LongGoalReview = z.object({
-  action: z.enum(['continue', 'finish', 'drop', 'change']),
-  text: z.string().nullable(),
-  reason: z.string(),
-})
+export const LongGoalReview = z.object({ action: z.enum(['continue', 'finish', 'drop', 'change']), text: z.string().nullable(), reason: z.string() })
 export type LongGoalReview = z.infer<typeof LongGoalReview>
 
 /**

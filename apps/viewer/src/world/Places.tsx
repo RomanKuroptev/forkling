@@ -302,7 +302,7 @@ export function Places() {
   // The board of each place's sign: its name and its sign text, painted on one texture.
   const baseOfPlace = useCallback((p: (typeof world.places)[number]) => { const [x, z] = placeCentre(toLandPlace(p)); return land.heightAt(x, z) }, [land])
   // What each work screen in a drawn inside shows: the work's thumbnail, or its title (issues 352, 341, 362).
-  const faces = useMemo(() => screenFaces(world.places.filter((p) => interiors.has(p.id)), kit, baseOfPlace, new Set(world.workThumbs)), [world, interiors, baseOfPlace])
+  const faces = useMemo(() => screenFaces(world.places.filter((p) => interiors.has(p.id)), kit, baseOfPlace, new Set(world.workThumbs), new Map(Object.entries(world.projectShots ?? {}))), [world, interiors, baseOfPlace])
   const urlOf = useCallback((path: string) => worldFileUrl(world, path, localFilesBase(world, location.origin, import.meta.env.BASE_URL)), [world])
   // Every finished work, a page at a time, on the gallery wall over the gallery terminal (spec 7.2, issues 291, 307).
   const gallery = useMemo(
