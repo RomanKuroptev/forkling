@@ -5,6 +5,7 @@ import type { Item } from '../src/web/item.ts'
 import type { ReadAnswer } from '../src/web/read.ts'
 import type { ReadOutcome } from '../src/web/readcall.ts'
 import { MAX_READS_PER_DAY, MAX_SOUVENIRS_PER_TRIP, runTrip, type TripDeps } from '../src/web/trip.ts'
+import { narrowNewsWord } from '../src/web/news-skip.ts'
 
 const wiki = 'https://en.wikipedia.org/wiki'
 const words = (n: number) => Array.from({ length: n }, () => 'word').join(' ')
@@ -307,5 +308,30 @@ describe('what a trip says about its hosts', () => {
       { host: 'esolangs.org', reads: 1, souvenirs: 1, boring: 0, failures: 0 },
     ])
     expect(r.usd).toBeCloseTo(0.007, 6)
+  })
+})
+
+describe('the news rule on titles (decided 7.7)', () => {
+  it('drops a page by its title before any read call, and goes on from the links of the page before', async () => {
+    const start = page('Lighthouse', { links: [{ title: 'Elections in May', url: `${wiki}/Elections` }, { title: 'Lamps', url: `${wiki}/Lamps` }] })
+    const s = setup({ pages: { [`${wiki}/Lighthouse`]: start, [`${wiki}/Lamps`]: page('Lamps', { title: 'The war of the lamps' }), [`${wiki}/Lamps_1`]: page('Lamps_1') }, reads: [read({ next: 1 }), read({ next: null })] })
+    s.deps.newsWord = narrowNewsWord
+    const r = await runTrip(s.deps, s.start)
+    // The election link was never offered, so "next: 1" is Lamps; its title has "war", so it is skipped without a read call.
+    expect(s.opened).toEqual([`${wiki}/Lighthouse`, `${wiki}/Lamps`])
+    expect(s.readItems).toEqual([`${wiki}/Lighthouse`])
+    expect(r.reads).toBe(1)
+    expect(r.notes).toContain('skipped The war of the lamps: news (war)')
+    expect(r.seen.map((p) => p.title)).toEqual(['Lamps'])
+  })
+
+  it('records a skipped start in the trail, and changes nothing without the rule', async () => {
+    const s = setup({ pages: { [`${wiki}/Lighthouse`]: page('Lighthouse', { title: 'Death of a lighthouse keeper' }) } })
+    s.deps.newsWord = narrowNewsWord
+    const r = await runTrip(s.deps, s.start)
+    expect(r.trail.pages[0]).toMatchObject({ failed: 'skipped: news (death)' })
+    expect(r.reads).toBe(0)
+    const plain = setup({ pages: { [`${wiki}/Lighthouse`]: page('Lighthouse', { title: 'Death of a lighthouse keeper' }) } })
+    expect((await runTrip(plain.deps, plain.start)).reads).toBe(1)
   })
 })
