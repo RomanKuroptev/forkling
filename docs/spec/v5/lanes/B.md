@@ -8,14 +8,14 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 |---|---|---|---|
 | 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | #516 | merged |
 | 1. The issue client | `claude/v5-B-issues` | #521 | merged |
-| 2. Proposal states and the plan context | `claude/v5-B-states` | | open |
+| 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
 | 3. The propose step and the map | | | |
 | 4. The fact check and the second reader | | | |
 | 5. The issue queue | | | |
 | 6. Trials | | | |
 | 7. Field notes | | | |
 | 8. Roman's hints | | | |
-| 9. The purpose in the system prompt | | | |
+| 9. The purpose in the system prompt | `claude/v5-B-purpose` | | open, Roman reviews the purpose |
 
 Slice 2a went first because lanes A, C and F wait on its seams.
 
@@ -53,4 +53,5 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The day's slots (one proposal and one map revision a day) are counted from the propose steps started today and from the files (a draft or a map written today), whichever is more. This needs no new state.
 - `searchAvailable` is true when `deps.search` is set and fewer than 20 searches are in today's search file. Lane A may narrow it ("search is off").
 - The loop passes its clock to the tick as `deps.clock`. The quest prefixes (`proposals/`, `quest/`, `fieldnotes/`, `acts/`, `outbox/`) count as something Merge made, for the loop's quick commit.
+- With v5 on, the system prompt drops "nobody gives you goals". It adds "## Your purpose" after "Your world", the `propose` verb, a field-note sentence on `write`, a hint sentence on `reply`, and a line about the plain line. Then come two blocks: "What stays closed" (spec section 5, word for word, tested against the spec file) and the three lists of spec 4.2. An adapter "exists" when the engine has it in `deps.adapters`. A power is granted while `mind/powers.json` holds it in `trial` or `kept`. Lane A's line for a wander's `query` is not in it yet.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.

@@ -21,8 +21,15 @@ const cat = loadSpecies('cat')
 const NOW = '2026-11-03T09:00:00Z'
 
 describe('the v5 prompt seams', () => {
-  it('leaves the system prompt word for word without blocks', () => {
-    expect(buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [] } })).toBe(buildSystem({ seed: DEFAULT_SEED }))
+  it('gives the purpose in place of "nobody gives you goals" only while v5 is on (spec v5 6.1)', () => {
+    const v4 = buildSystem({ seed: DEFAULT_SEED })
+    const v5 = buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [] } })
+    expect(v4).toContain('nobody gives you goals')
+    expect(v4).not.toContain('## Your purpose')
+    expect(v5).not.toContain('nobody gives you goals')
+    expect(v5).toContain('## Your purpose\n- You cost $23 a month to exist')
+    expect(v5).toContain('## Your ten verbs')
+    expect(v5).toContain('\n- propose: ')
   })
   it('puts a system block after the verbs and before the rules of a plan', () => {
     const text = buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [{ title: 'A lane block', lines: ['- one line'] }] } })
