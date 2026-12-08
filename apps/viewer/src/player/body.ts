@@ -1,9 +1,8 @@
 /**
- * The visitor's body and lens. A wider capsule keeps the camera (which sits inside it, 0.7 m above its centre) further from a wall,
- * so walking into one no longer fills a phone screen with one flat colour (issue: the pink wall, `docs/review/img/world-pink-wall.png`).
- * The doorway is 2.5 m wide (`DOOR_HALF` 1.25), so the capsule still walks through with 0.8 m to spare each side.
+ * The visitor's body and lens. The capsule is 0.3 m (a wider one was tried for the pink wall and shown no gain; the walls now carry a
+ * faint seam pattern instead, `WALL_SEAM`), and a narrow screen gets a taller lens.
  */
-export const CAPSULE_RADIUS = 0.45
+export const CAPSULE_RADIUS = 0.3
 export const CAPSULE_HALF_HEIGHT = 0.45
 
 /** The vertical field of view of a normal screen (degrees), and the width over height under which a screen counts as narrow. */

@@ -11,9 +11,9 @@ import { furnitureBoxes } from '../src/world/solidFurniture.ts'
 const day = (n: number, id: string): Place => Place.parse(JSON.parse(readFileSync(fileURLToPath(new URL(`../../../test/fixtures/worlds/day-${n}/places/${id}.json`, import.meta.url)), 'utf8')))
 
 describe('the wider body (the pink wall)', () => {
-  it('is 0.45 m wide in radius, and still fits every doorway with room to spare', () => {
-    expect(CAPSULE_RADIUS).toBe(0.45)
-    expect(DOOR_HALF - CAPSULE_RADIUS).toBeGreaterThanOrEqual(0.7)
+  it('is 0.3 m wide in radius, and still fits every doorway with room to spare', () => {
+    expect(CAPSULE_RADIUS).toBe(0.3)
+    expect(DOOR_HALF - CAPSULE_RADIUS).toBeGreaterThanOrEqual(0.9)
   })
 
   it('walks straight in through every starter and sample doorway without touching furniture', () => {

@@ -14,7 +14,7 @@ import { plotSign } from './plotGeometry.ts'
 import { kitModelUrl } from './kitModels.ts'
 import { restyleMaterial } from './modelStyle.ts'
 import { nightFactor } from './night.ts'
-import { INTERIOR, NIGHT_LIGHT } from './theme.ts'
+import { INTERIOR, NIGHT_LIGHT, WALL_SEAM } from './theme.ts'
 import { Signs } from './Signs.tsx'
 import { TitleBars } from './TitleBars.tsx'
 import { WorkScreens } from './WorkScreens.tsx'
@@ -54,11 +54,30 @@ const nightUniform = { value: 0 }
 
 const f = (n: number) => n.toFixed(3)
 
+/** The vertex part of the wall seams: where the face is in the world, which way it faces, and whether it is a big flat box face. */
+const WALL_VERTEX = `
+mat4 wm = modelMatrix * instanceMatrix;
+vWallPos = (wm * vec4(transformed, 1.0)).xyz;
+vWallN = normalize(mat3(wm) * normal);
+vWallBig = (abs(normal.y) < 0.5 && max(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz)) >= ${f(WALL_SEAM.minWall)}) ? 1.0 : 0.0;`
+
+/** The fragment part: thin darker seams across and up the wall, faded out with distance from the eye. */
+const WALL_FRAGMENT = `
+if (vWallBig > 0.5) {
+  float u = abs(vWallN.x) > abs(vWallN.z) ? vWallPos.z : vWallPos.x;
+  float du = abs(fract(u / ${f(WALL_SEAM.spacing)} + 0.5) - 0.5) * ${f(WALL_SEAM.spacing)};
+  float dy = abs(fract(vWallPos.y / ${f(WALL_SEAM.spacing)} + 0.5) - 0.5) * ${f(WALL_SEAM.spacing)};
+  float seam = 1.0 - smoothstep(${f(WALL_SEAM.width / 2)}, ${f(WALL_SEAM.width)}, min(du, dy));
+  seam *= 1.0 - smoothstep(${f(WALL_SEAM.fadeFrom)}, ${f(WALL_SEAM.fadeTo)}, length(vViewPosition));
+  seam *= 1.0 - vGlow;
+  diffuseColor.rgb *= 1.0 - seam * ${f(1 - WALL_SEAM.dark)};
+}`
+
 /**
  * A matte standard material that adds a glow to the instances marked to glow (a window's glass, a lamp that is on), stronger at night,
  * a little glow at night to lit trim, and gives the inside of a place less of the sky's light (issues 358, 361; `NIGHT_LIGHT`, `INTERIOR`).
  */
-function glowMaterial(): THREE.MeshStandardMaterial {
+function glowMaterial(walls = false): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.45, metalness: 0.05 })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = nightUniform
@@ -74,7 +93,7 @@ function glowMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vGlow;\nvarying float vTrim;\nvarying float vInside;\nvarying vec4 vDay;')
       // By day a room's lining is its pastel day colour and gives off some of it, so the pastel holds under the roof; at night it is
       // its trim colour as before.
-      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat dayWall = vDay.w * (1.0 - uNight);\ndiffuseColor.rgb = mix(diffuseColor.rgb, vDay.rgb, dayWall);`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat dayWall = vDay.w * (1.0 - uNight);\ndiffuseColor.rgb = mix(diffuseColor.rgb, vDay.rgb, dayWall);${walls ? WALL_FRAGMENT : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (${self} + vGlow * ${glow} + vTrim * mix(${f(NIGHT_LIGHT.trimDay)}, ${f(NIGHT_LIGHT.trimNight)}, uNight) + dayWall * ${f(INTERIOR.daySelf)});`)
       // Under a roof, less of the sky's light; a glowing thing takes only part of the light that falls on it, so it keeps its colour.
       .replace(
@@ -100,14 +119,14 @@ function Shapes({ shape, data, glass = false }: { shape: Shape; data: ShapeInsta
     return g
   }, [shape, data])
   const material = useMemo(() => {
-    const m = glowMaterial()
+    const m = glowMaterial(shape === 'box' && !glass)
     if (glass) {
       m.transparent = true
       m.opacity = 0.55
       m.depthWrite = false
     }
     return m
-  }, [glass])
+  }, [glass, shape])
   useEffect(
     () => () => {
       geometry.dispose()

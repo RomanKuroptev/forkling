@@ -101,6 +101,14 @@ export const INTERIOR = {
  * bands, title bars and window frames) glows a little in its own colour, more at night, and windows glow more than by day without
  * turning white.
  */
+/**
+ * A faint seam pattern on the big flat walls of the kit's boxes, so a wall seen from 0.3 m reads as a wall and not as one flat colour
+ * (the pink wall). Thin lines in the wall's own colour, a little darker (`dark` is the share of its light that is kept), every
+ * `spacing` meters across and up. They fade out between `fadeFrom` and `fadeTo` meters from the eye, so from a distance a place is
+ * no busier than before (look.md). Only a box face at least `minWall` meters wide counts as a wall.
+ */
+export const WALL_SEAM = { spacing: 1, width: 0.04, dark: 0.9, fadeFrom: 5, fadeTo: 11, minWall: 2.5 } as const
+
 export const NIGHT_LIGHT = {
   /** The light every surface gives off of its own colour, by day and at night. */
   selfDay: 0.22,
