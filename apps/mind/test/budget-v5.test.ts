@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { BudgetLedger, type Credit } from '@forkling/schema'
 import { V5_CALL_KINDS } from '../src/llm.ts'
 import { readMoney } from '../src/credits.ts'
-import { sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
-import { canSpend, costUsd, CREATIVE_FALLBACK_USD, creativeModel, effectiveCapUsd, guardLedger, modelFor, moneyInUsd, paceUsd, SEARCH_USD, type CapMoney } from '../src/budget.ts'
+import { SAMPLE_WORLDS, sampleClock, sampleNow, sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
+import { questMoney, canSpend, costUsd, CREATIVE_FALLBACK_USD, creativeModel, effectiveCapUsd, guardLedger, modelFor, moneyInUsd, paceUsd, SEARCH_USD, type CapMoney } from '../src/budget.ts'
 
 const ledger = (over: Record<string, unknown> = {}) => BudgetLedger.parse({ month: '2026-12', capUsd: 15, serverUsd: 8, spentUsd: 0, ...over })
 const tz = 'Europe/Stockholm'
@@ -158,5 +158,16 @@ describe('readMoney: what every guard reads from a world', () => {
   it('reads the sample worlds, which are v5 on', () => {
     const money = readMoney(sampleWorldDir('day-20'))
     expect('v5' in money).toBe(true)
+  })
+})
+
+describe('questMoney: health and now.json say the same (decided 10.1)', () => {
+  it("equals the money in each sample world's now.json", () => {
+    for (const name of SAMPLE_WORLDS) {
+      const money = readMoney(sampleWorldDir(name))
+      if (!('v5' in money)) throw new Error(`${name} is not v5 on`)
+      const { earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd } = sampleNow(name).quest!
+      expect(questMoney(money, Date.parse(sampleClock(name))), name).toEqual({ earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd })
+    }
   })
 })
