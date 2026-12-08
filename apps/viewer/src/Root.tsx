@@ -66,7 +66,7 @@ export function Root() {
     if (local && query.has('fixture')) {
       // Built at the world's moment, so `?time=` and `?at=` show the neglect and the construction of that moment, not of the real clock.
       const nowMs = createWorldClock(templateForkling.timezone, location.search).now()
-      setState({ status: 'ready', world: loadFixtureWorld(Number(query.get('fixture')) || 10, speciesPacks.cat!, nowMs) })
+      setState({ status: 'ready', world: loadFixtureWorld(Number(query.get('fixture')) || 10, speciesPacks.cat!, nowMs, { dayOne: query.has('dayOne') }) })
       return
     }
     // Inside a forkling's own site (`<site>/world/`, built with VITE_WORLD) the one world is fixed; on the engine's own address a visit for Merge's world goes to Merge's site.

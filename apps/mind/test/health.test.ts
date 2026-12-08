@@ -77,6 +77,14 @@ describe('buildHealth', () => {
     expect(h.spend.paceUsd).toBeCloseTo((20.51 * 3) / 30, 2)
   })
 
+  it('adds the quest money under v5, and nothing while v5 is off (decided 6, 10.1)', () => {
+    const credits = [{ at: '2026-11-01T10:00:00Z', usd: 30, source: 'itch', note: '', kind: 'earned' as const }]
+    expect(run([{ min: 0, ctx: { credits } }]).spend).not.toHaveProperty('quest')
+    const h = run([{ min: 0, ctx: { credits: { credits, timezone: 'Europe/Stockholm', v5: true } } }])
+    expect(h.spend.quest).toEqual({ earnedUsd: 30, rentUsd: 0, ownUsd: 7, giftsUsd: 0, spentUsd: 0, capRaiseUsd: 7 })
+    expect(h.spend.capUsd).toBe(22.51)
+  })
+
   it('counts triggers and calls by kind, and the decide calls, for the day', () => {
     const h = run([
       { min: 0, line: { triggers: [{ kind: 'newDay', score: 1 }], think: 'morning', calls: [okCall('morning')] } },

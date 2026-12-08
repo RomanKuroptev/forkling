@@ -57,6 +57,8 @@ export function logbookDay(t: Tick, date: string): number | undefined {
 }
 
 export const LOGBOOK_WORDS = 80
+/** The opening "Day three" is a day number too, so it is replaced, not kept after a right "Day 3.". Other words after "Day" ("Day broke") are text. */
+const NUMBER_WORDS = '(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)'
 
 /**
  * The logbook entry as it is kept (decided 8.1): one paragraph that starts "Day N" with the right N, and at most 80 words, cut at the
@@ -66,7 +68,7 @@ export const LOGBOOK_WORDS = 80
 export function fitLogbook(paragraphs: readonly string[], day: number): { text: string; cut: boolean } {
   const joined = paragraphs.map((p) => p.trim()).filter(Boolean).join(' ')
   if (!joined) return { text: '', cut: false }
-  const head = /^Day\s+\d+(?!\w)[\s.:,;\-–—]*/i
+  const head = new RegExp(String.raw`^Day\s+(?:\d+|${NUMBER_WORDS})(?![\p{L}\d])[\s.:,;\-–—]*`, 'iu')
   const body = joined.replace(head, '').trim()
   const words = `Day ${day}. ${body}`.split(/\s+/)
   if (words.length <= LOGBOOK_WORDS) return { text: words.join(' '), cut: false }
@@ -78,9 +80,9 @@ export function fitLogbook(paragraphs: readonly string[], day: number): { text: 
   return { text: `${cutText.replace(/[.!?,;:]+$/, '')}…`, cut: true }
 }
 
-function prompt(t: Tick, date: string): string {
+/** `day` is the logbook day stored with the pending rewrite when it was sent (decided 8.1): a switch flipped since then changes nothing for it. */
+function prompt(t: Tick, date: string, day: number | undefined): string {
   const stream = dayLines(readStream(t.dir, date))
-  const day = logbookDay(t, date)
   return buildSleepUser({ date, ...(day === undefined ? {} : { logbookDay: day }), summary: t.w.summary, stream: stream.map((e) => ({ id: e.id, kind: e.kind, text: e.text })), beliefs: t.beliefs, wants: t.wants, pageChangedToday: t.mind.pageChangedOn === t.today })
 }
 
@@ -91,7 +93,8 @@ async function send(t: Tick): Promise<void> {
     notes.push('nothing happened today: no sleep rewrite')
     return
   }
-  const user = prompt(t, evening)
+  const day = logbookDay(t, evening)
+  const user = prompt(t, evening, day)
   const tokens = estimateTokens(system) + estimateTokens(user)
   const maxUsd = estimateCallUsd(MODEL, tokens, SLEEP_OUTPUT_TOKENS) / 2
   t.prompt ??= { model: MODEL, kind: 'sleep', system, user, tokens, maxUsd }
@@ -103,7 +106,7 @@ async function send(t: Tick): Promise<void> {
   else {
     try {
       const id = await deps.llm.submitBatch({ kind: 'sleep', model: MODEL, system, user, maxTokens: SLEEP_OUTPUT_TOKENS, effort: 'low', thinking: thinkingFor(MODEL, 'low'), schema: SleepRewriteAnswer })
-      mind.sleepRewrite = { id, date: evening, submittedAt: nowIso }
+      mind.sleepRewrite = { id, date: evening, submittedAt: nowIso, ...(day === undefined ? {} : { logbookDay: day }) }
       mind.lastRewriteDate = evening
       t.parts.push('sent the day off to be written down')
     } catch (e) {
@@ -132,7 +135,7 @@ async function collect(t: Tick, rw: Rewrite): Promise<void> {
       t.calls.push(call)
       t.attempts.push({ kind: 'sleep', model: MODEL, usd: call.usd, ok: true })
       t.budget = recordCall(t.budget, call)
-      return apply(t, rw.date, outcome.parsed)
+      return apply(t, rw.date, outcome.parsed, rw.logbookDay)
     }
     if (outcome.status === 'failed') {
       notes.push(`the sleep rewrite ${outcome.reason}: it will run as a normal call once Merge is up`)
@@ -161,7 +164,7 @@ async function collect(t: Tick, rw: Rewrite): Promise<void> {
 async function rerun(t: Tick, rw: Rewrite): Promise<void> {
   if (t.asleep) return
   if (rw.triedAt && t.nowMs - Date.parse(rw.triedAt) < RETRY_EVERY_MS) return
-  const user = prompt(t, rw.date)
+  const user = prompt(t, rw.date, rw.logbookDay)
   const result = await t.ask('sleeplate', MODEL, user, SleepRewriteAnswer, SLEEP_OUTPUT_TOKENS)
   const answer = result?.parsed
   if (!result || !answer || stopFailure(result.stopReason, answer)) {
@@ -169,11 +172,11 @@ async function rerun(t: Tick, rw: Rewrite): Promise<void> {
     t.mind.sleepRewrite = { ...rw, triedAt: t.nowIso }
     return
   }
-  apply(t, rw.date, answer)
+  apply(t, rw.date, answer, rw.logbookDay)
 }
 
 /** Keeps what the honesty rules allow of the rewrite and drops the rest. Nothing is repaired. */
-function apply(t: Tick, date: string, parsed: unknown): void {
+function apply(t: Tick, date: string, parsed: unknown, day: number | undefined): void {
   const { notes, nowIso } = t
   t.mind.sleepRewrite = null
   t.mind.lastRewriteDate = date
@@ -193,7 +196,6 @@ function apply(t: Tick, date: string, parsed: unknown): void {
   // The diary: only what the day backs up, nothing human, and at most 3 lines of 140 characters (spec v4 6): too much is cut, not thrown away.
   const checked = checkReflection({ journal: { title: a.diary.title, paragraphs: a.diary.paragraphs.filter((p) => !human('diary', p.text)) }, beliefOps: a.beliefOps.filter((o) => !(o.statement && human('belief', o.statement))) }, stream, t.beliefs)
   notes.push(...checked.dropped.map((d) => `claim dropped, ${d}`))
-  const day = logbookDay(t, date)
   const texts = checked.reflection.journal.paragraphs.map((p) => p.text)
   let lines: string[]
   if (day === undefined) {
