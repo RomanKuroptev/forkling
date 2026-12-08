@@ -1,4 +1,5 @@
 import { PROJECT_LIMITS, type Project } from '@forkling/schema'
+import { defangBlocks } from './build-plan.ts'
 import { ownNotes } from './page.ts'
 
 /**
@@ -42,6 +43,10 @@ export interface SessionUserInput {
   reason: string
   /** Whether the latest screenshot comes with this message, as a picture before the text. */
   hasShot: boolean
+  /** Spec v5 6.3: `PLAN.md`, written by the plan call before the first session of a project that matters. */
+  plan?: string | undefined
+  /** Spec v5 6.3: `REVIEW.md`, the fixes the review call asked for after the last session that changed files. */
+  review?: string | undefined
 }
 
 /** The first message of a session. Only Merge's own words and code's facts: no note, no web text (the project's `inspiredBy` is left out). */
@@ -60,6 +65,8 @@ export function buildSessionUser(input: SessionUserInput): string {
     '## Its files in src/',
     ...(input.files.length === 0 ? ['None yet.'] : input.files.map((f) => `- ${f.path} (${f.bytes < 1024 ? `${f.bytes} bytes` : kb(f.bytes)})`)),
     '',
+    ...(input.plan?.trim() ? ['## Your plan for it', 'You made this plan before the first session, from the aim above. Follow it, and say in your caption when you leave it.', '<plan>', defangBlocks(input.plan.trim()), '</plan>', ''] : []),
+    ...(input.review?.trim() ? ['## Fixes you noted after the last session', 'You looked at the last session against your plan. Make these fixes first, unless you can see one is wrong.', '<review>', defangBlocks(input.review.trim()), '</review>', ''] : []),
     '## Why you are working on it now',
     input.reason,
     '',
