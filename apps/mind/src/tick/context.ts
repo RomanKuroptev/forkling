@@ -1,5 +1,6 @@
 import type { z } from 'zod'
 import type {
+  AdapterId,
   Artifact,
   ArtifactKind,
   BudgetCall,
@@ -44,6 +45,9 @@ import type { ThinkKind } from '../prompts.ts'
 import type { NewEntry } from '../stream.ts'
 import type { VisitSource } from '../visits.ts'
 import type { readWorld } from '../world.ts'
+import type { IssueClient } from '../issues-types.ts'
+import type { FullPageReader } from '../proposals/reader.ts'
+import type { AdapterSeam, SearchSource } from './v5-seams.ts'
 
 export interface TickDeps {
   now: Date
@@ -90,6 +94,17 @@ export interface TickDeps {
    * simulated ones. Absent (the Actions tick) means nothing can be known, and the plan is shown nothing about visits.
    */
   visits?: VisitSource
+  /**
+   * Spec v5, each read only while `v5.on`. Issues in Merge's own repo (decided 2): the server's real client, a fake in tests and the
+   * fast-forward. Absent, nothing is opened or read.
+   */
+  issues?: IssueClient
+  /** Reads a whole page for the fact check (decided 3.4). Absent, a check waits. */
+  pageReader?: FullPageReader
+  /** The search call (spec v5 2.2). Absent, Merge cannot search. */
+  search?: SearchSource
+  /** The granted kinds of act (spec v5 4.1), by adapter id. The fake adapter is passed only by tests and fast-forward runs (decided 5.9). */
+  adapters?: Readonly<Record<AdapterId, AdapterSeam>>
 }
 
 /** What a tick gives back to the loop: the result, and `now.json` as the tick left the world. */
