@@ -8,10 +8,10 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 |---|---|---|---|
 | 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | #516 | merged |
 | 1. The issue client | `claude/v5-B-issues` | #521 | merged |
-| 2. Proposal states and the plan context | `claude/v5-B-states` | | open |
+| 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
 | 3. The propose step and the map | | | |
 | 4. The fact check and the second reader | | | |
-| 5. The issue queue | | | |
+| 5. The issue queue | `claude/v5-B-queue` | | open |
 | 6. Trials | | | |
 | 7. Field notes | | | |
 | 8. Roman's hints | | | |
@@ -53,4 +53,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The day's slots (one proposal and one map revision a day) are counted from the propose steps started today and from the files (a draft or a map written today), whichever is more. This needs no new state.
 - `searchAvailable` is true when `deps.search` is set and fewer than 20 searches are in today's search file. Lane A may narrow it ("search is off").
 - The loop passes its clock to the tick as `deps.clock`. The quest prefixes (`proposals/`, `quest/`, `fieldnotes/`, `acts/`, `outbox/`) count as something Merge made, for the loop's quick commit.
+- The queue polls every 5 minutes of the loop's clock, and the time of the last poll is kept in the process. A restart polls at once. It runs before the 7-day clock, so a label set in time is never lost.
+- A label counts only when the owner set it after the proposal was sent (or, for `kept` and `dropped`, after the review). A revision of a proposal Roman has already seen goes onto its issue as a comment, not as a new issue.
+- The issue body opens with what Roman needs to see first: a rule it asks to open, statements no page supports, more than one setup, what it leaves out about his part, a measure that cannot be counted, and facts that could not be checked. Then come the proposal, a mark for each fact, and the second reader's verdict.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.

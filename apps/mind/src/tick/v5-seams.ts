@@ -2,6 +2,7 @@ import type { SearchResult } from '@forkling/schema'
 import type { Usage } from '../budget.ts'
 import { writeText } from '../world.ts'
 import { proposalClockStep } from '../proposals/steps.ts'
+import { queueStep } from '../proposals/queue.ts'
 import type { SystemBlock, UserBlock } from '../prompts.ts'
 import type { Tick, TickDeps } from './context.ts'
 
@@ -20,6 +21,9 @@ export type V5Step = (t: Tick) => void | Promise<void>
  * check results, hints, ledger comments, act states. No model call here.
  */
 export const V5_INTAKE: V5Step[] = [
+  // Lane B: the issue queue, every 5 minutes: Roman's labels and comments, then checked proposals sent (decided 2, 3.2). Before the
+  // clock, so a label set in time is never lost to the 7 days.
+  queueStep,
   // Lane B: what time alone does to proposals (decided 3.2.7, 3.2.9).
   proposalClockStep,
 ]
