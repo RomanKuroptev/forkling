@@ -1,4 +1,4 @@
-import { SleepRewriteAnswer, type BudgetCall, type StreamEntry } from '@forkling/schema'
+import { dayNumber, SleepRewriteAnswer, type BudgetCall, type StreamEntry } from '@forkling/schema'
 import { applyBeliefOps, checkReflection, fitDiaryLines, rewriteWants, wantsFromRewrite } from '@forkling/sim'
 import { canSpend, effectiveCapUsd, costUsd, estimateCallUsd, estimateTokens, MAX_PROMPT_TOKENS, recordCall } from '../budget.ts'
 import { claimsHuman } from '../honesty.ts'
@@ -48,9 +48,40 @@ export function dayLines(all: readonly StreamEntry[]): StreamEntry[] {
   return stream.filter((e) => events.has(e) || thoughts.has(e))
 }
 
+/** Under v5, the day's number for the logbook (decided 8.1); undefined while v5 is off or the world has no day one, which keeps the v4 diary. */
+export function logbookDay(t: Tick, date: string): number | undefined {
+  // Some callers build a partial Tick (tests of the late path), so both are read with care.
+  const dayOne = t.forkling?.dayOne
+  if (!t.config?.v5?.on || !dayOne) return undefined
+  return Math.max(1, dayNumber(dayOne, date))
+}
+
+export const LOGBOOK_WORDS = 80
+
+/**
+ * The logbook entry as it is kept (decided 8.1): one paragraph that starts "Day N" with the right N, and at most 80 words, cut at the
+ * last sentence end that keeps at least half the words, else at a word with an ellipsis. A wrong or missing "Day N" is set right.
+ * Pure.
+ */
+export function fitLogbook(paragraphs: readonly string[], day: number): { text: string; cut: boolean } {
+  const joined = paragraphs.map((p) => p.trim()).filter(Boolean).join(' ')
+  if (!joined) return { text: '', cut: false }
+  const head = /^Day\s+\d+(?!\w)[\s.:,;\-–—]*/i
+  const body = joined.replace(head, '').trim()
+  const words = `Day ${day}. ${body}`.split(/\s+/)
+  if (words.length <= LOGBOOK_WORDS) return { text: words.join(' '), cut: false }
+  const kept = words.slice(0, LOGBOOK_WORDS)
+  const cutText = kept.join(' ')
+  const ends = [...cutText.matchAll(/[.!?]["'”’)\]]*(?=\s|$)/g)]
+  const last = ends.at(-1)
+  if (last && cutText.slice(0, last.index! + last[0].length).split(/\s+/).length >= LOGBOOK_WORDS / 2) return { text: cutText.slice(0, last.index! + last[0].length), cut: true }
+  return { text: `${cutText.replace(/[.!?,;:]+$/, '')}…`, cut: true }
+}
+
 function prompt(t: Tick, date: string): string {
   const stream = dayLines(readStream(t.dir, date))
-  return buildSleepUser({ date, summary: t.w.summary, stream: stream.map((e) => ({ id: e.id, kind: e.kind, text: e.text })), beliefs: t.beliefs, wants: t.wants, pageChangedToday: t.mind.pageChangedOn === t.today })
+  const day = logbookDay(t, date)
+  return buildSleepUser({ date, ...(day === undefined ? {} : { logbookDay: day }), summary: t.w.summary, stream: stream.map((e) => ({ id: e.id, kind: e.kind, text: e.text })), beliefs: t.beliefs, wants: t.wants, pageChangedToday: t.mind.pageChangedOn === t.today })
 }
 
 async function send(t: Tick): Promise<void> {
@@ -162,13 +193,23 @@ function apply(t: Tick, date: string, parsed: unknown): void {
   // The diary: only what the day backs up, nothing human, and at most 3 lines of 140 characters (spec v4 6): too much is cut, not thrown away.
   const checked = checkReflection({ journal: { title: a.diary.title, paragraphs: a.diary.paragraphs.filter((p) => !human('diary', p.text)) }, beliefOps: a.beliefOps.filter((o) => !(o.statement && human('belief', o.statement))) }, stream, t.beliefs)
   notes.push(...checked.dropped.map((d) => `claim dropped, ${d}`))
-  const fitted = fitDiaryLines(checked.reflection.journal.paragraphs.map((p) => p.text))
-  if (fitted.cut) notes.push('diary: cut to 3 lines of up to 140 characters')
-  const paragraphs = fitted.lines.map((text) => ({ text, refs: [] as string[] }))
+  const day = logbookDay(t, date)
+  const texts = checked.reflection.journal.paragraphs.map((p) => p.text)
+  let lines: string[]
+  if (day === undefined) {
+    const fitted = fitDiaryLines(texts)
+    if (fitted.cut) notes.push('diary: cut to 3 lines of up to 140 characters')
+    lines = fitted.lines
+  } else {
+    const entry = fitLogbook(texts, day)
+    if (entry.cut) notes.push(`logbook: cut to ${LOGBOOK_WORDS} words`)
+    lines = entry.text ? [entry.text] : []
+  }
+  const paragraphs = lines.map((text) => ({ text, refs: [] as string[] }))
   const text = renderJournal(date, { journal: { title: checked.reflection.journal.title, paragraphs }, beliefOps: [] })
   if (text) {
     t.journal = { date, text }
-    t.parts.push('wrote the diary')
+    t.parts.push(day === undefined ? 'wrote the diary' : 'wrote the logbook')
   } else notes.push('the diary had nothing the day backs up: none written')
 
   t.beliefs = applyBeliefOps(t.beliefs, checked.reflection.beliefOps, nowIso)

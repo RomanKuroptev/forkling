@@ -1,0 +1,45 @@
+# Lane B: proposals
+
+Lane B builds the propose step, the fact check and second reader, the issue queue, trials, the scouting day and its map, field notes, Roman's hints and the purpose in the prompts. It also owns the wiring: `tick.ts`, `tick/context.ts`, `tick/create.ts`, `serve.ts` and the prompt files.
+
+## Slices
+
+| Slice | Branch | PR | State |
+|---|---|---|---|
+| 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | | open |
+| 1. The issue client | `claude/v5-B-issues` | | next |
+| 2. Proposal states and the plan context | | | |
+| 3. The propose step and the map | | | |
+| 4. The fact check and the second reader | | | |
+| 5. The issue queue | | | |
+| 6. Trials | | | |
+| 7. Field notes | | | |
+| 8. Roman's hints | | | |
+| 9. The purpose in the system prompt | | | |
+
+Slice 2a went first because lanes A, C and F wait on its seams.
+
+## How other lanes hand in lines
+
+Everything is in `apps/mind/src/tick/v5-seams.ts`. It runs only while `mind/config.json` has `v5.on` true.
+
+- **A tick step:** `{module, function, list: 'V5_INTAKE' | 'V5_WORK', position}`. `V5_INTAKE` runs before `route`, with code only: labels, comments, check results, hints, the ledger, act states. `V5_WORK` runs after `replyStep`: it does the work of a step that landed.
+- **A system prompt block:** `{title, lines}`, built from `{deps, dir}`. It goes after the verbs and "Things you can do". It must not change from tick to tick.
+- **A decide/morning prompt block:** `{tag, lines, source?, note?}`, built from the `Tick`. It goes after the visits. Set `source` for text from outside: every line is then defanged inside `<data source="tag">`.
+- **Deps** on `TickDeps`: `issues`, `pageReader`, `search` and `adapters`. `search` and `adapters` have placeholder types in `v5-seams.ts` (`SearchSource`, `AdapterSeam`). Lane B swaps in lane A's and lane C's types when they land.
+
+## The decide answer
+
+While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step then also has `plain`, `proposal`, `kind` and `query`, each nullable. `planStepFrom` copies them into the plan step, and `startStep` copies `plain` into the intention. While v5 is off, the answer is `Decision`, word for word.
+
+## Needs from other lanes
+
+- Lane A: the exact type names for `SearchSource`, `Resolver`, `FetcherOptions.open` and `readFullText`, and the lines for `serve.ts` (`FORKLING_PUBLIC_ADDRESSES`).
+- Lane C: the `Adapter` type.
+
+## Chosen by lane B
+
+- The registries live in `tick/v5-seams.ts` rather than inline in `tick.ts`. `tick.ts` calls `runV5(t, V5_INTAKE)` and `runV5(t, V5_WORK)`.
+- A user block's tag is lowercase letters and dashes, at most 40 characters. A block with any other tag, or with no lines, is left out.
+- The fact check's reader is `FullPageReader` in `proposals/reader.ts`, with `fakePageReader` for tests. A failed read is a result, not an exception.
+- `think.ts` is changed only to pick the decide schema and to add the user blocks.

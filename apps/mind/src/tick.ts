@@ -32,6 +32,7 @@ import { think } from './tick/think.ts'
 import { visitStep } from './tick/visits.ts'
 import { morningStep, tripStep } from './tick/wander.ts'
 import { writeWorld } from './tick/write.ts'
+import { runV5, V5_INTAKE, V5_WORK } from './tick/v5-seams.ts'
 
 export type { TickDeps, TickOutcome, TickResult }
 
@@ -53,6 +54,8 @@ export async function runTick(dir: string, deps: TickDeps): Promise<TickOutcome>
   requestStatusStep(t)
   // A tool Roman added to mind/tools.json is announced once (spec v4 8). Code only.
   toolStep(t)
+  // Spec v5, only while the switch is on: what arrived since the last tick (labels, comments, check results, hints, ledger). Code only.
+  await runV5(t, V5_INTAKE)
   fallbackStep(t)
   finishStep(t)
   route(t)
@@ -68,6 +71,8 @@ export async function runTick(dir: string, deps: TickDeps): Promise<TickOutcome>
   expandStep(t)
   await foundStep(t)
   await replyStep(t)
+  // Spec v5, only while the switch is on: the work of a v5 step that landed (propose, the map, field notes, acts).
+  await runV5(t, V5_WORK)
   installStep(t)
   // The loop's own thought tick (spec 2.2); the Actions tick has none. It writes only to the stream.
   if (deps.thoughts && thoughtDue({ timezone: t.tz, nowMs: t.nowMs, asleep: t.asleep, paceAhead: paceAhead(t.budget, t.today, t.credits), thought: t.mind.thought })) await thoughtTick(t)

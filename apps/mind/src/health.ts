@@ -1,14 +1,14 @@
-import { SourceStats, TOTAL_CAP_USD, type BudgetLedger, type Credit, type Goals, type Health, type MindState, type TickLine } from '@forkling/schema'
+import { SourceStats, TOTAL_CAP_USD, type BudgetLedger, type Goals, type Health, type MindState, type TickLine } from '@forkling/schema'
 import { DAILY_POINTS, MAX_POINTS_IN_HAND, doorStats, drawStats, placeNovelty, textNovelty, weeklyHealthWarnings, workNovelty, type DiaryLike, type DoorDay, type PlaceNudgeLike, type PlaceNudgeRequest, type PlaceNudgeStep, type TextLike, type WorkLike } from '@forkling/sim'
-import { daysInMonth, effectiveCapUsd, moneyInUsd, paceAhead, paceUsd } from './budget.ts'
+import { daysInMonth, effectiveCapUsd, moneyInUsd, paceAhead, paceUsd, type Money } from './budget.ts'
 import { creditWarning } from './credit.ts'
 import { topHostShare } from './web/stats.ts'
 import { MAX_READS_PER_DAY } from './web/trip.ts'
 
 /** What the health summary needs besides the tick line: the world as the tick left it. */
 export interface HealthContext {
-  /** Money Roman has added (spec v4 5.3), or none. */
-  credits?: readonly Credit[]
+  /** The credits (spec v4 5.3), or none; under v5 with the world's time zone (`Money` in `budget.ts`). */
+  credits?: Money
   /** The forkling's local date. */
   today: string
   nowMs: number
