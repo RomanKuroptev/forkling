@@ -36,7 +36,7 @@ describe('the general reader (spec v5 2.1 item 5)', () => {
     )
     const { fetcher } = openFetcher({ 'https://example.com/moths': { body: page } }, ['blocked.example'])
     const item = await generalPage(fetcher, 'https://example.com/moths')
-    expect(item).toMatchObject({ source: 'example.com', kind: 'page', tier: 'reference', url: 'https://example.com/moths', title: 'Moths - Example' })
+    expect(item).toMatchObject({ source: 'example.com', kind: 'page', tier: 'voices', open: true, url: 'https://example.com/moths', title: 'Moths - Example' })
     expect(item.text).toContain('moth0')
     expect(item.text).not.toContain('Menu')
     expect(item.text).not.toContain('Footer words')
@@ -247,5 +247,25 @@ describe('the safety review of #523', () => {
     expect(w.length).toBeLessThan(500)
     expect(w.startsWith('… ')).toBe(true)
     expect(quoteWindow(text, 'not there')).toBeNull()
+  })
+})
+
+describe('a general page is voices (coordinator, after the #523 review)', () => {
+  const item = (text: string) => ({ source: 'rules.example', kind: 'page' as const, tier: 'voices' as const, url: 'https://rules.example/a', title: 'Rules', text, links: [], images: [], open: true as const })
+
+  it('keeps the 300-word floor, not the 120 of a voices site', async () => {
+    const { skipReason } = await import('../src/web/skip.ts')
+    expect(skipReason(item(words(200)))).toBe('a page under 300 words (200)')
+    expect(skipReason(item(words(300)))).toBeNull()
+  })
+
+  it('may give a quote, never a fact, and the prompt says the host says it', async () => {
+    const { judgeSouvenir, buildReadPrompt } = await import('../src/web/read.ts')
+    const text = `The fee is five euros. ${words(300)}`
+    const fact = judgeSouvenir({ reaction: 'r', topics: [], interest: 5, souvenir: { kind: 'fact', content: 'The fee is five euros.', evidence: 'The fee is five euros.', why: 'w', picture: null }, next: null, look: null }, item(text))
+    expect(fact).toEqual({ dropped: 'a fact from the open web' })
+    const quote = judgeSouvenir({ reaction: 'r', topics: [], interest: 5, souvenir: { kind: 'quote', content: 'The fee is five euros.', evidence: '', why: 'w', picture: null }, next: null, look: null }, item(text))
+    expect(quote.kept?.kind).toBe('quote')
+    expect(buildReadPrompt({ item: item(text), purpose: 'p', interests: { topics: {} } as never })).toContain('it will be shown as "rules.example says"')
   })
 })

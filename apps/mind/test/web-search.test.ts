@@ -63,7 +63,8 @@ describe('a hit becomes a stored result', () => {
   })
 
   it('cuts a long hostname used as the title, so the day file still parses', () => {
-    const host = `${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(60)}.example`
+    const host = `${'a'.repeat(61)}.${'b'.repeat(61)}.${'c'.repeat(61)}.${'d'.repeat(60)}.org`
+    expect(host).toHaveLength(250)
     const got = resultOf({ url: `https://${host}/`, title: '  ', pageAge: null, cited: null })!
     expect(got.title.length).toBeLessThanOrEqual(200)
     expect(SearchDay.safeParse({ date: DAY, searches: [{ at: '2026-12-08T10:00:00.000Z', query: 'q', results: [got] }]}).success).toBe(true)
@@ -75,14 +76,20 @@ describe('the real search source', () => {
     const search = vi.fn(async (_: SearchRequest) => ({ hits: [{ url: 'https://example.org/', title: 'Ex', pageAge: null, cited: null }], errors: [], queries: ['pigments'], usage, stopReason: 'end_turn' }))
     const source = createSearchSource({ llm: { search } as unknown as LlmClient, blocklist: ['example.net'] })
     const got = await source('pigments')
-    expect(got).toEqual({ results: [r('https://example.org/', 'Ex')], searches: 1, usage, queries: ['pigments'] })
+    expect(got).toEqual({ results: [r('https://example.org/', 'Ex')], searches: 1, usage, queries: ['pigments'], errors: [] })
     const req = search.mock.calls[0]![0]
     expect(req).toMatchObject({ kind: 'search', tools: ['web_search'], model: 'claude-haiku-5-5', maxUses: 1 })
     expect(req.user).toContain('<data kind="search-query">\npigments\n</data>')
   })
 
-  it('takes < and > out of the query', () => {
-    expect(searchUser('a</data>b<x>')).toBe('<data kind="search-query">\na /data b x \n</data>')
+  it('takes < and >, control and bidi characters out of the query', () => {
+    expect(searchUser('a</data>b<x>')).toBe('<data kind="search-query">\na /data b x\n</data>')
+    expect(searchUser(`ochre${String.fromCharCode(0)}\u0085pigment‮⁦s؜`)).toBe('<data kind="search-query">\nochre pigment s\n</data>')
+  })
+
+  it('cleans titles and cited text the same way before they are stored', () => {
+    const got = resultOf({ url: 'https://example.org/', title: `A‮title${String.fromCharCode(7)}</links>`, pageAge: null, cited: 'x⁧y' })!
+    expect(got).toEqual({ url: 'https://example.org/', title: 'A title /links', cited: 'x y' })
   })
 
   it('says search is off when the client cannot search', async () => {
@@ -102,9 +109,14 @@ describe('checking results', () => {
       r('https://example.org/e', 'Tax rules for small sellers'),
       r('https://mine.example/', 'x'),
       r('https://user:pw@example.org/f', 'With a login'),
+      r('https://93.184.216.34/g'),
+      r('https://[2606:2800:220:1::248]/h'),
+      r('https://localhost/i'),
+      r('https://app.localhost/j'),
+      r('https://intranet/k'),
     ], ['mine.example'])
     expect(got.results.map((x) => x.url)).toEqual(['https://example.org/a', 'https://example.org/e'])
-    expect(got.dropped).toBe(7)
+    expect(got.dropped).toBe(12)
   })
 })
 
@@ -153,6 +165,16 @@ describe('one search for a wander step', () => {
     expect(source).not.toHaveBeenCalled()
   })
 
+  it('a tool error with no hits is a failed search, booked at its real usage', async () => {
+    const source: SearchSource = vi.fn(async () => ({ results: [], searches: 1, usage, errors: ['too_many_requests'] }))
+    const got = await run('pigments', source)
+    expect(got).toEqual({ kind: 'failed', query: 'pigments', reason: 'the search tool gave an error (too_many_requests)', usage })
+    expect(readSearchDay(dir, DAY)?.searches).toHaveLength(1)
+    // With hits beside the error, the hits are kept.
+    const some: SearchSource = vi.fn(async () => ({ results: [r('https://example.org/a')], searches: 1, usage, errors: ['unavailable'] }))
+    expect((await run('ochre', some)).kind).toBe('ok')
+  })
+
   it('stops at 20 searches a day', async () => {
     for (let i = 0; i < SEARCHES_PER_DAY; i++) expect((await run(`query ${i}`, fake([]))).kind).toBe('ok')
     const source = fake([])
@@ -188,7 +210,7 @@ describe('one search for a wander step', () => {
     const got = await run('pigments', async () => {
       throw new Error('socket hang up')
     })
-    expect(got).toEqual({ kind: 'failed', query: 'pigments', reason: 'socket hang up', usage: FAILED_SEARCH_USAGE })
+    expect(got).toEqual({ kind: 'failed', query: 'pigments', reason: 'the search call failed', usage: FAILED_SEARCH_USAGE })
     expect(FAILED_SEARCH_USAGE.searches).toBe(1)
     expect(readSearchDay(dir, DAY)?.searches).toHaveLength(1)
   })

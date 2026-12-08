@@ -150,7 +150,7 @@ export async function generalPage(f: Fetcher, url: string): Promise<Item> {
   return {
     source: new URL(page.url).hostname,
     kind: 'page',
-    tier: 'reference',
+    tier: 'voices',
     url: page.url,
     title: scan ? titleOf(scan, page.url) : pathOf(page.url),
     text: cutToTokens(text),
