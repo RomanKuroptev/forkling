@@ -73,7 +73,7 @@ export function arrivalNear(o: { merge: Point2; places: readonly Place[]; world:
     if (!board) return 0
     const d = Math.hypot(board.x - x, board.z - z)
     const off = Math.abs(Math.atan2(Math.sin(Math.atan2(board.x - x, board.z - z) - yaw), Math.cos(Math.atan2(board.x - x, board.z - z) - yaw)))
-    return d < 30 && off < BOARD_IN_VIEW ? 3 : 0
+    return d < 30 && off < BOARD_IN_VIEW ? 0.4 : 0
   }
   let best: { a: Arrival; score: number } | null = null
   for (let r = 0; r <= 4; r++) {
@@ -92,7 +92,7 @@ export function arrivalNear(o: { merge: Point2; places: readonly Place[]; world:
       }
       // Merge's face is readable from the front: a cell in front of it is worth more than one behind it.
       const off = heading === undefined ? 0 : Math.abs(Math.atan2(Math.sin(ang - heading), Math.cos(ang - heading)))
-      const score = blocked * 10 + off * 4 + Math.abs(radius - 3.5) + r * 0.01 - boardBonus(x, z, yaw)
+      const score = blocked * 2 + off * 10 + Math.abs(radius - 3.5) + r * 0.01 - boardBonus(x, z, yaw)
       if (!best || score < best.score) best = { a: { x, z, yaw, pitch: -Math.atan2(EYE_ABOVE_MERGE, radius) * 0.5 }, score }
     }
   }
