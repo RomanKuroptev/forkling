@@ -12,6 +12,7 @@ import { readTrailsSince } from '../web/wander-state.ts'
 import type { Tick } from './context.ts'
 import { placeIds } from './plan.ts'
 import { failWant } from './wants.ts'
+import { landHintReply } from '../proposals/hints.ts'
 
 export const isMindVerb = (verb: string): boolean => (MIND_VERBS as readonly string[]).includes(verb)
 
@@ -50,6 +51,8 @@ export function landMindStep(t: Tick, step: PlanStep, index: number): void {
     return
   }
   if (step.verb === 'reply') {
+    // Spec v5: a reply to `hint:<id>` answers Roman's hint, not a note (decided 4.3.3).
+    if (landHintReply(t, { step, index })) return
     t.pendingReply = { step, index }
     return
   }

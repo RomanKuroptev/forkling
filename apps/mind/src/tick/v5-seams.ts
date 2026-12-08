@@ -2,6 +2,7 @@ import type { SearchResult } from '@forkling/schema'
 import type { Usage } from '../budget.ts'
 import { writeText } from '../world.ts'
 import { proposalClockStep } from '../proposals/steps.ts'
+import { hintReplyStep, hintsBlock, hintsStep } from '../proposals/hints.ts'
 import type { SystemBlock, UserBlock } from '../prompts.ts'
 import type { Tick, TickDeps } from './context.ts'
 
@@ -20,18 +21,26 @@ export type V5Step = (t: Tick) => void | Promise<void>
  * check results, hints, ledger comments, act states. No model call here.
  */
 export const V5_INTAKE: V5Step[] = [
+  // Lane B: Roman's hints, read every 5 minutes and passed on while awake, at most 3 a week (decided 4.3).
+  hintsStep,
   // Lane B: what time alone does to proposals (decided 3.2.7, 3.2.9).
   proposalClockStep,
 ]
 
 /** Steps that do the work of a step that landed (after the reply step): propose, the map, field notes, acts. */
-export const V5_WORK: V5Step[] = []
+export const V5_WORK: V5Step[] = [
+  // Lane B: the answer to a hint (a reply step on `hint:<id>`).
+  hintReplyStep,
+]
 
 /** Blocks for the cached system prompt. Built once per tick from what does not change from tick to tick. */
 export const V5_SYSTEM_BLOCKS: ((input: { deps: TickDeps; dir: string }) => SystemBlock | null)[] = []
 
 /** Blocks for the decide and morning prompts, after the cache breakpoint. */
-export const V5_USER_BLOCKS: ((t: Tick) => UserBlock | null)[] = []
+export const V5_USER_BLOCKS: ((t: Tick) => UserBlock | null)[] = [
+  // Lane B: the waiting hints, to the decide and morning calls only (decided 4.3.4).
+  hintsBlock,
+]
 
 export const v5On = (t: Pick<Tick, 'config'>): boolean => t.config.v5.on
 

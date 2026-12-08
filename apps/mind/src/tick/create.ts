@@ -170,6 +170,7 @@ export function createTick(dir: string, deps: TickDeps): Tick {
 
     quest: quest?.quest ?? null,
     v5Writes: [],
+    pendingHint: null,
   }
   t.ask = makeAsk(t)
   return t
