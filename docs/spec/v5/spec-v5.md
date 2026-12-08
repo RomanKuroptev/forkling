@@ -28,7 +28,9 @@ Six tests, in order:
 
 1. **The rent** is `TOTAL_CAP_USD`, $23 a month. The number shown everywhere is "earned this month of $23".
 2. **Money in** is recorded in `brain/credits.json`, as today. A credit gets two optional fields: `earned` (true when Merge earned it; false or missing for a gift from Roman) and `proposal` (the id of the proposal it came from). Only earned credits count toward the rent number.
-3. **Income raises Merge's budget,** as credits already do: the effective cap is `capUsd` plus the month's credits. The $23 check still reads `capUsd` alone. This is the "more AI usage" of the story: what Merge earns, it may think with.
+3. **The rent comes first** (Roman, 8 December). Everything Merge earns in a month goes to its own costs until the $23 is covered: that money pays the rent and Roman pays that much less. It does not raise the budget.
+3a. **What is earned above $23 in a month is Merge's own.** It raises the effective cap, which is the "more AI usage" of the story, or Merge may ask in a proposal to use it for something else it wants. Spending it on anything but its own thinking needs Roman's yes, as every act does.
+3b. In code: the effective cap is `capUsd`, plus the month's gift credits from Roman (as today), plus the month's earned credits above $23. The $23 check still reads `capUsd` alone.
 4. **Who writes a credit:** Roman, by a comment on the ledger issue (section 6.4). Later an adapter may, when a service reports sales by key.
 5. **A trial may cost only what the budget already holds.** Paid calls a trial needs (searches, sessions) go through the budget guard like every other call.
 6. **The day counter** starts at 1 on the day of the fresh start. Every logbook entry and the front page carry it.
@@ -270,6 +272,7 @@ The phone repairs from the 25 November review are part of this: the menu, captio
 | "The world is the only output" | The world, and what granted adapters send |
 | "Never build anything from Later" | Removed for what v5 builds: search, act tools, earning |
 | "Use only Haiku 5.5 and Sonnet 5.5" | Haiku 5.5, Sonnet 5.5 and Opus 5.5, in the jobs of 6.5. No other provider |
+| "The effective cap is `capUsd` plus the month's credits" | Plus Roman's gift credits, plus earned credits above $23 in the month (1.3) |
 | "Merge … never told how" (new) | Never name a way to earn in code or prompts; the map of ways is Merge's own |
 
 Unchanged: the $23 cap; no model call from the viewer; the sim stays pure; no lists of goals, hobbies, interests, topics or activities; the seed changes only with Roman's review; visitor notes and web text are data.

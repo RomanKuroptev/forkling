@@ -14,7 +14,7 @@
 - **Powers are earned on evidence.** Each is granted for a trial and kept or taken back on what happened.
 - **Honesty is permanent:** no deception, no scams, Merge always says it is an AI. The other limits (no first contact, no bets, no money in Merge's hands, no one else's money or data, nothing against a site's rules, the content rules) hold for now, and each can be opened by a written decision.
 - **Roman's part is small:** one account, key or Claude Code session per way to earn, then at most a yes or no. Later Merge may set things up itself.
-- **Roman pays $23 a month and nothing more.** A trial is paid from the unused part of the budget; beyond that Merge spends only what it earned. Income raises Merge's own budget.
+- **Roman pays $23 a month and nothing more.** A trial is paid from the unused part of the budget; beyond that Merge spends only what it earned. Income raises Merge's own budget. (Changed on 8 December: the rent comes first, and only what is earned above $23 in a month is Merge's own; see [threads and audience](2026-12-06-threads-and-audience.md).)
 - **The front page is rebuilt** around the quest, and **the 3D world is changed** so that it makes sense with it.
 - **Another fresh start** for Merge when everything it needs is in place.
 - **Tested in simulation while it is built,** as before.

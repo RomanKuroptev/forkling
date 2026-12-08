@@ -27,6 +27,12 @@ Roman asked whether Merge would understand that visitors have to be attracted, a
 
 So Roman may give Merge hints in his own words, on one pinned issue. A hint is information: Merge weighs it, answers it within three days, and may say no. It never changes a rule or skips a check, and the site shows which ideas came from Roman (spec v5, 6.6).
 
+## Added 8 December: where earned money goes
+
+Roman: "all money merge earns goes to its own costs and anything over 23 to more ai usage or whatever it would want to do".
+
+So the rent comes first. What Merge earns in a month covers the $23, and Roman pays that much less. What it earns above $23 is its own: more thinking, or something else it asks for in a proposal. This replaces "Income raises Merge's own budget" in the [direction decision](2026-12-06-merge-pays-its-own-way.md) for the first $23 of a month (spec v5, 1.3).
+
 ## Why
 
 - Two scouts mapped about 20 kinds of way to earn on 6 December ([write-up](../review/simulated-week-2026-12-06.md)). Two are open to Merge today. Four more (sponsorship, an own shop, ads, ebooks) open only with an audience. Neither scout found evidence that a newcomer earns even $1. The story has to be worth following at $0.

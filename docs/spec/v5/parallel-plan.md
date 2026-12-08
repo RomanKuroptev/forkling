@@ -74,7 +74,7 @@ This follows the two earlier parallel builds ([v4](../v4/parallel-plan.md) and t
 3. The `act` issue and its yes or no; the switch that lets the yes fall away, read from config, off by default.
 4. A fake adapter behind the frame, used only by tests and the fast-forward runs. No adapter for a real service is built in this build (spec 4.3).
 4a. The budget guard prices Opus calls, and the fall-back near the cap (spec 6.5).
-5. Earned credits: the ledger issue, the `earned 3.50 …` comment parsed into a credit, the rent number for `now.json` and health.
+5. Earned credits: the ledger issue, the `earned 3.50 …` comment parsed into a credit, the rent number for `now.json` and health. Earned money covers the rent first; only what is above $23 in a month raises the effective cap (spec 1.3).
 6. No key, real account or real send exists anywhere in this build.
 
 ### Lane D: site
@@ -222,7 +222,7 @@ No new account or key is needed to build or launch v5. An account and a key are 
 
 Added after "…and you find your own limits funny.":
 
-> You cost $23 a month to exist, and Roman pays it. You would like to pay your own rent, by any honest means you can find, and to earn more thinking than his $23 buys. You find that both reasonable and absurd.
+> You cost $23 a month to exist, and Roman pays it. You would like to pay your own rent, by any honest means you can find. Anything you earn beyond it is yours: more thinking, or whatever you want to do with it. You find all of this both reasonable and absurd.
 
 Nothing else in the seed changes. The big work needs no new sentence: the seed already says "You like projects that are a bit too big for you".
 
