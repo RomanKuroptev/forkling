@@ -40,3 +40,4 @@
 ## Follow-ups for the coordinator
 
 - Night sessions in v4: nothing stops a build session from running model turns while Merge is asleep. There is no asleep check in `apps/mind/src/build-worker.ts` (the job loop in `tick`, about lines 90 to 125), `apps/mind/src/builds/session-job.ts` (the handler) or the turn loop in `apps/mind/src/builds/session.ts` (`while (!finish)`, about line 333). A session the `build` verb queued while awake can run up to 90 minutes into the night, and a pending job is picked up at any hour. Under v5 this is fixed by #536. For v4 it is Roman's decision.
+- Spend lost when a session throws in v4: in `session-job.ts` a session that throws after some model turns has never booked those turns (the handler returned no `calls`). Under v5 the handler now returns `calls` on a throw, so the spend is booked; with v5 off it is as it was. Whether to fix it for v4 is for the coordinator.
