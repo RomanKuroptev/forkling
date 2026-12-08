@@ -11,6 +11,7 @@ import type { GitRunner } from '../tick/git.ts'
 import { createProject, findProject, PROJECTS_DIR, readProject, readProjects } from './projects.ts'
 import { makeTimelapse, type TimelapseOptions } from './timelapse.ts'
 import type { Sandbox } from './sandbox-run.ts'
+import { readMindConfig } from '../tick/variety.ts'
 import { commitSession, runSession, type SessionModel } from './session.ts'
 
 /**
@@ -96,6 +97,9 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       }
 
       const calls: BudgetCall[] = []
+      // Read each time, so a switch Roman flips in mind/config.json counts at the next session, without a restart.
+      const config = readMindConfig(world).config
+      const v5 = config.v5.on
       const month = monthOf(o.timezone, o.now())
       const r = await runSession({
         world: scratch,
@@ -110,6 +114,7 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         book: (call) => calls.push(call),
         pointsInHand: req.pointsInHand,
         now: o.now,
+        ...(v5 ? { v5: true, modelId: config.builderModel } : {}),
       })
       if (r.refused) return { status: 'failed', reason: clampText(r.refused, 300), extra: { projectId: project.id, title: project.name } }
 
