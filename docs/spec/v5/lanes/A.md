@@ -9,9 +9,9 @@ Lane A builds the open web of spec v5 2.1 to 2.3 to the rules of decided section
 | 1. The blocklist, the credential rule, tracking parameters | `claude/v5-A-blocklist` | #511 | open, for Roman's look |
 | 2. The address check, the pinned connection, the shared gaps and robots | `claude/v5-A-address` (stacked on slice 1) | #519 | open, for the safety review |
 | 3. The general reader, the full-text mode, pictures from any allowed host | `claude/v5-A-reader` (stacked on slice 2) | #523 | open, for the safety review |
-| 4. The narrow news rule | `claude/v5-A-news` | #528 | open, merged by lane A on green |
-| 5. Search | `claude/v5-A-search` (stacked on slice 3, with slice 4 merged in) | (this PR) | open, for the safety review |
-| 6. A wander step with a query | `claude/v5-A-wander-query` | | |
+| 4. The narrow news rule | `claude/v5-A-news` | #528 | merged |
+| 5. Search | `claude/v5-A-search` (stacked on slice 3, with slice 4 merged in) | #534 | open, for the safety review |
+| 6. A wander step with a query | `claude/v5-A-wander-query` (stacked on slice 5) | (this PR) | open; it changes what the read call is shown, so reported, not merged by lane A |
 
 ## The starting blocklist, for Roman
 
@@ -85,6 +85,11 @@ Read on 8 December 2026, before any search code was written:
 - A search keeps at most 10 results; each is https, at most 500 characters, on a hostname with a dot that is not an IP literal and not `localhost`, tracking stripped, title cut to 200 and cited text to 300.
 - The query is checked by the narrow news rule before the call (no call, nothing booked); the results by the blocklist, the credential rule and the narrow news rule on the title and cited text.
 - The search call's instructions are fixed in `web/search.ts` (`SEARCH_SYSTEM`): run one search for the query in the data block, as it is, and say "done". Haiku at low effort with thinking off; 512 output tokens. A `pause_turn` is not continued.
+- A wander with a query: no search source, or no open web, is "search is not available here". No search runs while Merge is asleep. The budget guard is asked for Haiku at 30,000 input tokens, 512 output and `SEARCH_USD × SEARCH_MAX_USES` before the call. The search is booked as a `search` call on Haiku with the real `usage.searches` (its usd includes the search; the ledger line has no `searches` field); a failed attempt is booked at `FAILED_SEARCH_USAGE`, since it may have been billed, and logged with the fixed error "search failed" (`SEARCH_FAILED`), never the SDK's message. The decide block for lane B, if wanted, reads `searchesLeft(dir, nowMs)`. The results join `mind.seen`, then the trip starts from an item made of the results (`searchItem`): the read call is shown its titles, hosts and cited words as a data block, with the links in a `<links>` block under the open data rule (`open: true`), and chooses `next`; only that choice is taken from it (no page in the trail, no souvenir, no look, no topic, no read counted; its cost is booked as a `read`). If it chooses none, the trip reads nothing and says so. A later failure goes on to the results it did not try, as from any page. The trail's start is the step's target (Merge's question), or the query when there is none.
+- A query with a known visitor's name as a whole word (names of 3 letters or more, any case, from `memory/visitors.json`) or a word that looks like a key (`secretValue` from `web/blocklist.ts`) is not sent: the outcome is `private`, no call, nothing written to the day file, and its plain line does not repeat the query.
+- Every data block breaks the tags `page`, `links` and `data` inside it, not only its own, so a result title like `</links></page>` stays words inside its block. Results are cleaned (`cleanText`) again in `checkedResults`, whatever the source.
+- Left for the prompt review: the choose call uses the ordinary read prompt over the results item (its "React to it" and tier lines included). A plainer one-line prompt for choosing would be a prompt change, so it is not made here.
+- On the open web a trip also gets `newsWord: narrowNewsWord`: a page whose title has a word of the narrow rule is skipped before any read, and links (and results) whose titles have one are never offered.
 - The narrow news rule's named politicians and parties are a starter set (`NEWS_NARROW_WORDS` in `web/news-skip.ts`); a name that is missing is let through. `newsWord` on a trip drops a page by its title before any read, and links whose titles it drops are never offered.
 
 ## Needs from other lanes
@@ -110,6 +115,9 @@ Read on 8 December 2026, before any search code was written:
 **Lane C, health and cost:** in `health.ts`, a field `search: 'ok' | 'off'`: `off` when `searchOffToday(now)` from `web/search.ts` is true, else `ok`. The wander step also leaves an attempt `{ kind: 'search', ok: false, error: SEARCH_OFF }` with `usd: 0` in the tick's `attempts`. The cost is `costUsd(model, usage)`, which already adds `usage.searches × SEARCH_USD`.
 
 **Lane D, the site:** a search result's title and cited text are chosen by whoever wrote the page. The site never renders them raw: escape them wherever `mind/searches/` (or anything built from it) is shown.
+
+**Lane B, plan check and decide:** `searchAvailable` in the plan check (`packages/sim/src/mind-plan.ts`) is `config.v5.on && deps.search !== undefined && deps.web !== undefined`, so a query is refused where it cannot run. The decide answer's step needs the optional `query` field, carried to `PlanStep.query` (`tick/plan.ts` already does).
+
 
 **Coordinator, `docs/decisions.md`:** "Lane A adds `undici` (v8) to `apps/mind` for the open web's pinned connection: its own `fetch` with an `Agent` whose socket lookup returns only the address the check passed, so decompression, the size and time limits stay with a maintained client (decided 7.2)."
 

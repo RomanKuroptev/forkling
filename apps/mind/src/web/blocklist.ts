@@ -145,7 +145,8 @@ const BASE64 = /^[A-Za-z0-9+/]{32,}={0,2}$/
 /** 32 or more of base64url; with capitals, small letters and digits all present, so a long lowercase slug is not caught. */
 const BASE64URL = /^[A-Za-z0-9_-]{32,}={0,2}$/
 
-function secretValue(value: string): boolean {
+/** A value that looks like a key or token: a JWT, or 32 or more characters of hex, base64 or mixed base64url. */
+export function secretValue(value: string): boolean {
   if (JWT.test(value)) return true
   if (BASE64.test(value)) return true
   return BASE64URL.test(value) && /[A-Z]/.test(value) && /[a-z]/.test(value) && /\d/.test(value)

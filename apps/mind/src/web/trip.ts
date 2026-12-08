@@ -51,6 +51,11 @@ export interface TripDeps {
    * A dropped page costs no read and no model call, and links whose titles it drops are never offered. Missing, nothing is dropped.
    */
   newsWord?(title: string): string | null
+  /**
+   * The read call on a search's results (`TripInput.first`), only to choose the first page (decided 7.10). Missing, `read` is
+   * used. Its answer's `next` is the only thing taken from it: no page, no souvenir, no look and no topic, and no read is counted.
+   */
+  choose?(item: Item): Promise<ReadOutcome>
 }
 
 export interface TripInput {
@@ -60,6 +65,8 @@ export interface TripInput {
   startKind: 'topic' | 'feed' | 'souvenir'
   startValue: string
   startUrl: string
+  /** A search's results as an item (decided 7.10): the read call chooses the first page from its links, as data. */
+  first?: Item
 }
 
 export interface TopicFeed {
@@ -160,6 +167,20 @@ export async function runTrip(deps: TripDeps, input: TripInput): Promise<TripRes
   const untried = () => previous?.links.filter((l) => !attempted.has(l.url) && !visited.has(l.url) && !deps.known.readRecently(l.url)) ?? []
 
   let url: string | null = limit > 0 ? input.startUrl : null
+  if (input.first && limit > 0) {
+    const newsWord = deps.newsWord
+    const first: Item = newsWord ? { ...input.first, links: input.first.links.filter((l) => newsWord(l.title) === null) } : input.first
+    for (const l of first.links) if (!seen.some((x) => x.url === l.url)) seen.push({ title: l.title.slice(0, 200), url: l.url.slice(0, 500) })
+    const outcome = await (deps.choose ?? deps.read)(first)
+    usd += outcome.usd
+    deps.onRead?.(first, outcome)
+    const next = outcome.answer ? chosenLink(outcome.answer, first) : null
+    // The results are the previous page: when a chosen result cannot be read, the trip goes on to a result it did not try.
+    // When the choose call picks none, or gives no usable answer, the trip ends here with nothing fetched.
+    previous = first
+    if (!next) notes.push(`the read call chose none of the results for ${first.title}${outcome.note ? ` (${outcome.note})` : ''}`)
+    url = next ? follow(next) : null
+  }
   while (url !== null && reads < limit) {
     attempted.add(url)
     let item: Item
