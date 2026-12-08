@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matches, MAX_ROBOTS_CHARS, robotsAllows, robotsAllowsOpen, slimRobots } from '../src/web/robots.ts'
+import { matches, MAX_ROBOTS_CHARS, normalPath, robotsAllows, robotsAllowsOpen, slimRobots } from '../src/web/robots.ts'
 
 describe('a robots.txt pattern (safety review of #519)', () => {
   it('matches ordinary rules as before: a prefix, `*` for anything, `$` for the end', () => {
@@ -72,5 +72,34 @@ describe('the robots.txt kept in the process', () => {
     const slim = slimRobots(big)
     expect(robotsAllows(slim, '/a')).toBe(false)
     expect(robotsAllows(slim, '/b')).toBe(true)
+  })
+})
+
+describe('robots.txt lines (the second review of #519)', () => {
+  it('reads CR-only, CRLF and Unicode line ends as line ends', () => {
+    expect(robotsAllows('User-agent: *\rDisallow: /\r', '/x')).toBe(false)
+    expect(robotsAllows('User-agent: *\r\nDisallow: /a\r\n', '/a')).toBe(false)
+    expect(robotsAllows('User-agent: *\u2028Disallow: /\u2029', '/x')).toBe(false)
+    expect(robotsAllows('User-agent: *\nDisallow: /b # not /x\n', '/x')).toBe(true)
+  })
+
+  it('parses a hostile line of a long run of spaces quickly', () => {
+    for (const end of ['y\r', 'y ', 'y']) {
+      const robots = `User-agent: *\nDisallow${' '.repeat(500 * 1024)}${end}\n`
+      const t0 = performance.now()
+      robotsAllows(robots, '/x')
+      robotsAllowsOpen(robots, '/x')
+      slimRobots(robots)
+      expect(performance.now() - t0).toBeLessThan(1000)
+    }
+  })
+
+  it('compares paths and rules percent-normalised', () => {
+    expect(normalPath('/%7Ea/%2f/%e4')).toBe('/~a/%2F/%E4')
+    expect(normalPath('/ä')).toBe('/%C3%A4')
+    expect(robotsAllows('User-agent: *\nDisallow: /%7Ea', '/~a/b')).toBe(false)
+    expect(robotsAllows('User-agent: *\nDisallow: /~a', '/%7ea/b')).toBe(false)
+    expect(robotsAllows('User-agent: *\nDisallow: /ä', '/%c3%a4')).toBe(false)
+    expect(robotsAllows('User-agent: *\nDisallow: /a%2Fb', '/a/b')).toBe(true)
   })
 })

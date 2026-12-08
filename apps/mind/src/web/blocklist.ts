@@ -62,7 +62,12 @@ export const HOST_WORDS: readonly string[] = ['casino', 'porn', 'xxx', 'poker', 
 
 /** A host name as it is compared: lowercase, without a trailing dot. */
 export function normalHost(host: string): string {
-  return host.trim().toLowerCase().replace(/\.+$/, '')
+  let h = host.trim().toLowerCase()
+  // A loop, not a regular expression: a long run of dots cannot make it slow.
+  let end = h.length
+  while (end > 0 && h.charCodeAt(end - 1) === 46) end--
+  h = h.slice(0, end)
+  return h
 }
 
 /** The host and every parent domain: `a.b.example.com` gives itself, `b.example.com`, `example.com` and `com`. */

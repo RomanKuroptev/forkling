@@ -44,6 +44,7 @@ function setup(answers: Record<string, () => Response | Promise<Response>>, o: {
   const make = () =>
     createFetcher({
       fetchImpl,
+      unpinnedForTests: true,
       resolver,
       shared,
       open: { blocklist: o.blocklist ?? [], selfAddresses: o.self ?? [] },
@@ -211,6 +212,7 @@ describe('no token on the open web (safety review of #519)', () => {
       shared: createSharedWebState(),
       open: { blocklist: [] },
       sleep: async () => {},
+      unpinnedForTests: true,
       fetchImpl: async (url, init) => {
         headers.push({ ...(init?.headers as Record<string, string>) })
         if (url.endsWith('/robots.txt')) return new Response('', { status: 404 })
@@ -228,6 +230,7 @@ describe('no token on the open web (safety review of #519)', () => {
     const fetcher = createFetcher({
       authorization: { 'api.github.com': 'Bearer secret' },
       sleep: async () => {},
+      unpinnedForTests: true,
       fetchImpl: async (url, init) => {
         if (url.endsWith('/robots.txt')) return new Response('', { status: 404 })
         sent = (init?.headers as Record<string, string>).Authorization
@@ -247,4 +250,23 @@ describe('hosts written as numbers, at the fetcher', () => {
       expect(order).toEqual([])
     })
   }
+})
+
+describe('a timeout while the body is read (the second review of #519)', () => {
+  it('is a timeout WebError, not a raw error', async () => {
+    const stalled = () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            controller.error(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/plain' } },
+      )
+    const { fetcher } = setup({ 'https://example.com/slow': stalled })
+    const error = await fetcher.text('https://example.com/slow').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(WebError)
+    expect((error as WebError).code).toBe('timeout')
+    expect(fetcher.log.at(-1)?.outcome).toBe('timeout')
+  })
 })

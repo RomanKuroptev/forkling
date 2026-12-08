@@ -123,3 +123,14 @@ describe('a lookup with a time limit', () => {
     expect(await withTimeout(async () => ['93.184.215.14'], 1000)('x.example')).toEqual(['93.184.215.14'])
   })
 })
+
+describe('more special IPv6 ranges (the second review of #519)', () => {
+  it('refuses IPv4-translated ::ffff:0:0/96, whatever IPv4 it carries', () => {
+    for (const ip of ['::ffff:0:93.184.215.14', '::ffff:0:5db8:d70e', '::ffff:0:127.0.0.1']) expect(isPublicAddress(ip), ip).toBe(false)
+  })
+
+  it('refuses 2001::/23 (Teredo, benchmarking and the rest) but for the blocks IANA marks globally reachable', () => {
+    for (const ip of ['2001::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '2001:2::1', '2001:1::4', '2001:10::1', '2001:1ff:ffff::1']) expect(isPublicAddress(ip), ip).toBe(false)
+    for (const ip of ['2001:1::1', '2001:1::2', '2001:3::1', '2001:4:112::1', '2001:20::1', '2001:30::1', '2001:200::1', '2001:4860:4860::8888']) expect(isPublicAddress(ip), ip).toBe(true)
+  })
+})
