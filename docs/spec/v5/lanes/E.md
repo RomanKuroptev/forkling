@@ -33,3 +33,5 @@ Lane E builds the world side of v5 in `apps/viewer/**` and `apps/qa/src/world/**
 ## Findings (not fixed here)
 
 - At night in the day-20 sample, Home's door and windows are dark although look.md says a lit door, window and screens at night. The "before" picture at the old start (v5 off) shows the same, so it is not caused by this lane. Not checked: whether the sample places count as neglected (no recent care), which would explain it; `?lit` shows the cared-for look. If it is a real bug it can be its own small PR.
+- Board look after the review of #524: three title-bar buttons, a larger title, trying lines in ink, a contact shadow, a thicker frame; at night the face and frame glow harder (emissive 0.8 to 1.7, frame 0.15 to 1.1) so the bloom (threshold 0.9) gives a soft halo while the ink text stays sharp.
+- Not done from the sketch: a progress bar and a squarer billboard (the foot is 2.4 m wide, fixed by lane S's `questBoardSpot`, and the board must be as tall as the Workshop front).
