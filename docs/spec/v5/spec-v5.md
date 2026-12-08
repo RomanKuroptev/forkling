@@ -177,6 +177,17 @@ Code enforces what code can: the blocklist, the address check, the adapters' lim
 6. **Merge sees its project.** Every build session can open the project in a phone-sized browser inside the sandbox and look at pictures of it. A session that never looked is marked in its result.
 7. **The big work.** Merge keeps one project marked as its big work, named in its long goal. It may change which, with a reason in the logbook. On a day when the rent has no next step, the big work is the next step.
 
+### 6.4 The issues Merge's repo uses
+
+| Issue | Opened by | Roman does |
+|---|---|---|
+| One per checked proposal, label `proposal` | The server | Labels `yes`, `no`, `later`; later `kept` or `dropped` |
+| One per act, label `act` | The server | Labels `yes` or `no` |
+| One pinned ledger issue | The server, once | Comments `earned 3.50 <where> <note>` when money has arrived |
+| One pinned hints issue | The server, once | Comments a hint in his own words, when he has one (6.6) |
+
+The server reads the answers; it never acts on any other text in an issue. A comment is passed to Merge as data.
+
 ### 6.5 The models
 
 Roman's judgement (6 December): finding and judging ways to earn, and planning the work, need a very good model; building from a good plan does not.
@@ -192,17 +203,6 @@ Roman's judgement (6 December): finding and judging ways to earn, and planning t
 1. One Merge, with these as jobs inside it. They are not separate characters.
 2. The budget guard prices each call at its model's real price before it is made. Within $1.50 of the cap, Opus jobs fall back to Sonnet and Sonnet's creative jobs to Haiku, so the end of a month is plainer, not silent.
 3. No other provider. If this setup proves too slow or too dear in the test runs, a cheaper provider for build sessions is Roman's decision then.
-
-### 6.4 The issues Merge's repo uses
-
-| Issue | Opened by | Roman does |
-|---|---|---|
-| One per checked proposal, label `proposal` | The server | Labels `yes`, `no`, `later`; later `kept` or `dropped` |
-| One per act, label `act` | The server | Labels `yes` or `no` |
-| One pinned ledger issue | The server, once | Comments `earned 3.50 <where> <note>` when money has arrived |
-| One pinned hints issue | The server, once | Comments a hint in his own words, when he has one (6.6) |
-
-The server reads the answers; it never acts on any other text in an issue. A comment is passed to Merge as data.
 
 ### 6.6 Roman's hints
 
