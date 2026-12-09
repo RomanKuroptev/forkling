@@ -10,7 +10,8 @@ import { aroundQuote, quoteOnPage } from './match.ts'
 import { clearTry, endRound, fetchesLeft, mayTry, onceADay, questMind, recordQuestTry, triesSpent, useFetch, type TryRule } from './quest-mind.ts'
 import type { FullPageReader } from './reader.ts'
 import { CLOSED_FOR_GOOD, CLOSED_FOR_NOW, ROMAN_PART } from './rules.ts'
-import { updateProposal } from './steps.ts'
+import { updateProposal, updateProposalNow } from './steps.ts'
+import { writeV5Now } from '../tick/v5-seams.ts'
 
 /**
  * The fact check (spec v5 3.3, decided 3.2, 3.4). Two halves:
@@ -30,10 +31,10 @@ export const RETRY_MS = 3 * 3_600_000
 const EXCERPT_CHARS = 6000
 const REVIEW_MAX_TOKENS = 6000
 /**
- * The second reader: one try a local day. With no usable answer it tries once more (the next day); after two it comes back without
+ * The second reader: one try in 24 hours (and one a local day). With no usable answer it tries once more 24 hours later; after two it comes back without
  * using a check. A round's tries are never cleared by a revision, and the day's count outlives the round.
  */
-export const REVIEW_TRIES: TryRule = { perDay: 1, total: 2, waitMs: 3_600_000 }
+export const REVIEW_TRIES: TryRule = { perDay: 1, total: 2, waitMs: 24 * 3_600_000 }
 /** Rounds that ended with no usable answer: the third closes the proposal as failed. */
 export const UNUSABLE_ROUNDS: TryRule = { perDay: 100, total: 3, waitMs: 0 }
 /** The second reader's own system prompt (the review of #545). */
@@ -282,9 +283,9 @@ async function settle(t: Tick, p: Proposal, pages: PageResult): Promise<void> {
   clearTry(t, retryKey(p.id))
   endRound(t, reviewKey(p.id))
   const check = ProposalCheck.parse({ proposal: p.id, checkedAt: t.nowIso, facts: pages.facts, review, hash: proposalHash(p) })
-  t.v5Writes.push({ path: V5_PATHS.proposalCheck(p.id), text: `${JSON.stringify(check, null, 2)}\n` })
+  writeV5Now(t, { path: V5_PATHS.proposalCheck(p.id), text: `${JSON.stringify(check, null, 2)}\n` })
   const next = { ...withState(p, t.nowIso, outcome.state as ProposalState, outcome.reason), checks: outcome.usesCheck ? Math.min(PROPOSAL_LIMITS.checks, p.checks + 1) : p.checks }
-  updateProposal(t, next)
+  updateProposalNow(t, next)
   const title = clampText(p.title, 60)
   if (next.state === 'checked') tell(t, `My proposal "${title}" passed its check.${review && review.unsupported.length > 0 ? ` The second reader listed ${review.unsupported.length} statement(s) no page supports.` : ''}`)
   else if (next.state === 'failed') tell(t, `My proposal "${title}" ${outcome.usesCheck ? 'failed its third check, so it is closed' : 'is closed'}: ${outcome.reason}.`)

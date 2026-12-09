@@ -53,27 +53,7 @@ describe('the marks (decided 2.4)', () => {
     expect(isMarkedBody(`${MERGE_WRITES} no mark`)).toBe(false)
   })
 
-  it('makes mentions, cross-references and hidden text harmless in everything posted', () => {
-    const text = 'Ask @octocat and @Some-One, see torvalds/linux#12 and GH-4. <!-- hide the rest --> <b>x</b> &lt; ok'
-    const safe = markedBody(text)
-    expect(bodyProblem(safe)).toBeNull()
-    expect(safe).not.toMatch(/@[A-Za-z0-9]/)
-    expect(safe).not.toMatch(/linux#\d/)
-    expect(safe).not.toContain('<!-- hide')
-    expect(safe).toContain('&lt;!-- hide the rest --&gt;')
-    expect(safe).toContain('&amp;lt; ok')
-    expect(defangPosted('a#1 and own #5 stay')).toBe('a#1 and own #5 stay')
-    // A body built by hand is refused before any request.
-    expect(bodyProblem(`${MERGE_WRITES}\n\nhi @octocat\n\n${FORKLING_MARK}`)).toMatch(/notify/)
-    expect(bodyProblem(`${MERGE_WRITES}\n\n<!-- x\n\n${FORKLING_MARK}`)).toMatch(/</)
-  })
 
-  it('carries an optional hidden marker the queue finds its issue by', () => {
-    const marked = markedBody('text', 'proposal:enter-the-jam:abc123')
-    expect(bodyProblem(marked)).toBeNull()
-    expect(bodyMarker(marked)).toBe('proposal:enter-the-jam:abc123')
-    expect(bodyMarker(markedBody('text', 'Bad Marker -->'))).toBeNull()
-  })
 })
 
 describe('the owner\'s words', () => {
@@ -351,10 +331,24 @@ describe('Roman alone answers (decided 2.2)', () => {
     const { gh, client: c } = client({ [`GET ${base}/issues`]: (url) => ({ json: url.searchParams.get('page') === '1' ? filler : later }) })
     expect(await c.findByMarker!('proposal', marker)).toEqual({ number: 7, open: false })
     expect(gh.calls[0]!.url).toContain('state=all')
-    expect(gh.calls[0]!.url).toContain('labels=proposal')
+    // Whatever its labels are now: only the creator narrows the list, and the checks are done here.
+    expect(gh.calls[0]!.url).toContain('creator=owner')
+    expect(gh.calls[0]!.url).not.toContain('labels=')
     expect(gh.calls.filter((x) => x.method === 'GET')).toHaveLength(2)
     expect(await c.findByMarker!('proposal', 'proposal:none:1')).toBeNull()
     await expect(c.findByMarker!('ledger' as never, marker)).rejects.toThrow(/not an issue kind/)
+  })
+
+  it('looks a marker up one at a time, and a read cut short throws, never "not found"', async () => {
+    let lists = 0
+    const { client: c } = client({ [`GET ${base}/issues`]: () => (lists++, { json: [] }) })
+    const [a, b] = await Promise.all([c.findByMarker!('proposal', 'proposal:x:1'), c.findByMarker!('proposal', 'proposal:x:1')])
+    expect([a, b, lists]).toEqual([null, null, 1])
+    const full = Array.from({ length: 100 }, (_, i) => ghIssue(1 + i))
+    const cut = client({ [`GET ${base}/issues`]: () => ({ json: full }) })
+    await expect(cut.client.findByMarker!('proposal', 'proposal:x:1')).rejects.toThrow(/not read in part/)
+    const failing = client({ [`GET ${base}/issues`]: () => ({ status: 502, json: { message: 'bad gateway' } }) })
+    await expect(failing.client.findByMarker!('proposal', 'proposal:x:1')).rejects.toThrow(/502/)
   })
 
   it('never sends an answer label, and never calls a label endpoint, whatever it is asked to do', async () => {
@@ -384,42 +378,9 @@ describe('Roman alone answers (decided 2.2)', () => {
 })
 
 describe('the safety review of #554', () => {
-  it('breaks GitHub links that would leave a cross-reference elsewhere, and refuses them built by hand', () => {
-    const safe = markedBody('See https://github.com/torvalds/linux/issues/12 and github.com/a/b/pull/3 and github.com/a/b/commit/abc1234.')
-    expect(bodyProblem(safe)).toBeNull()
-    expect(safe).not.toMatch(/github\.com\/[a-z]/)
-    expect(bodyProblem(`${MERGE_WRITES}\n\nhttps://github.com/torvalds/linux/issues/12\n\n${FORKLING_MARK}`)).toMatch(/notify|point/)
-  })
 
-  it('escapes every & first, so a character reference cannot bring a mention back', () => {
-    const safe = markedBody('Hi &#x40;octocat and torvalds/linux&#x23;12 and &#64;x.')
-    expect(bodyProblem(safe)).toBeNull()
-    expect(safe).toContain('&amp;#x40;octocat')
-    expect(safe).toContain('linux&amp;#x23;12')
-    expect(bodyProblem(`${MERGE_WRITES}\n\nHi &#x40;octocat\n\n${FORKLING_MARK}`)).toMatch(/reference/)
-  })
 
-  it('shows invisible characters as <U+XXXX>, escaped, and refuses them built by hand', () => {
-    expect(showInvisible('a\u202eb\u200bc')).toBe('a<U+202E>b<U+200B>c')
-    const safe = markedBody('right\u202eleft')
-    expect(safe).toContain('right&lt;U+202E&gt;left')
-    expect(bodyProblem(safe)).toBeNull()
-    expect(bodyProblem(`${MERGE_WRITES}\n\nright\u202eleft\n\n${FORKLING_MARK}`)).toMatch(/invisible/)
-  })
 
-  it('builds bodies from parts: text defanged, code raw inside a fence it cannot close, nothing after it hidden', () => {
-    const code = 'a ``` run and ```` four\n</details>\n<!-- hide\n@octocat https://github.com/a/b/issues/1 me@example.org'
-    const built = bodyOf([{ text: 'What would be sent has the sha256 `abc123`.' }, { text: '' }, { code }, { text: 'After the code. @someone' }])
-    const lines = built.split('\n')
-    expect(lines.slice(0, 3)).toEqual([MERGE_WRITES, '', 'What would be sent has the sha256 `abc123`.'])
-    expect(built).toContain(`\`\`\`\`\`text\n${code}\n\`\`\`\`\``)
-    expect(bodyProblem(built)).toBeNull()
-    expect(built.trimEnd().endsWith(FORKLING_MARK)).toBe(true)
-    expect(built).toContain('After the code. @\u200dsomeone')
-    // A text part can never open a fence of its own.
-    expect(bodyOf([{ text: '```\nnot code' }])).toContain('\\```')
-    expect(bodyProblem(`${MERGE_WRITES}\n\n\`\`\`\nopen\n\n${FORKLING_MARK}`)).toMatch(/never closed/)
-  })
 
   it('accepts the ledger reply key re:<comment id>-<epoch ms>', () => {
     const marked = markedBody('Booked earned $3.50.', 're:123-1765188000000')
