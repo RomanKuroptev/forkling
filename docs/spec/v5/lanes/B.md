@@ -117,6 +117,12 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - A `kept` label clears the review and sets `trial` to today plus 30 days, so the next review comes 30 days later.
   - Merge cannot end a trial while it is in `review`.
 - A field note's `targetId` is `ways` or a proposal id: the quest event it starts from. Its sources must be quotes Merge already holds of that address: the proposal's facts, the map's quotes, its souvenirs and search results. A source that is not held drops the note before the check call. The check (`notecheck`) never falls back: when it cannot be paid for, the note is not started. A dropped note that fits its form is kept with state `dropped`.
+- **Field notes, after the review of #548:**
+  - The check (`notecheck`) runs with its own system prompt, not as Merge.
+  - A proposal's facts count as held only when its check, with the hash of its current text, found their words.
+  - Any one quote that is not held drops the note before the paid check.
+  - The title is checked for a human claim too.
+  - The reason a note was dropped is in code's words.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
 
 ## Schema additions

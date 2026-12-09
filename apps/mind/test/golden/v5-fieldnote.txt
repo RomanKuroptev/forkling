@@ -6,6 +6,8 @@ Three rules, checked before it is published:
 - It ends in one finding a stranger would repeat: one sentence.
 - Every statement rests on a source: a quote you hold, from the pages below, copied character for character. Code looks for each quote in what you hold; no page is read again.
 
+Say what really happened, a failure as plainly as a success; no selling and no hype.
+
 Write a title (at most 60 characters), the finding (one sentence), the note (at most 150 words) and its sources (1 to 8, each an address and a quote of 12 to 300 characters).
 
 <data source="your-quest">

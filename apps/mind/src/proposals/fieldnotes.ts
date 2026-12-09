@@ -1,11 +1,12 @@
 import { z } from 'zod'
-import { FIELD_NOTE_WORDS, FieldNote, formatFieldNote, PROPOSE_WAYS, type PlanStep, type Proposal, type WaysMap } from '@forkling/schema'
+import { FIELD_NOTE_WORDS, FieldNote, formatFieldNote, PROPOSE_WAYS, type PlanStep, type Proposal, type ProposalCheck, type WaysMap } from '@forkling/schema'
 import { canSpend, estimateCallUsd, modelFor } from '../budget.ts'
 import { clampText } from '../decision.ts'
 import { claimsHuman, wordCount } from '../honesty.ts'
 import { defang } from '../prompts/shared.ts'
 import type { Tick } from '../tick/context.ts'
-import { V5_PATHS } from '../world.ts'
+import { readProposalCheck, V5_PATHS } from '../world.ts'
+import { proposalHash } from './hash.ts'
 import { quoteOnPage } from './match.ts'
 import { newProposalId } from './propose.ts'
 import { questSources, type QuestSource } from './sources.ts'
@@ -33,11 +34,17 @@ export const NoteCheckOutput = z.object({
 })
 export type NoteCheckOutput = z.infer<typeof NoteCheckOutput>
 
+/** The note checker's own system prompt (the review of #548): it is not Merge. */
+export const NOTECHECK_SYSTEM = 'You check short texts against their sources. You are strict, and you answer only with the JSON asked for.'
+
 const NOTE_MAX_TOKENS = 4000
 const CHECK_MAX_TOKENS = 3000
 
-/** What the note starts from, in plain lines from Merge's own quest records (decided 4.2.3). Null when `from` is not a quest event. */
-export function questEvent(from: string, proposals: readonly Proposal[], ways: WaysMap | null): { lines: string[]; sources: QuestSource[] } | null {
+/**
+ * What the note starts from, in plain lines from Merge's own quest records (decided 4.2.3). Null when `from` is not a quest event. A
+ * proposal's facts count as held only when its check, of the text it holds now, found their words on the page (the review of #548).
+ */
+export function questEvent(from: string, proposals: readonly Proposal[], ways: WaysMap | null, checkOf: (id: string) => ProposalCheck | null = () => null): { lines: string[]; sources: QuestSource[] } | null {
   if (from === PROPOSE_WAYS) {
     if (!ways) return null
     return {
@@ -56,7 +63,21 @@ export function questEvent(from: string, proposals: readonly Proposal[], ways: W
       ...(p.review ? [`review: ${p.review}`] : []),
       ...(p.endReason ? [`ended: ${p.endReason}`] : []),
     ],
-    sources: p.facts.map((f) => ({ url: f.url, title: f.claim, lines: [f.quote], from: 'read' as const })),
+    sources: foundFacts(p, checkOf(p.id)).map((f) => ({ url: f.url, title: f.claim, lines: [f.quote], from: 'read' as const })),
+  }
+}
+
+/** The facts whose words the proposal's own check found on their pages. */
+function foundFacts(p: Proposal, check: ProposalCheck | null) {
+  if (!check || check.hash !== proposalHash(p)) return []
+  return p.facts.filter((_, i) => check.facts[i]?.found === true)
+}
+
+const safeCheck = (dir: string) => (id: string): ProposalCheck | null => {
+  try {
+    return readProposalCheck(dir, id)
+  } catch {
+    return null
   }
 }
 
@@ -76,6 +97,8 @@ export function buildFieldNoteUser(i: { from: string; reason: string; event: str
     '- It ends in one finding a stranger would repeat: one sentence.',
     '- Every statement rests on a source: a quote you hold, from the pages below, copied character for character. Code looks for each quote in what you hold; no page is read again.',
     '',
+    'Say what really happened, a failure as plainly as a success; no selling and no hype.',
+    '',
     `Write a title (at most 60 characters), the finding (one sentence), the note (at most ${FIELD_NOTE_WORDS} words) and its sources (1 to 8, each an address and a quote of 12 to 300 characters).`,
     '',
     '<data source="your-quest">',
@@ -94,8 +117,8 @@ export function buildNoteCheckUser(note: Pick<FieldNote, 'title' | 'finding' | '
     'You are the second reader of a field note that Merge, an AI, wants to publish. You did not write it. Check its three rules:',
     '- startsFromQuest: does it start from the quest event in the record below?',
     '- oneFinding: does it end in one finding a stranger would repeat?',
-    '- unsupported: every statement that neither the record nor a source quote supports. Quote each briefly.',
-    '- verdict: publish only when it starts from the quest, has one finding and every statement is supported; otherwise drop. why: one sentence.',
+    '- unsupported: every statement that neither the record nor a source quote supports. Quote each briefly. When you are not sure a statement is supported, list it as unsupported. A money amount or number that no source or record gives is unsupported.',
+    "- verdict: publish only when it starts from the quest, has one finding and every statement is supported; otherwise drop. Also drop it when it says anything about Roman's tax, payment or account details. why: one sentence.",
     '',
     '<data source="note">',
     defang(JSON.stringify({ title: note.title, finding: note.finding, body: note.body })),
@@ -120,7 +143,7 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
   const { step, index } = pending
   if (!t.quest) return
   const from = step.targetId?.trim() ?? ''
-  const event = questEvent(from, t.quest.proposals, t.quest.ways)
+  const event = questEvent(from, t.quest.proposals, t.quest.ways, safeCheck(t.dir))
   if (!event) return tell(t, `I could not write a field note on "${clampText(from, 60)}": it is not a quest event of mine.`)
   // The check never falls back to a weaker model; without Sonnet for it, the note is not started (decided 9).
   const checkModel = modelFor('notecheck', t.budget, t.credits)
@@ -148,15 +171,18 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
     if (kept.success) save(t, kept.data)
     tell(t, `My field note "${base.title}" was dropped: ${clampText(why, 160)}.`)
   }
-  if (claimsHuman(base.body) || claimsHuman(base.finding)) return drop('it claimed to be human')
+  if (claimsHuman(base.body) || claimsHuman(base.finding) || claimsHuman(base.title)) return drop('it claimed to be human')
   if (wordCount(base.body) > FIELD_NOTE_WORDS) return drop(`it is ${wordCount(base.body)} words, over ${FIELD_NOTE_WORDS}`)
   if (base.sources.length === 0) return drop(lost > 0 ? 'none of its quotes is in what I hold' : 'it has no sources')
-  const check = await t.ask('notecheck', checkModel, buildNoteCheckUser(base, event.lines), NoteCheckOutput, CHECK_MAX_TOKENS)
+  // A quote not held drops the note before the paid check.
+  if (lost > 0) return drop(`${lost} of its quotes are not in what I hold`)
+  const check = await t.ask('notecheck', checkModel, buildNoteCheckUser(base, event.lines), NoteCheckOutput, CHECK_MAX_TOKENS, { system: NOTECHECK_SYSTEM })
   const verdict = check ? NoteCheckOutput.safeParse(check.parsed) : null
   if (!verdict?.success) return drop('its check gave no answer')
   const v = verdict.data
-  if (v.verdict !== 'publish' || !v.startsFromQuest || !v.oneFinding || v.unsupported.length > 0 || lost > 0) {
-    return drop(lost > 0 ? `${lost} of its quotes are not in what I hold` : v.why || 'it did not pass its check')
+  if (v.verdict !== 'publish' || !v.startsFromQuest || !v.oneFinding || v.unsupported.length > 0) {
+    // Code's own words: the checker's text stays out of Merge's memory.
+    return drop(!v.startsFromQuest ? 'its check says it does not start from my quest' : !v.oneFinding ? 'its check says it has no single finding' : v.unsupported.length > 0 ? `its check found ${v.unsupported.length} statement(s) no source supports` : 'it did not pass its check')
   }
   const note = FieldNote.safeParse({ ...base, state: 'published', checkedAt: t.nowIso })
   if (!note.success) return drop(note.error.issues[0]?.message ?? 'it did not fit its form')
