@@ -1,5 +1,6 @@
-import { BudgetLedger, type BudgetCall, type Credit } from '@forkling/schema'
+import { BudgetLedger, creditKind, earnedCapRaiseUsd, monthMoney, RENT_USD, type BudgetCall, type Credit, type QuestSummary } from '@forkling/schema'
 import { localDate } from '@forkling/sim'
+import type { V5_CALL_KINDS } from './llm.ts'
 
 export type ModelId = 'claude-haiku-5-5' | 'claude-sonnet-5-5' | 'claude-opus-5-5'
 
@@ -20,8 +21,8 @@ export const SEARCH_USD = 0.01
 const PRICES: Record<ModelId, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
   'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
-  // To be confirmed by lane C against the current price list before the release. Cache rates at Sonnet's ratios (x0.1 read, x1.25 write).
-  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 },
+  // Read from platform.claude.com/docs/en/about-claude/pricing.md on 8 December 2026 (lane C): cache reads are 0.05x input, writes (5 min) 1.25x.
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
 }
 
 /** Every prompt stays under this, so Haiku never reaches its higher price tier. */
@@ -32,10 +33,11 @@ const MAX_LOGGED_CALLS = 500
 /** The Batch API charges half. */
 const BATCH_DISCOUNT = 0.5
 
+/** What a call cost: its tokens at its model's price (halved in a batch), plus `SEARCH_USD` for each search it ran. */
 export function costUsd(model: ModelId, usage: Usage, opts: { batch?: boolean } = {}): number {
   const p = PRICES[model]
-  const full = (usage.input * p.input + usage.cacheRead * p.cacheRead + usage.cacheWrite * p.cacheWrite + usage.output * p.output) / 1e6
-  return opts.batch ? full * BATCH_DISCOUNT : full
+  const tokens = (usage.input * p.input + usage.cacheRead * p.cacheRead + usage.cacheWrite * p.cacheWrite + usage.output * p.output) / 1e6
+  return (opts.batch ? tokens * BATCH_DISCOUNT : tokens) + (usage.searches ?? 0) * SEARCH_USD
 }
 
 /** About four characters to a token. Only a guard and a dry-run figure, since real usage is recorded after the call. */
@@ -60,47 +62,102 @@ export function daysInMonth(date: string): number {
 }
 
 /**
- * The model cap of a month (spec v4 5.3): `capUsd` plus the credits that arrived in that month. A credit counts for its own month
- * only, so next month starts from `capUsd` again. Every place that reads the cap reads this one: the guard, the pace rule, the fallback
- * to Haiku, the daily points formula and the health file. The check that `capUsd` plus the server stays within $23 reads `capUsd` alone.
- * A credit's month is the first 7 characters of its time (UTC).
+ * The money the guards read. With v5 off it is the plain list of credits, as in v4. Under v5 (decided 6) it carries the world's time zone,
+ * because a credit counts in the month of its local time, and its kinds count differently.
  */
-export function effectiveCapUsd(ledger: Pick<BudgetLedger, 'capUsd' | 'month'>, credits: readonly Credit[] = [], month: string = ledger.month): number {
-  const extra = credits.filter((c) => c.at.slice(0, 7) === month).reduce((n, c) => n + c.usd, 0)
+export interface CapMoney {
+  credits: readonly Credit[]
+  /** The forkling's IANA time zone (`forkling.json`). */
+  timezone: string
+  v5: true
+}
+export type Money = readonly Credit[] | CapMoney
+
+const creditsOf = (money: Money): readonly Credit[] => ('v5' in money ? money.credits : money)
+
+/**
+ * The model cap of a month. Every place that reads the cap reads this one: the guard, the pace rule, the fallbacks, the daily points
+ * formula and the health file. The check that `capUsd` plus the server stays within $23 reads `capUsd` alone.
+ * - Under v5 (decided 6.4 to 6.6): `capUsd` plus the month's gifts, plus what was earned above the $23 rent after what was spent, at most
+ *   $20, each credit in the month of its local time. The numbers come from `@forkling/schema`, the same as `questSummary`.
+ * - With the plain list (v5 off, or a reader that has not moved to `readMoney`): the same rule, with a credit's month taken from its UTC
+ *   time as in v4. Every credit from before v5 has no kind and reads as a gift, so v4's number is unchanged; but credits the ledger step
+ *   wrote (earned, spent) can never raise the cap past the $20 guard through a reader that missed the time zone, or after a rollback.
+ */
+export function effectiveCapUsd(ledger: Pick<BudgetLedger, 'capUsd' | 'month'>, money: Money = [], month: string = ledger.month): number {
+  const extra =
+    'v5' in money
+      ? monthMoney(money.credits, month, money.timezone).giftsUsd + earnedCapRaiseUsd(money.credits, month, money.timezone)
+      : money.filter((c) => c.at.slice(0, 7) === month && creditKind(c) === 'gift').reduce((n, c) => n + c.usd, 0) + earnedCapRaiseUsd(money, month, 'UTC')
   return Math.round((ledger.capUsd + extra) * 1e8) / 1e8
 }
 
-/** What came in this month, in dollars (zero with no credits). */
-export const moneyInUsd = (ledger: Pick<BudgetLedger, 'month'>, credits: readonly Credit[] = []): number => effectiveCapUsd({ capUsd: 0, month: ledger.month }, credits)
+/** The money half of `questSummary` (decided 10.1): what health shows under v5, from the one source. */
+export type QuestMoney = Pick<QuestSummary, 'earnedUsd' | 'rentUsd' | 'ownUsd' | 'giftsUsd' | 'spentUsd' | 'capRaiseUsd'>
+
+/**
+ * The quest's money in one month (local, `YYYY-MM`) of the world's time zone: the same formulas as `questSummary`, from the same
+ * `monthMoney`, so health, `now.json` and the site never disagree. A test pins it equal to `questSummary` on the sample worlds.
+ */
+export function questMoney(money: CapMoney, month: string): QuestMoney {
+  const m = monthMoney(money.credits, month, money.timezone)
+  const cents = (usd: number) => Math.round(usd * 100) / 100
+  const own = cents(Math.max(0, m.earnedUsd - RENT_USD - m.spentUsd))
+  return { earnedUsd: m.earnedUsd, rentUsd: cents(Math.max(0, RENT_USD - m.earnedUsd)), ownUsd: own, giftsUsd: m.giftsUsd, spentUsd: m.spentUsd, capRaiseUsd: earnedCapRaiseUsd(money.credits, month, money.timezone) }
+}
+
+/** What the credits add to this month's cap, in dollars (zero with none). */
+export const moneyInUsd = (ledger: Pick<BudgetLedger, 'month'>, money: Money = []): number => effectiveCapUsd({ capUsd: 0, month: ledger.month }, money)
 
 /**
  * The ledger as the guards read it: the same, with `capUsd` replaced by the effective cap. For reading only, by the places that read the
  * ledger from disk to guard a call; never written back, because the file keeps the real `capUsd`.
  */
-export const guardLedger = (ledger: BudgetLedger, credits: readonly Credit[] = []): BudgetLedger => (credits.length === 0 ? ledger : { ...ledger, capUsd: effectiveCapUsd(ledger, credits) })
+export const guardLedger = (ledger: BudgetLedger, money: Money = []): BudgetLedger => (creditsOf(money).length === 0 ? ledger : { ...ledger, capUsd: effectiveCapUsd(ledger, money) })
 
 /** The model cap spread evenly over the month, counting the whole of today. */
-export function paceUsd(ledger: BudgetLedger, today: string, credits: readonly Credit[] = []): number {
-  return (effectiveCapUsd(ledger, credits) * Number(today.slice(8, 10))) / daysInMonth(today)
+export function paceUsd(ledger: BudgetLedger, today: string, money: Money = []): number {
+  return (effectiveCapUsd(ledger, money) * Number(today.slice(8, 10))) / daysInMonth(today)
 }
 
 /** Spend more than this share over the month's pace slows the thought tick and holds tinker and expand (spec 13). */
 export const PACE_AHEAD_SHARE = 0.15
 
-export function paceAhead(ledger: BudgetLedger, today: string, credits: readonly Credit[] = []): boolean {
-  return ledger.spentUsd > paceUsd(ledger, today, credits) * (1 + PACE_AHEAD_SHARE) + 1e-9
+export function paceAhead(ledger: BudgetLedger, today: string, money: Money = []): boolean {
+  return ledger.spentUsd > paceUsd(ledger, today, money) * (1 + PACE_AHEAD_SHARE) + 1e-9
 }
 
 /** Creative calls run on Sonnet until spend is this close to the monthly cap, and then on Haiku, so the end of a month is plainer sketches, not a silent Merge. */
 export const CREATIVE_FALLBACK_USD = 1.5
 
 /** The model for a creative call (a sketch, a meme, a rework, a reply): Sonnet, or Haiku when the month is nearly spent. */
-export function creativeModel(ledger: Pick<BudgetLedger, 'capUsd' | 'spentUsd' | 'month'>, credits: readonly Credit[] = []): ModelId {
-  return effectiveCapUsd(ledger, credits) - ledger.spentUsd <= CREATIVE_FALLBACK_USD ? 'claude-haiku-5-5' : 'claude-sonnet-5-5'
+export function creativeModel(ledger: Pick<BudgetLedger, 'capUsd' | 'spentUsd' | 'month'>, money: Money = []): ModelId {
+  return effectiveCapUsd(ledger, money) - ledger.spentUsd <= CREATIVE_FALLBACK_USD ? 'claude-haiku-5-5' : 'claude-sonnet-5-5'
 }
 
-export function canSpend(ledger: BudgetLedger, estimateUsd: number, credits: readonly Credit[] = []): boolean {
-  return ledger.spentUsd + estimateUsd <= effectiveCapUsd(ledger, credits) + 1e-9
+/** The v5 call kinds (decided 9), which `modelFor` places. */
+export type V5CallKind = (typeof V5_CALL_KINDS)[number]
+
+const OPUS_KINDS: ReadonlySet<V5CallKind> = new Set(['scout', 'propose', 'trialreview', 'buildplan', 'buildreview'])
+const CHECK_KINDS: ReadonlySet<V5CallKind> = new Set(['factcheck', 'notecheck', 'actcheck'])
+
+/**
+ * The model of a v5 call (decided 9, spec v5 6.5), with one threshold: `CREATIVE_FALLBACK_USD` from the effective cap.
+ * - scout, propose, trialreview, buildplan, buildreview: Opus, and Sonnet near the cap, never lower.
+ * - factcheck, notecheck, actcheck: Sonnet always. A check never falls back; when Sonnet cannot be afforded `canSpend` says no and it waits.
+ * - fieldnote: Sonnet, and Haiku near the cap.
+ * - search: Haiku. (The answer to a hint is a `reply` on Haiku, decided 4.3; its caller names Haiku.)
+ */
+export function modelFor(kind: V5CallKind, ledger: Pick<BudgetLedger, 'capUsd' | 'spentUsd' | 'month'>, money: Money = []): ModelId {
+  const near = effectiveCapUsd(ledger, money) - ledger.spentUsd <= CREATIVE_FALLBACK_USD
+  if (OPUS_KINDS.has(kind)) return near ? 'claude-sonnet-5-5' : 'claude-opus-5-5'
+  if (CHECK_KINDS.has(kind)) return 'claude-sonnet-5-5'
+  if (kind === 'fieldnote') return near ? 'claude-haiku-5-5' : 'claude-sonnet-5-5'
+  return 'claude-haiku-5-5'
+}
+
+export function canSpend(ledger: BudgetLedger, estimateUsd: number, money: Money = []): boolean {
+  return ledger.spentUsd + estimateUsd <= effectiveCapUsd(ledger, money) + 1e-9
 }
 
 export function recordCall(ledger: BudgetLedger, call: BudgetCall): BudgetLedger {

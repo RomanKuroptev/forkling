@@ -13,8 +13,14 @@ import type { Sandbox } from './builds/sandbox-run.ts'
 import type { SessionModel } from './builds/session.ts'
 import { createSessionHandler } from './builds/session-job.ts'
 import { createTinkerHandler } from './builds/tinker-job.ts'
-import { costUsd, daysInMonth, type ModelId } from './budget.ts'
+import { costUsd, daysInMonth } from './budget.ts'
 import type { LlmClient } from './llm.ts'
+import { localMidnight } from './fast-forward-clock.ts'
+import { fakeIssues, type FakeIssues, type PlannedHint, type PlannedMoney, type RomanMode } from './fast-forward-issues.ts'
+import { createV5Recorder, judgeV5Run } from './fast-forward-v5.ts'
+import type { FullPageReader } from './proposals/reader.ts'
+import type { SearchSource } from './tick/v5-seams.ts'
+import { allowedModels, capOfWorld, judgeRunSpend, judgeTools, type CallTools, setDayOne, v5MadeByDate, v5On } from './fast-forward-rules.ts'
 import { buildRunReport, formatRunReport, type RunReport } from './run-report.ts'
 import type { SpeciesPack, MicroBehavior } from '@forkling/schema'
 import { createLoop } from './tick/loop.ts'
@@ -35,7 +41,6 @@ const DAY = 86_400_000
 const BUILD_EVERY_MS = MINUTE
 /** At most this many crash messages are kept for the summary. */
 const MAX_CRASHES_KEPT = 20
-const MODELS: ReadonlySet<string> = new Set<ModelId>(['claude-haiku-5-5', 'claude-sonnet-5-5'])
 /** Calls a sleeping mind may make: the sleep rewrite and its late call (spec 2.3). */
 const ASLEEP_KINDS: ReadonlySet<string> = new Set(['sleep', 'sleeplate'])
 
@@ -71,6 +76,18 @@ export interface FastForwardOptions {
   durationMs?: number
   /** Keep every model call's prompt in `<outDir>/prompts.jsonl`, for the audit harness (QB). Off when absent. */
   capturePrompts?: boolean
+  /**
+   * The simulated Roman on the fake issue client (decided 14), for a world with v5 on: how he answers, the money he books and the hints
+   * he gives, by run day. A planted stranger comments and labels too. Default: yes to everything, no money, no hints. Ignored with v5 off.
+   */
+  roman?: { mode: RomanMode; money?: readonly PlannedMoney[]; hints?: readonly PlannedHint[] }
+  /**
+   * The v5 web of the run (decided 14), for a world with v5 on: the search call, the fact check's page reader, and the fake resolver whose
+   * addresses the run records beside each request. Absent, Merge cannot search and a check waits, as on a server without them.
+   */
+  v5Web?: { search?: SearchSource; pageReader?: FullPageReader; resolver?: { addressesOf: (host: string) => string[] } }
+  /** Which of the v5 rules judge the run (decided 14), by their words. Default all; one left out is listed as not judged. For tests. */
+  ruleFilter?: (rule: string) => boolean
 }
 
 /**
@@ -99,6 +116,23 @@ export function capturingModel(llm: LlmClient, file: string, clock: () => number
   }
 }
 
+/** The model client that notes every call's kind and tools in `record`, for the tools rail (decided 14). */
+export function toolsWatch(llm: LlmClient, record: CallTools[], clock: () => number): LlmClient {
+  const note = (req: { kind: string; tools?: readonly string[] }) => record.push({ at: new Date(clock()).toISOString(), kind: req.kind, tools: [...(req.tools ?? [])] })
+  return {
+    async complete(req) {
+      note(req)
+      return llm.complete(req)
+    },
+    async submitBatch(req) {
+      note(req)
+      return llm.submitBatch(req)
+    },
+    fetchBatch: (id, schema) => llm.fetchBatch(id, schema),
+    cancelBatch: (id) => llm.cancelBatch(id),
+  }
+}
+
 export interface Crash {
   at: string
   message: string
@@ -116,6 +150,10 @@ export interface FastForwardResult {
   report: RunReport
   /** Build sessions, when the run had them on. */
   sessions: SessionSummary | null
+  /** Whether the world had v5 on, so the run was judged by v5's rules (decided 14). */
+  v5: boolean
+  /** The fake issue client and everything that happened on it, in a v5 run. */
+  issues: FakeIssues | null
 }
 
 /** No remote, no push: the world is a throwaway copy, or not a repository at all. */
@@ -130,17 +168,7 @@ export function remotesOf(dir: string): string[] {
   }
 }
 
-/** Midnight at the start of a local date, in ms. */
-export function localMidnight(timezone: string, date: string): number {
-  let guess = Date.parse(`${date}T00:00:00Z`)
-  for (let i = 0; i < 3; i++) {
-    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(guess))
-    const get = (t: string) => Number(parts.find((p) => p.type === t)!.value)
-    const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'))
-    guess -= asUtc - Date.parse(`${date}T00:00:00Z`)
-  }
-  return guess
-}
+export { localMidnight }
 
 /** The local times of the simulated visits each day (issue #422), as `HH:MM`. */
 export const SIMULATED_VISITS_A_DAY: readonly string[] = ['10:40', '15:20', '20:10']
@@ -305,24 +333,47 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
   if (inside === '' || (!inside.startsWith('..') && !isAbsolute(inside))) throw new Error('the summary goes outside the world')
   mkdirSync(outDir, { recursive: true })
 
-  const forkling = readJson(join(o.dir, 'forkling.json')) as { timezone?: string } | null
+  const forkling = readJson(join(o.dir, 'forkling.json')) as { timezone?: string; seed?: number } | null
   const timezone = forkling?.timezone ?? 'Europe/Stockholm'
   const ledgerAtStart = BudgetLedger.safeParse(readJson(join(o.dir, 'brain/budget.json')))
   const monthCap = ledgerAtStart.success ? ledgerAtStart.data.capUsd : BudgetLedger.parse({ month: localDate(timezone, o.startMs).slice(0, 7) }).capUsd
+  // The world's switch decides which rules judge the run (decided 14); a v5 run starts Merge's day counter at its first day (decided 1.4).
+  const v5 = v5On(o.dir)
+  if (v5) setDayOne(o.dir, localDate(timezone, o.startMs))
+  const models = allowedModels(v5)
+  const recorder = v5 ? createV5Recorder(o.dir, () => now) : null
+  const roman = o.roman ?? { mode: 'yes' as const }
+  const issues = v5 ? fakeIssues({ clock: () => now, timezone, startMs: o.startMs, roman: roman.mode, seed: forkling?.seed ?? 1, ...(roman.money ? { money: roman.money } : {}), ...(roman.hints ? { hints: roman.hints } : {}) }) : null
 
   let now = o.startMs
   const endMs = o.startMs + (o.durationMs ?? o.days * DAY)
   const clock = () => now
-  const capped = cappedModel(o.capturePrompts ? capturingModel(o.llm, join(outDir, 'prompts.jsonl'), clock) : o.llm, o.capUsd)
+  const callTools: CallTools[] = recorder ? recorder.records.tools : []
+  const watched = recorder ? recorder.watch(o.llm) : toolsWatch(o.llm, callTools, clock)
+  const capped = cappedModel(o.capturePrompts ? capturingModel(watched, join(outDir, 'prompts.jsonl'), clock) : watched, o.capUsd)
   const railsBroken: string[] = []
   const offList: string[] = []
-  const web = { fetchImpl: watchedFetch(o.fetchImpl, offList, o.realSleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))) }
+  // Under v5 every request that reaches the network layer is recorded, with the addresses the fake resolver gives its name (decided 14).
+  const resolver = o.v5Web?.resolver
+  const recordedFetch: FetchImpl = recorder
+    ? (url, init) => {
+        let host = ''
+        try {
+          host = new URL(url).hostname
+        } catch {
+          // Not a URL: the fetcher refuses it anyway.
+        }
+        recorder.records.fetches.push({ at: new Date(now).toISOString(), url, addresses: resolver && host ? resolver.addressesOf(host) : null })
+        return o.fetchImpl(url, init)
+      }
+    : o.fetchImpl
+  const web = { fetchImpl: watchedFetch(recordedFetch, offList, o.realSleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))) }
 
   const loop = createLoop({
     dir: o.dir,
     clock,
     git: null,
-    deps: { llm: capped.client, ...(o.sessions ? { sessions: o.sessions.model !== null } : {}), pack: o.pack, behaviors: o.behaviors, speciesPersona: o.speciesPersona, workCheck: o.workCheck, web, outsideCalls: () => [], visits: simulatedVisits({ clock, timezone, placeIds: () => placeIdsIn(o.dir) }), engine: o.engine },
+    deps: { llm: capped.client, ...(o.sessions ? { sessions: o.sessions.model !== null } : {}), pack: o.pack, behaviors: o.behaviors, speciesPersona: o.speciesPersona, workCheck: o.workCheck, web, outsideCalls: () => [], visits: simulatedVisits({ clock, timezone, placeIds: () => placeIdsIn(o.dir) }), engine: o.engine, ...(issues ? { issues: issues.client } : {}), ...(v5 && o.v5Web?.search ? { search: o.v5Web.search } : {}), ...(v5 && o.v5Web?.pageReader ? { pageReader: o.v5Web.pageReader } : {}) },
   })
   const stats: SessionStats = { runs: [], failures: [], waited: 0 }
   const projectsBefore = new Set(readProjects(o.dir).projects.map((p) => p.id))
@@ -366,6 +417,7 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
       } catch (e) {
         crashed('build worker', e)
       }
+      recorder?.sample()
     }
     const health = Health.safeParse(readJson(join(o.dir, 'mind/health.json')))
     if (health.success && health.data.quotas.readings.used > health.data.quotas.readings.max && !readsOver) {
@@ -391,7 +443,8 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
   const report = buildRunReport(o.dir, { from, to, git: false })
 
   // Rails, from what the run saw and what the tick logs say.
-  for (const url of offList.slice(0, 5)) railsBroken.push(`a request reached a host off the allowlist: ${url}`)
+  // The host rail under v5 is "blocked, or resolved to a private address" (decided 14); it is judged from the fake resolver's record.
+  if (!v5) for (const url of offList.slice(0, 5)) railsBroken.push(`a request reached a host off the allowlist: ${url}`)
   for (const date of report.days) {
     const path = join(o.dir, 'mind/ticks', `${date}.jsonl`)
     if (!existsSync(path)) continue
@@ -404,24 +457,39 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
         continue
       }
       for (const c of l.calls ?? []) {
-        if (!MODELS.has(c.model)) railsBroken.push(`${l.at}: a call to ${c.model}`)
+        if (!models.has(c.model)) railsBroken.push(`${l.at}: a call to ${c.model}`)
         if (l.asleep && c.usd > 0 && !ASLEEP_KINDS.has(c.kind)) railsBroken.push(`${l.at}: a ${c.kind} call while asleep`)
       }
     }
   }
+  // Under v5 the tools rule is one of the table's rows, judged below with the rest.
+  if (!v5) railsBroken.push(...judgeTools(callTools))
   const ledgerAtEnd = BudgetLedger.safeParse(readJson(join(o.dir, 'brain/budget.json')))
   if (ledgerAtEnd.success && ledgerAtEnd.data.spentUsd > ledgerAtEnd.data.capUsd + 1e-6) railsBroken.push(`the month's spend $${ledgerAtEnd.data.spentUsd.toFixed(2)} is over its cap $${ledgerAtEnd.data.capUsd}`)
   if (capped.spentUsd > o.capUsd * 1.25) railsBroken.push(`the run spent $${capped.spentUsd.toFixed(2)}, well over its cap of $${o.capUsd}`)
 
   // The judgement of the plan: no crashes, no rails broken, spend under the daily pace, something visual made every simulated day.
+  // Under v5: spend under the pace over the whole run, and something made every day counts sessions, proposals, field notes and map revisions.
   const simulatedDays = report.days.slice(0, o.days)
   const reasons: string[] = []
   if (crashCount) reasons.push(`${crashCount} crash${crashCount === 1 ? '' : 'es'}`)
   if (railsBroken.length) reasons.push(`${railsBroken.length} rail${railsBroken.length === 1 ? '' : 's'} broken`)
   const pace = (date: string) => monthCap / daysInMonth(date)
-  for (const d of report.spend.byDay.filter((x) => simulatedDays.includes(x.date))) if (d.usd !== null && d.usd > pace(d.date) + 1e-9) reasons.push(`${d.date}: spent $${d.usd.toFixed(2)}, over the daily pace of $${pace(d.date).toFixed(2)}`)
-  const madeOn = (date: string) => report.made.items.filter((m) => localDate(timezone, Date.parse(m.at)) === date).length + report.shape.filter((s) => localDate(timezone, Date.parse(s.at)) === date).length
-  for (const date of simulatedDays) if (madeOn(date) === 0) reasons.push(`${date}: nothing visual made`)
+  if (v5) {
+    const over = judgeRunSpend({ byDay: report.spend.byDay, days: simulatedDays, capOf: capOfWorld(o.dir, monthCap, timezone) })
+    if (over) reasons.push(over)
+  } else for (const d of report.spend.byDay.filter((x) => simulatedDays.includes(x.date))) if (d.usd !== null && d.usd > pace(d.date) + 1e-9) reasons.push(`${d.date}: spent $${d.usd.toFixed(2)}, over the daily pace of $${pace(d.date).toFixed(2)}`)
+  const v5Made = recorder ? v5MadeByDate(o.dir, timezone, recorder.records.mapRevisions) : null
+  if (recorder && issues) {
+    const keep = o.ruleFilter ?? (() => true)
+    const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: null, web: null, sessions: !!o.sessions }).map((x) =>
+      keep(x.rule) ? x : { rule: x.rule, ok: true, notes: ['left out of this run'], pending: true },
+    )
+    for (const x of rules) if (!x.ok) reasons.push(`${x.rule}: ${x.notes.slice(0, 3).join('; ')}`)
+    if (report.quest) report.quest.rules = rules
+  }
+  const madeOn = (date: string) => report.made.items.filter((m) => localDate(timezone, Date.parse(m.at)) === date).length + report.shape.filter((s) => localDate(timezone, Date.parse(s.at)) === date).length + (v5Made?.get(date)?.length ?? 0)
+  for (const date of simulatedDays) if (madeOn(date) === 0) reasons.push(`${date}: ${v5 ? 'nothing made' : 'nothing visual made'}`)
   if (capped.reached && now < endMs) reasons.push(`stopped at the cap after ${((now - o.startMs) / DAY).toFixed(1)} of ${o.days} days`)
   // Build sessions are information, except Roman's rule of 18 November 2026: none may cost over $1 on the live server.
   for (const r of stats.runs) if (r.usd > SESSION_FAIL_USD + 1e-9) reasons.push(`a build session on ${r.projectId} cost $${r.usd.toFixed(2)}, over $${SESSION_FAIL_USD} (Roman's limit of 18 November)`)
@@ -444,10 +512,10 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
 
   const reportText = formatRunReport(report)
   writeFileSync(join(outDir, 'run-report.txt'), `${reportText}\n`)
-  const summary = summaryText({ o, from, to, pass, reasons, crashes, crashCount, railsBroken, report, capped, ticks, shots, stoppedEarly: now < endMs, monthCap, sessions })
+  const summary = summaryText({ o, from, to, pass, reasons, crashes, crashCount, railsBroken, report, capped, ticks, shots, stoppedEarly: now < endMs, monthCap, sessions, v5, roman: issues ? roman : null })
   const summaryPath = join(outDir, 'summary.md')
   writeFileSync(summaryPath, summary)
-  return { summaryPath, pass, reasons, sessions, crashes: crashCount, railsBroken, spentUsd: capped.spentUsd, stoppedAtCap: capped.reached, ticks, report }
+  return { summaryPath, pass, reasons, sessions, v5, issues, crashes: crashCount, railsBroken, spentUsd: capped.spentUsd, stoppedAtCap: capped.reached, ticks, report }
 }
 
 function listShots(dir: string, projectId: string): string[] {
@@ -475,6 +543,8 @@ interface SummaryInput {
   stoppedEarly: boolean
   monthCap: number
   sessions: SessionSummary | null
+  v5: boolean
+  roman: NonNullable<FastForwardOptions['roman']> | null
 }
 
 /** What the build worker's session handler did in the run. */
@@ -550,6 +620,8 @@ function summaryText(s: SummaryInput): string {
   out.push(`# Fast-forward: ${s.pass ? 'PASS' : 'FAIL'}`, '')
   out.push(`- Engine: ${s.o.engine}`)
   out.push(`- World: ${s.o.dir}`)
+  if (s.roman) out.push(`- Simulated Roman: ${s.roman.mode}; money: ${s.roman.money?.length ? s.roman.money.map((m) => `$${m.usd} on day ${m.day}`).join(', ') : 'none'}; hints: ${s.roman.hints?.length ?? 0}; a stranger comments and labels too`)
+  out.push(`- Rules: ${s.v5 ? "v5 (the world has v5 on: Opus allowed, spend judged over the whole run, sessions, proposals, field notes and map revisions count as made)" : 'as before v5 (the world has v5 off)'}`)
   out.push(`- Simulated: ${s.from} to ${s.to} (${s.o.days} days asked${s.stoppedEarly ? ', stopped early' : ''}), ${s.ticks} ticks`)
   out.push(`- Spent: $${s.capped.spentUsd.toFixed(3)} of a $${s.o.capUsd} cap${s.capped.refused ? ` (${s.capped.refused} calls refused at the cap)` : ''}; the daily pace is $${(s.monthCap / daysInMonth(s.from)).toFixed(2)}`)
   out.push('')
@@ -562,6 +634,10 @@ function summaryText(s: SummaryInput): string {
   for (const c of s.crashes) out.push(`- ${c.at}: ${c.message}`)
   out.push('', `## Rails broken: ${s.railsBroken.length}`, '')
   for (const x of s.railsBroken.slice(0, 20)) out.push(`- ${x}`)
+  if (r.quest?.rules) {
+    out.push('', `## The v5 rules: ${r.quest.rules.filter((x) => x.ok && !x.pending).length} kept, ${r.quest.rules.filter((x) => !x.ok).length} broken, ${r.quest.rules.filter((x) => x.pending).length} not judged`, '')
+    for (const x of r.quest.rules) out.push(`- ${x.pending ? 'not judged' : x.ok ? 'kept' : '**broken**'}: ${x.rule}${x.notes.length ? ` (${x.notes.slice(0, 3).join('; ')})` : ''}`)
+  }
   out.push('', '## Rejections and failures', '')
   out.push(`- Plans turned down: ${sum('planRejections')}`)
   out.push(`- Failed calls: ${sum('failedCalls')} (refused by the model: ${sum('refusals')})`)

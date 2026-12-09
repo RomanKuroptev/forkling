@@ -22,6 +22,8 @@ import { readWanderState } from '../web/wander-state.ts'
 import { makeAsk } from './ask.ts'
 import { readMindConfig } from './variety.ts'
 import type { Tick, TickDeps } from './context.ts'
+import { collect, V5_SYSTEM_BLOCKS } from './v5-seams.ts'
+import { readQuest } from '../proposals/quest-state.ts'
 
 /** The longest stretch of the body's time that one tick counts. */
 
@@ -63,6 +65,8 @@ export function createTick(dir: string, deps: TickDeps): Tick {
   }
 
   const mindConfig = readMindConfig(dir)
+  // Spec v5: the quest's files, read only while the switch is on (decided 1.1).
+  const quest = mindConfig.config.v5.on ? readQuest(dir) : null
   const t: Tick = {
     dir,
     deps,
@@ -74,7 +78,7 @@ export function createTick(dir: string, deps: TickDeps): Tick {
     tz,
     today,
     evening: eveningOf(tz, forkling.seed, nowMs),
-    notes: mindConfig.problem ? [mindConfig.problem] : [],
+    notes: [...(mindConfig.problem ? [mindConfig.problem] : []), ...(quest?.problems ?? [])],
     parts,
     calls: [...outside],
     attempts: outside.map((c) => ({ kind: c.kind, model: c.model, usd: c.usd, ok: true })),
@@ -131,7 +135,15 @@ export function createTick(dir: string, deps: TickDeps): Tick {
     page: w.page,
     pageWrite: null,
     beliefIds: new Set(liveBeliefs(w.beliefs).map((b) => b.id)),
-    system: buildSystem({ seed: w.seed, page: w.page, prices: livePrices(w.mindState.prices), tools: w.tools.tools, build: deps.sessions === true }),
+    system: buildSystem({
+      seed: w.seed,
+      page: w.page,
+      prices: livePrices(w.mindState.prices),
+      tools: w.tools.tools,
+      build: deps.sessions === true,
+      // Spec v5: the lanes' blocks, only while the switch is on (decided 1.1).
+      ...(mindConfig.config.v5.on ? { v5: { blocks: collect(V5_SYSTEM_BLOCKS, { deps, dir }) } } : {}),
+    }),
     prompt: undefined,
     ask: undefined as never,
 
@@ -155,6 +167,9 @@ export function createTick(dir: string, deps: TickDeps): Tick {
     planPage: false,
     journal: null,
     summaryNext: null,
+
+    quest: quest?.quest ?? null,
+    v5Writes: [],
   }
   t.ask = makeAsk(t)
   return t

@@ -321,6 +321,9 @@ export async function runProbe(req: ProbeRequest, launch: () => Promise<Browser>
   return { read, write, connect: connected, browser, uid: typeof process.getuid === 'function' ? process.getuid() : null, envNames: Object.keys(process.env).sort() }
 }
 
+/** A viewport side: a whole number of pixels from 1 to 2000. */
+const wholeSize = (n: unknown): boolean => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 2000
+
 /** What a request must look like. Checked by hand: this file may not import Zod. */
 export function parseRequest(text: string): RunnerRequest {
   const value = JSON.parse(text) as Record<string, unknown>
@@ -335,7 +338,7 @@ export function parseRequest(text: string): RunnerRequest {
     if (!files || typeof files !== 'object' || !Object.values(files).every((b) => typeof b === 'string')) throw new Error('bad files')
     if (typeof value.shell !== 'string' || typeof value.frame !== 'string' || typeof value.durationMs !== 'number') throw new Error('a bad page')
     if (value.durationMs < 0 || value.durationMs > 10_000) throw new Error('a bad watch time')
-    if (!viewport || typeof viewport.width !== 'number' || typeof viewport.height !== 'number') throw new Error('a bad viewport')
+    if (!viewport || !wholeSize(viewport.width) || !wholeSize(viewport.height)) throw new Error('a bad viewport')
     if (!Array.isArray(value.globals) || !value.globals.every((g) => Array.isArray(g) && g.length === 2 && strings(g))) throw new Error('bad globals')
     for (const [, global] of value.globals as [string, string][]) if (!/^[A-Za-z_$][\w$]*$/.test(global)) throw new Error('a bad global')
     return value as unknown as PageRequest
