@@ -11,7 +11,7 @@ import { knownAddress, questSources, type QuestSource } from './sources.ts'
 import { mapDue, latestTrialEnd, romanCommented } from './state.ts'
 import { updateProposal, updateProposalNow } from './steps.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
-import { clearTry, mayTry, recordQuestTry, useFetch, type TryRule } from './quest-mind.ts'
+import { clearQuestTry, mayTry, recordQuestTry, useFetch, type TryRule } from './quest-mind.ts'
 import { V5_PATHS } from '../world.ts'
 
 /** What the propose call answers (structured output). Plain strings, checked again by `Proposal` before anything is written. */
@@ -253,7 +253,7 @@ async function propose(t: Tick, step: PlanStep, index: number, known: Proposal |
   const result = await t.ask('propose', modelFor('propose', t.budget, t.credits), user, ProposeOutput, PROPOSE_MAX_TOKENS)
   if (!result) return
   const out = ProposeOutput.safeParse(result.parsed)
-  if (out.success) clearTry(t, 'propose')
+  if (out.success) clearQuestTry(t, 'propose')
   if (!out.success) {
     t.notes.push(`propose: no usable answer (stopped: ${result.stopReason ?? 'unknown'})`)
     return
@@ -286,7 +286,7 @@ async function scout(t: Tick, step: PlanStep, index: number): Promise<void> {
   const result = await t.ask('scout', modelFor('scout', t.budget, t.credits), user, ScoutOutput, SCOUT_MAX_TOKENS)
   if (!result) return
   const out = ScoutOutput.safeParse(result.parsed)
-  if (out.success) clearTry(t, 'scout')
+  if (out.success) clearQuestTry(t, 'scout')
   if (!out.success) {
     t.notes.push(`scout: no usable answer (stopped: ${result.stopReason ?? 'unknown'})`)
     return
