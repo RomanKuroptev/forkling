@@ -693,6 +693,8 @@ describe('the third look at #530 (the second safety review)', () => {
     expect(act(dir)).toMatchObject({ state: 'drafted', issue: null, checkedSha: a.sha256 })
     d.issues.openIssue = open
     await runActQueue(d)
+    expect(act(dir).issue).toBeNull() // the next open try waits a day
+    await runActQueue({ ...d, nowIso: new Date(Date.parse(NOW) + 24 * 3_600_000).toISOString() })
     expect(reads).toBe(1)
     expect(act(dir)).toMatchObject({ state: 'waiting', issue: 100 })
   })
@@ -926,5 +928,81 @@ describe('a paid check is tried once a day (decided 16.6)', () => {
     draft(dir)
     await runActQueue(deps(dir, { reader: async () => null }))
     expect(act(dir).checkTries).toBeUndefined()
+  })
+})
+
+describe('follow-ups of the fourth review of #530', () => {
+  const later = (hours: number) => new Date(Date.parse(NOW) + hours * 3_600_000).toISOString()
+
+  it('writes an open try before opening the issue, one a day, and fails the act after three', async () => {
+    const dir = world()
+    draft(dir)
+    const d = deps(dir)
+    const seen: (string[] | undefined)[] = []
+    d.issues.openIssue = async () => {
+      seen.push(act(dir).openTries)
+      throw new Error('a lost reply')
+    }
+    await runActQueue(d)
+    expect(seen).toEqual([[NOW]])
+    expect(act(dir)).toMatchObject({ state: 'drafted', issue: null, openTries: [NOW] })
+    await runActQueue({ ...d, nowIso: later(23) })
+    expect(seen).toHaveLength(1)
+    await runActQueue({ ...d, nowIso: later(24) })
+    await runActQueue({ ...d, nowIso: later(48) })
+    expect(seen).toHaveLength(3)
+    await runActQueue({ ...d, nowIso: later(72) })
+    expect(seen).toHaveLength(3)
+    expect(act(dir)).toMatchObject({ state: 'failed', reason: 'its issue could not be opened' })
+  })
+
+  it('refuses to run with an empty owner', async () => {
+    const dir = world()
+    draft(dir)
+    for (const owner of ['', '   ']) {
+      const d = deps(dir, { owner })
+      const result = await runActQueue(d)
+      expect(result.problems).toEqual(['the act queue has no owner login, so no act issue can be trusted; nothing was done'])
+      expect(d.issues.issues.size).toBe(0)
+      expect(act(dir).state).toBe('drafted')
+    }
+  })
+
+  it('sends nothing in a run that finds an unreadable act file, since the daily count cannot be trusted', async () => {
+    const dir = world()
+    draft(dir)
+    const d = deps(dir)
+    await runActQueue(d)
+    d.issues.label(100, { name: 'yes' })
+    writeFileSync(join(dir, 'acts/broken.json'), '{ not json')
+    await runActQueue(d)
+    expect(d.adapter.sent).toEqual([])
+    expect(JSON.parse(readFileSync(join(dir, 'acts/jam-1.json'), 'utf8')).state).toBe('approved')
+    rmSync(join(dir, 'acts/broken.json'))
+    await runActQueue(d)
+    expect(d.adapter.sent).toHaveLength(1)
+  })
+
+  it('reports an unreadable act file once a day, not every poll', async () => {
+    const dir = world()
+    draft(dir)
+    writeFileSync(join(dir, 'acts/broken.json'), '{ not json')
+    const d = deps(dir)
+    const msg = 'acts/broken.json: the file cannot be read as an act'
+    expect((await runActQueue(d)).problems).toEqual([msg])
+    expect((await runActQueue({ ...d, nowIso: later(1) })).problems).toEqual([])
+    expect((await runActQueue({ ...d, nowIso: later(24) })).problems).toEqual([msg])
+  })
+
+  it('recoverActs does not throw on one bad file and still recovers the others', async () => {
+    const dir = world()
+    draft(dir)
+    const d = deps(dir)
+    await runActQueue(d)
+    d.issues.label(100, { name: 'yes' })
+    await expect(runActQueue({ ...d, afterSendingCommitted: async () => { throw new Error('crash') } })).rejects.toThrow('crash')
+    writeFileSync(join(dir, 'acts/broken.json'), '{ not json')
+    expect(recoverActs(dir)).toEqual(['jam-1'])
+    expect(JSON.parse(readFileSync(join(dir, 'acts/jam-1.json'), 'utf8')).state).toBe('unknown')
   })
 })

@@ -13,6 +13,7 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 3. The act frame and powers, the tools check | `claude/v5-C-acts` | #527 | merged (second review passed) |
 | 3b. The act frame follow-up: hard links, the file read, granted at draft, the honesty read | `claude/v5-C-acts2` | #558 | merged |
 | 4. The act queue and the send | `claude/v5-C-send` | #530 | merged (fourth check passed) |
+| 4b. The queue follow-up: open tries, an empty owner, unreadable act files | `claude/v5-C-send2` | (this PR) | open |
 
 ## The Opus price (decided 9.2)
 
@@ -187,6 +188,7 @@ These must be done before Roman switches `v5.on` for Merge:
 - `Proposal.granted` (optional, up to 2 adapter ids), added in slice 3 for safety finding 4: the needs at Roman's yes. `formatProposal` leaves it out while it is unset, so older files read and write as before.
 - `SENDABLE_KEYS`, `SendableAct` and `sendableOf` in `acts.ts`: the fields an adapter is given and the hash covers.
 - `Act.sendingAt` (optional): when the act was set to `sending`; the daily limit counts by it.
+- `Act.openTries` (optional, up to 3 times): the tries to open the act's issue, written before each.
 - `Act.checkedSha` (optional): the hash the second reader passed, saved before the issue opens.
 - `Act.checkTries` (optional, up to 3 times): the second reader's tries, written before each call.
 
@@ -208,7 +210,8 @@ These must be done before Roman switches `v5.on` for Merge:
 - A send is never tried again. A refusal before sending fails the act; any other throw makes it `unknown`. Merge may draft a new act either way.
 - The daily limit counts `sending`, `sent` and `unknown` acts by `sendingAt`'s local date (an older act without it by its first result), in Europe/Stockholm when the world names no time zone.
 - The queue's lock file lives in the system's temp folder, named from the world's path, so it is never committed.
-- The second reader gets three tries per act, at least 24 hours apart.
-- An act file that cannot be read is reported in `problems` and left alone; the other acts go on.
+- The second reader gets three tries per act, at least 24 hours apart. Opening the act's issue gets the same: three tries, at least 24 hours apart, each written before the call, then the act fails ("its issue could not be opened"). The outbox commit for a linked file comes after the wait check, so a waiting act makes no commit.
+- An act file that cannot be read is left alone and reported in `problems` once a day per file (per server process); the other acts go on, but nothing is sent in that run, since the daily count cannot be trusted. `recoverActs` reads the files one at a time and skips a bad one.
+- The queue refuses to run with an empty or blank `owner`, and `issueShows` says `unknown` for one.
 - Two acts that claim the same issue are both failed: one of them was written by hand.
 - A file that is not UTF-8, or holds a NUL, is not read for `claimsHuman`: it is not words. UTF-16 (a byte-order mark, or a NUL in at least 60% of the odd or even bytes) is refused instead, unless the adapter carries binary files.

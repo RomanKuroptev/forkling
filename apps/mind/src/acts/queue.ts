@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { Act, isRunningTrial, localDateIn, MindConfig, sendableOf, type Powers, type Proposal } from '@forkling/schema'
 import { FORKLING_MARK, MERGE_WRITES, type IssueClient, type IssueLabel, type IssueState } from '../issues-types.ts'
 import { writeAct, writePowers } from '../tick/write.ts'
-import { readActs as readActsOrThrow, readPowers, readProposals, readTools, V5_PATHS } from '../world.ts'
+import { readPowers, readProposals, readTools, V5_PATHS } from '../world.ts'
 import { adapterKey, AdapterRefused, FRAME_LIMITS, v5OnIn, type Adapter, type Adapters, type OutboxFile } from './adapter.ts'
 import { asText } from './draft.ts'
 import { hashOf, readOutbox, type OutboxSnapshot } from './hash.ts'
@@ -53,6 +53,8 @@ export interface ActQueueDeps {
 
 /** The most tries of the second reader on one act (decided 16.6: one a day, a small total). */
 const CHECK_TRIES = 3
+/** The most tries to open one act's issue, a day apart like the reader's. */
+const OPEN_TRIES = 3
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const NEVER_AGAIN = 'the server stopped while sending; it is never sent again'
@@ -63,7 +65,10 @@ const MAYBE_SENT = 'the send may have gone out; it is never sent again'
  * It is never sent again. Returns the ids it changed.
  */
 export function recoverActs(dir: string): string[] {
-  const stuck = readActsOrThrow(dir).filter((a) => a.state === 'sending')
+  // One file at a time, so one bad file never keeps the others in `sending` (fourth review of #530).
+  const root = join(dir, 'acts')
+  const all = existsSync(root) ? readdirSync(root).filter((n) => n.endsWith('.json')).sort().map((n) => readActNow(dir, n.slice(0, -'.json'.length))) : []
+  const stuck = all.filter((a): a is Act => a !== null && a.state === 'sending')
   for (const a of stuck) writeAct(dir, { ...a, state: 'unknown', reason: NEVER_AGAIN })
   return stuck.map((a) => a.id)
 }
@@ -171,6 +176,7 @@ export type ActIssue = IssueState & { author?: string; body?: string }
  * the hash, never the rest of the body. `unknown` when the client gives no author or no body: then nothing sends (fail closed).
  */
 function issueShows(issue: ActIssue, act: Act, owner: string): 'yes' | 'no' | 'unknown' {
+  if (!owner.trim()) return 'unknown'
   if (typeof issue.body !== 'string' || typeof issue.author !== 'string') return 'unknown'
   if (issue.author.toLowerCase() !== owner.toLowerCase()) return 'no'
   const lines = issue.body.replace(/\r\n/g, '\n').split('\n')
@@ -212,6 +218,9 @@ function readActNow(dir: string, id: string): Act | null {
     return null
   }
 }
+
+/** When each unreadable act file was last reported, by world and file: once a day, not every poll. */
+const badFileReported = new Map<string, string>()
 
 /** One queue at a time in this process (safety review of #530). Only the server's loop runs the queue; this guards against overlap. */
 let running = false
@@ -283,6 +292,7 @@ class Stop extends Error {
  */
 export async function runActQueue(d: ActQueueDeps): Promise<{ changed: string[]; problems: string[]; busy?: QueueBusy }> {
   if (!v5OnIn(d.dir)) return { changed: [], problems: [] }
+  if (!d.owner.trim()) return { changed: [], problems: ['the act queue has no owner login, so no act issue can be trusted; nothing was done'] }
   if (running) return { changed: [], problems: [], busy: { pid: process.pid, ageSeconds: null } }
   running = true
   const lock = queueLockPath(d.dir)
@@ -304,8 +314,12 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
   const { withoutAsking, timezone } = readConfigAndZone(dir)
   const changed = new Set<string>()
   const problems: string[] = []
-  /** Every act file that parses. One that does not is left alone and reported once; it never stops the other acts. */
-  const reported = new Set<string>()
+  /**
+   * Every act file that parses. One that does not is left alone and reported once a day; it never stops the other acts, but while it
+   * is there nothing is sent, since the daily count cannot be trusted (fourth review of #530).
+   */
+  const today = localDateIn(timezone, Date.parse(d.nowIso))
+  let unreadable = false
   const readActs = (): Act[] => {
     const root = join(dir, 'acts')
     if (!existsSync(root)) return []
@@ -313,9 +327,13 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
     for (const name of readdirSync(root).filter((n) => n.endsWith('.json')).sort()) {
       const act = readActNow(dir, name.slice(0, -'.json'.length))
       if (act && `${act.id}.json` === name) out.push(act)
-      else if (!reported.has(name)) {
-        reported.add(name)
-        problems.push(`acts/${name}: the file cannot be read as an act`)
+      else {
+        unreadable = true
+        const key = `${resolve(dir)}|${name}`
+        if (badFileReported.get(key) !== today) {
+          badFileReported.set(key, today)
+          problems.push(`acts/${name}: the file cannot be read as an act`)
+        }
       }
     }
     return out
@@ -418,6 +436,14 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
           return
         }
         {
+          // Like the reader's tries: written first, a day apart and three in all, so a lost reply never opens issues for ever.
+          const opened = act.openTries ?? []
+          if (opened.length >= OPEN_TRIES) {
+            save({ ...act, state: 'failed', reason: 'its issue could not be opened' })
+            return
+          }
+          const lastOpen = opened.length > 0 ? Date.parse(opened[opened.length - 1]!) : Number.NaN
+          if (Number.isFinite(lastOpen) && Date.parse(d.nowIso) - lastOpen < DAY_MS) return
           const linked = snapshot.files.some((f) => !shownInline(snapshot.files).has(f.path))
           const sha = linked ? (await d.commit(`act: outbox of ${act.id}`)).sha : null
           const body = issueBody({ act, adapter, title: proposal.title, files: snapshot.files, withoutAsking: auto, sha, repoUrl: d.repoUrl })
@@ -425,6 +451,7 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
             save({ ...act, state: 'failed', reason: 'the act is too big to show on one issue' })
             return
           }
+          act = save({ ...act, openTries: [...opened, d.nowIso] })
           const { number } = await d.issues.openIssue({ kind: 'act', title: actIssueTitle(act), body })
           act = save({ ...act, issue: number })
         }
@@ -478,6 +505,7 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
     }
     const snapshot = snapshotFor(act)
     if (!snapshot) return outboxChanged(act)
+    if (unreadable) return
     if (usedToday(act.adapter) >= Math.min(adapter.limits.perDay, FRAME_LIMITS.perDay) || usedToday(null) >= FRAME_LIMITS.perDay) return
     // The switch and the engine's stop on act tools, again, right before sending.
     if (!v5OnIn(dir)) return
