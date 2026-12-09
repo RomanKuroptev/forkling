@@ -11,7 +11,7 @@ export function nowQuest(t: Tick): QuestSummary | null {
     return questSummary(
       {
         forkling: { dayOne: t.forkling.dayOne, timezone: t.tz },
-        credits: t.credits,
+        credits: 'v5' in t.credits ? t.credits.credits : t.credits,
         proposals: readProposals(t.dir),
         projects: readProjects(t.dir).projects,
         goals: { today: t.goals.today, now: t.goals.now },

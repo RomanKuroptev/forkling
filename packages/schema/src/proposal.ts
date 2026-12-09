@@ -77,6 +77,11 @@ export const Proposal = z
     facts: z.array(Fact).min(1).max(PROPOSAL_LIMITS.facts),
     /** Adapter ids it asks for. */
     needs: z.array(AdapterId).max(2).default([]),
+    /**
+     * The adapters Roman's yes granted (lane C, safety review of #527): the `needs` exactly as they stood when the yes was read. Written once,
+     * by the code that reads the yes, and never changed after; powers are granted from this, never from `needs`. Absent before a yes.
+     */
+    granted: z.array(AdapterId).max(2).optional(),
     /** The for-now rule it asks Roman to open, or null. */
     opens: z.string().min(1).max(140).nullable().default(null),
     state: ProposalState,
@@ -92,11 +97,9 @@ export const Proposal = z
     endReason: z.string().min(1).max(200).nullable().default(null),
     history: z.array(ProposalHistory).max(30).default([]),
     /** Roman's own comments on its issue, newest 20, kept as information (decided 3.2.11). Never shown on the site. */
-    comments: z.array(ProposalComment).max(20).default([]),
+    comments: z.array(ProposalComment).max(20).optional(),
     /** The hash of the text sent to Roman (`proposalHash`); his answer counts only while the proposal still has it. */
-    sentHash: Sha256.nullable().default(null),
-    /** The needs as they were when Roman said yes: the powers this trial grants (lane C reads these, not `needs`). */
-    grantedNeeds: z.array(AdapterId).max(2).nullable().default(null),
+    sentHash: Sha256.optional(),
   })
   .strict()
   .superRefine((p, ctx) => {
@@ -144,14 +147,14 @@ export const ProposalCheck = z
   .strict()
 export type ProposalCheck = z.infer<typeof ProposalCheck>
 
-const KEYS = ['id', 'title', 'want', 'need', 'risk', 'measure', 'facts', 'needs', 'opens', 'state', 'checks', 'issue', 'createdAt', 'sentAt', 'answeredAt', 'trial', 'review', 'endReason', 'history', 'comments', 'sentHash', 'grantedNeeds'] as const
+const KEYS = ['id', 'title', 'want', 'need', 'risk', 'measure', 'facts', 'needs', 'granted', 'opens', 'state', 'checks', 'issue', 'createdAt', 'sentAt', 'answeredAt', 'trial', 'review', 'endReason', 'history', 'comments', 'sentHash'] as const
 
 /**
  * The file: front matter of one JSON value per line, then the proposal in words for a person reading the repo. The body is made
  * from the front matter and is not read back.
  */
 export function formatProposal(p: Proposal): string {
-  const lines = KEYS.map((k) => `${k}: ${JSON.stringify(p[k])}`)
+  const lines = KEYS.filter((k) => p[k] !== undefined).map((k) => `${k}: ${JSON.stringify(p[k])}`)
   const facts = p.facts.map((f) => `- ${f.main ? '**Main claim:** ' : ''}${f.claim} ([source](${f.url}): "${f.quote}")`).join('\n')
   const body = `# ${p.title}\n\n**What I want to try and why.** ${p.want}\n\n**What I need.** ${p.need}\n\n**What could go wrong.** ${p.risk}\n\n**How we will know.** ${p.measure}\n\n## Facts\n\n${facts}\n`
   return `---\n${lines.join('\n')}\n---\n${body}`
