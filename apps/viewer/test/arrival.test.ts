@@ -46,9 +46,11 @@ describe('arrivalNear (spec v5 8.1)', () => {
     const front = cz + home.exterior.footprint[1] / 2
     const inside = { x: cx - 3, z: cz - 1 }
     const a = arrivalNear({ merge: inside, places, world, board })!
-    expect(a.x).toBeCloseTo(cx)
+    expect(Math.abs(a.x - cx)).toBeLessThan(1.25 - 0.3) // inside the door gap, a little to the side
     expect(a.z).toBeLessThan(front)
     expect(a.z).toBeGreaterThan(front - 0.8)
+    // Tilted down about 10 degrees, so a flat ceiling does not fill the frame.
+    expect(a.pitch).toBeCloseTo(-(10 * Math.PI) / 180)
     // Turned toward Merge, not straight along the door's axis: forward is [sin yaw, cos yaw].
     expect(Math.sin(a.yaw)).toBeLessThan(0)
     expect(Math.cos(a.yaw)).toBeLessThan(0)

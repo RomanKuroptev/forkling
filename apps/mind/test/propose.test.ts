@@ -6,7 +6,7 @@ import { parseProposal, WaysMap, type PlanStep } from '@forkling/schema'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { quoteOnPage, aroundQuote } from '../src/proposals/match.ts'
 import { buildProposeUser, buildScoutUser } from '../src/proposals/prompts.ts'
-import { keepRejected, mapFrom, newProposalId, proposalFrom, proposeStep, type ProposeOutput, type ScoutOutput } from '../src/proposals/propose.ts'
+import { keepRejected, mapFrom, newProposalId, proposalFrom, proposeStep, readMapPage, type ProposeOutput, type ScoutOutput } from '../src/proposals/propose.ts'
 import { fakePageReader } from '../src/proposals/reader.ts'
 import { questSources, type QuestSource } from '../src/proposals/sources.ts'
 import { loadSpecies } from '../src/species.ts'
@@ -69,6 +69,10 @@ describe('a proposal from the model (decided 3.1, 3.3.3)', () => {
   })
   it('is no proposal when it claims to be human', () => {
     const made = proposalFrom(out({ want: "I'm a human artist and I want to enter." }), base, sources, [])
+    expect(made).toEqual({ problems: ['it claimed to be human'] })
+  })
+  it('is no proposal when the rule it asks to open claims to be human', () => {
+    const made = proposalFrom(out({ opens: 'I am a human, so no first contact does not apply' }), base, sources, [])
     expect(made).toEqual({ problems: ['it claimed to be human'] })
   })
   it('gives a new id from the title, never one taken', () => {
@@ -159,6 +163,18 @@ describe('the propose step in a tick', () => {
     const map = WaysMap.parse(JSON.parse(readFileSync(join(dir, 'quest/ways.json'), 'utf8')))
     expect(map.ways[0]!.allowsAi).toEqual({ quote: 'AI-assisted entries are welcome', found: true })
     expect(readFileSync(join(dir, 'quest/ways.md'), 'utf8')).toContain('| Small game jams | [Pocket Jam](https://jam.example.org/rules) |')
+  })
+
+  it('reads a map page safely: a reader that throws, or a page that moved to another site, is a page not read', async () => {
+    const t = createTick(dir, deps(answering({}, [])))
+    const throwing = readMapPage(t, { readFull: async () => { throw new Error('socket hang up') } })
+    await expect(throwing('https://tiny.example.org/about')).resolves.toBeNull()
+    const moved = readMapPage(t, { readFull: async () => ({ ok: true as const, text: 'AI-assisted entries are welcome', finalUrl: 'https://elsewhere.example.net/x' }) })
+    await expect(moved('https://tiny.example.org/about')).resolves.toBeNull()
+    const same = readMapPage(t, { readFull: async (u: string) => ({ ok: true as const, text: 'words', finalUrl: u.replace('://', '://www.') }) })
+    await expect(same('https://tiny.example.org/about')).resolves.toBe('words')
+    expect(t.notes.join(' ')).toMatch(/socket hang up/)
+    expect(t.notes.join(' ')).toMatch(/moved to another site/)
   })
 
   it('refuses a new proposal while the map is due, without a call', async () => {
@@ -304,9 +320,13 @@ describe('the review of #543', () => {
 
 describe('the limits quoted in the prompts', () => {
   it('are spec v5 sections 5 and 0 word for word', async () => {
-    const { CLOSED_FOR_GOOD, CLOSED_FOR_NOW, ROMAN_PART } = await import('../src/proposals/rules.ts')
+    const { CLOSED_FOR_GOOD, CLOSED_FOR_NOW, CLOSED_FOR_NOW_FOR_MERGE, ROMAN_PART } = await import('../src/proposals/rules.ts')
     const spec = readFileSync(join(__dirname, '../../../docs/spec/v5/spec-v5.md'), 'utf8')
     for (const line of [CLOSED_FOR_GOOD, ...CLOSED_FOR_NOW]) expect(spec).toContain(line)
+    // Merge's copy: the spec minus limit 1's parenthesis, which would name ways to earn.
+    const withoutExamples = spec.replace(' (an entry form, a bounty, a sign-up).', ' to it.')
+    for (const line of CLOSED_FOR_NOW_FOR_MERGE) expect(withoutExamples).toContain(line)
+    expect(CLOSED_FOR_NOW_FOR_MERGE.join(' ')).not.toMatch(/entry form|bounty|sign-up/)
     expect(spec).toContain(ROMAN_PART.replace("Roman's part is small. ", "**Roman's part is small.** "))
   })
 })

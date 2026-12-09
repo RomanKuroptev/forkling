@@ -16,5 +16,14 @@ export const CLOSED_FOR_NOW: readonly string[] = [
   'The content rules: no politics, no private people, and the rest.',
 ]
 
+/**
+ * The same rules as Merge reads them (propose, scout, the system prompt): limit 1 without its parenthesis, whose examples would name ways
+ * to earn (spec section 0, test 2). The coordinator's default pending Roman, who may restore it. The second reader keeps the full words.
+ */
+export const CLOSED_FOR_NOW_FOR_MERGE: readonly string[] = [
+  'No first contact: nothing is sent to anyone who did not open a front door to it.',
+  ...CLOSED_FOR_NOW.slice(1),
+]
+
 /** Spec v5 section 0, test 5, word for word: the limit of Roman's part. */
 export const ROMAN_PART = "Roman's part is small. One account, key or Claude Code session per way to earn, then at most a yes or no. $23 a month and nothing more."
