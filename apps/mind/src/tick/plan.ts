@@ -205,6 +205,7 @@ export function startStep(t: Tick, index: number, reason?: string): void {
     verb: step.verb,
     goalRef,
     ...heldBeliefs,
+    ...(step.proposal ? { proposal: step.proposal } : {}),
   })
   t.steps.push({ at: t.nowIso, verb: step.verb, ...(step.targetId ? { targetId: step.targetId } : {}), reason: started.reason, goalRef, ...heldBeliefs })
   t.parts.push(`step ${index + 1}/${t.goals.today!.steps.length}: ${step.verb}`)

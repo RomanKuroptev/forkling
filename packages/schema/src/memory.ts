@@ -32,6 +32,8 @@ export const StreamEntry = z.object({
   engine: z.boolean().optional(),
   /** On a thought entry: how surprising the current step is, 0 to 10. */
   surprise: z.number().int().min(0).max(10).optional(),
+  /** On a v5 step entry: the proposal the step serves, so a trial's steps are counted from this field and never from text (lane B). */
+  proposal: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/).optional(),
 })
 export type StreamEntry = z.infer<typeof StreamEntry>
 

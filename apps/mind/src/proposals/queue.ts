@@ -61,7 +61,8 @@ export function applyAnswer(p: Proposal, label: { name: string; at: string }, no
     case 'later':
       return { ...withState(p, nowIso, 'later', 'Roman said later'), answeredAt: label.at }
     case 'kept':
-      return { ...withState(p, nowIso, 'kept', 'Roman kept it: another 30 days'), trial: { startedOn: today, endsOn: addDays(today, PROPOSAL_LIMITS.trialDays) } }
+      // The review is cleared: a written review on a running trial means one not yet posted (trials.ts).
+      return { ...withState(p, nowIso, 'kept', 'Roman kept it: another 30 days'), review: null, trial: { startedOn: today, endsOn: addDays(today, PROPOSAL_LIMITS.trialDays) } }
     case 'dropped':
       return { ...withState(p, nowIso, 'dropped', 'Roman dropped it'), endReason: 'Roman dropped it after the review' }
     default:

@@ -109,10 +109,18 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - **Open question for the coordinator:** a checked proposal whose second reader said `return` stays `checked` and is not sent (the review of #542, item 5). Decided 3.2.2 lets only code's three reasons send one back, so such a proposal waits until Merge revises it. Merge is not told yet; say whether it should be.
 - A label counts only when the owner set it after the proposal was sent (or, for `kept` and `dropped`, after the review). A revision of a proposal Roman has already seen goes onto its issue as a comment, not as a new issue.
 - The issue body opens with what Roman needs to see first: a rule it asks to open, statements no page supports, more than one setup, what it leaves out about his part, a measure that cannot be counted, and facts that could not be checked. Then come the proposal, a mark for each fact, and the second reader's verdict.
-- A step that carries a proposal id adds `(for proposal <id>)` to its stream line, so the review can count the trial's steps. The evidence is counted by code: the steps by verb, its projects' sessions in the trial, its acts, the money booked to it, and Roman's comments. The review is at most 200 words, posted as a marked comment on the trial's issue.
+- A step that carries a proposal id writes it in its stream entry's `proposal` field (an optional field added to `StreamEntry`), and the review counts the trial's steps from that field only. The words `(for proposal <id>)` stay in the line for the reader. The evidence is counted by code from the local day the trial started: the steps by verb, its projects' sessions, its acts, the money booked to it, and Roman's comments.
+- **The day-30 review, after the review of #547:**
+  - The review is written with one call. It is tried once a day and three times in all, and each try is booked in `MindState.quest.tries` before the call. After three failures, code writes the review from the evidence alone.
+  - The review is stored on the proposal with the state still `trial` or `kept`. Code's evidence lines are appended to it.
+  - Then it is posted on the issue as a marked comment, with what each label does to the powers by name. Only a post that went through moves the state to `review` and starts the 7 days. A failed post is retried every 5 minutes, with no new call.
+  - A `kept` label clears the review and sets `trial` to today plus 30 days, so the next review comes 30 days later.
+  - Merge cannot end a trial while it is in `review`.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
 
 ## Schema additions
+
+- `StreamEntry.proposal` (optional, a proposal id): the proposal a v5 step serves (#547).
 
 All are optional and additive, so an existing world and the three sample worlds parse unchanged. Lane S is finished, so lane B adds its own fields (the coordinator's word).
 
