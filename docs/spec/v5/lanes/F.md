@@ -41,3 +41,7 @@
 
 - Night sessions in v4: nothing stops a build session from running model turns while Merge is asleep. There is no asleep check in `apps/mind/src/build-worker.ts` (the job loop in `tick`, about lines 90 to 125), `apps/mind/src/builds/session-job.ts` (the handler) or the turn loop in `apps/mind/src/builds/session.ts` (`while (!finish)`, about line 333). A session the `build` verb queued while awake can run up to 90 minutes into the night, and a pending job is picked up at any hour. Under v5 this is fixed by #536. For v4 it is Roman's decision.
 - Spend lost when a session throws in v4: in `session-job.ts` a session that throws after some model turns has never booked those turns (the handler returned no `calls`). Under v5 the handler now returns `calls` on a throw, so the spend is booked; with v5 off it is as it was. Whether to fix it for v4 is for the coordinator.
+
+## A fix in the live engine (not behind v5.on)
+
+- `settleJobs` (`tick/jobs.ts`) rebooked old build results once there were more than 100: `mind.jobs.seen` keeps the last 100 ids, but `readResults` reads every `mind/builds/*.result.json` and nothing deletes them. Fixed with a watermark, `mind.jobs.seenUntil` (optional): when ids are cut from `seen`, it becomes the newest `at` among them, and a result with `at` at or before it is seen. A state with no `seenUntil` behaves as before. Limit: a result that arrives with exactly the same `at` as the watermark, and an id not in `seen`, would count as seen (times are in milliseconds, so this needs two results in the same millisecond across the cut).

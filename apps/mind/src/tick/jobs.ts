@@ -47,7 +47,10 @@ function settleSession(t: Tick, r: JobResult): void {
 export function settleJobs(t: Tick): void {
   const jobs = t.mind.jobs ?? { seen: [], pending: [] }
   const seen = new Set(jobs.seen)
-  const fresh = readResults(t.dir).filter((r) => !seen.has(r.id))
+  // `seen` keeps the last 100 ids and the result files are never deleted, so a result older than the cut is told by its time: at or before `seenUntil` it is seen.
+  const until = jobs.seenUntil ? Date.parse(jobs.seenUntil) : Number.NEGATIVE_INFINITY
+  const results = readResults(t.dir)
+  const fresh = results.filter((r) => !seen.has(r.id) && !(Date.parse(r.at) <= until))
   if (fresh.length === 0) return
   for (const r of fresh) {
     for (const call of r.calls) {
@@ -66,6 +69,13 @@ export function settleJobs(t: Tick): void {
     if (t.mind.jobWants && r.id in t.mind.jobWants) delete t.mind.jobWants[r.id]
     jobs.seen.push(r.id)
     jobs.pending.push({ id: r.id, text: clampText(text, 300) })
+  }
+  // The ids cut here move the watermark to the newest of their times, so they are never taken for new.
+  const cut = new Set(jobs.seen.slice(0, -MAX_SEEN))
+  if (cut.size > 0) {
+    const times = results.filter((r) => cut.has(r.id)).map((r) => Date.parse(r.at))
+    const newest = Math.max(until, ...times)
+    if (Number.isFinite(newest)) jobs.seenUntil = new Date(newest).toISOString()
   }
   jobs.seen = jobs.seen.slice(-MAX_SEEN)
   jobs.pending = jobs.pending.slice(-MAX_PENDING)

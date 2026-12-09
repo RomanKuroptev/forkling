@@ -144,7 +144,7 @@ export const MindState = z.object({
   /** When Merge put works away in the last 7 days (spec 9.9: at most 2 a week). */
   retirements: z.array(Timestamp).max(10).optional(),
   /** Results of the build worker the mind has booked (`seen`), and the ones it has not yet answered with a decide call (`pending`, spec 2.3). */
-  jobs: z.object({ seen: z.array(z.string().max(80)).max(100).default([]), pending: z.array(z.object({ id: z.string().max(80), text: z.string().max(300) })).max(10).default([]) }).optional(),
+  jobs: z.object({ seen: z.array(z.string().max(80)).max(100).default([]), /** The newest `at` among the results cut from `seen`: a result with `at` at or before it is seen. Absent in a state written before the watermark. */ seenUntil: Timestamp.optional(), pending: z.array(z.object({ id: z.string().max(80), text: z.string().max(300) })).max(10).default([]) }).optional(),
   /** The last 3 wake-day snapshots of the strong interests (spec 2.5), newest last. */
   wakeTop: z.array(WakeSnapshot).max(3).optional(),
   /** The top 5 interests when Merge woke on a local date: a trip that starts from a page matching none of them is a stranger start (audit 17 Nov). */
