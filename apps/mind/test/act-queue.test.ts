@@ -61,7 +61,7 @@ function draft(dir: string, text = 'A small toy, made by Merge (an AI).', adapte
   return r.act
 }
 
-type FakeIssues = IssueClient & { issues: Map<number, IssueState & { title: string; body: string; kind: string }>; posted: { number: number; body: string }[]; label(number: number, l: Partial<IssueLabel> & { name: string }): void }
+type FakeIssues = IssueClient & { issues: Map<number, IssueState & { title: string; body: string; kind: string; author: string }>; posted: { number: number; body: string }[]; label(number: number, l: Partial<IssueLabel> & { name: string }): void }
 
 function fakeIssues(): FakeIssues {
   const issues: FakeIssues['issues'] = new Map()
@@ -75,7 +75,7 @@ function fakeIssues(): FakeIssues {
     },
     openIssue: async ({ kind, title, body }) => {
       const number = next++
-      issues.set(number, { number, open: true, locked: false, labels: [{ name: kind, by: 'server', byOwner: true, at: NOW }], comments: [], title, body, kind })
+      issues.set(number, { number, open: true, locked: false, labels: [{ name: kind, by: 'server', byOwner: true, at: NOW }], comments: [], title, body, kind, author: 'RomanKuroptev' })
       return { number, url: `https://github.com/x/y/issues/${number}` }
     },
     lockIssue: async (n) => {
@@ -106,6 +106,7 @@ function deps(dir: string, over: Partial<ActQueueDeps> = {}): ActQueueDeps & { i
       return { sha: 'c0ffee' }
     },
     repoUrl: 'https://github.com/owner/world',
+    owner: 'RomanKuroptev',
     env: {},
     ...over,
     adapter,
@@ -622,7 +623,7 @@ describe('the safety review of #530', () => {
 describe('the third look at #530 (the second safety review)', () => {
   const write = (dir: string, a: Act) => writeFileSync(join(dir, `acts/${a.id}.json`), JSON.stringify(a))
   const yesIssue = (d: ReturnType<typeof deps>, number: number, body: string) => {
-    d.issues.issues.set(number, { number, open: true, locked: true, labels: [{ name: 'yes', by: 'RomanKuroptev', byOwner: true, at: NOW }], comments: [], title: 'Try jam', body, kind: 'proposal' })
+    d.issues.issues.set(number, { number, open: true, locked: true, labels: [{ name: 'yes', by: 'RomanKuroptev', byOwner: true, at: NOW }], comments: [], title: 'Try jam', body, kind: 'proposal', author: 'RomanKuroptev' })
   }
 
   it('never sends an act pointed at the proposal\'s issue, and never skips the second reader', async () => {
@@ -696,22 +697,94 @@ describe('the third look at #530 (the second safety review)', () => {
     expect(act(dir)).toMatchObject({ state: 'waiting', issue: 100 })
   })
 
-  it('finds again an issue opened by a run that stopped before saving its number', async () => {
+  it('never adopts an issue a stranger opened, even one that copies the act issue exactly', async () => {
+    const dir = world()
+    const a = draft(dir)
+    const d = deps(dir)
+    const body = [MERGE_WRITES, '', `What would be sent has the sha256 \`${a.sha256}\`.`, '', 'Something harmless.', '', FORKLING_MARK].join('\n')
+    d.issues.issues.set(300, { number: 300, open: true, locked: true, labels: [{ name: 'yes', by: 'RomanKuroptev', byOwner: true, at: NOW }], comments: [], title: `Act ${a.id}: fake for the trial jam`, body, kind: 'act', author: 'stranger' })
+    writeFileSync(join(dir, 'acts/jam-1.json'), JSON.stringify({ ...a, issue: 300, checkedSha: a.sha256, state: 'approved' }))
+    await runActQueue(d)
+    expect(d.adapter.sent).toEqual([])
+    expect(act(dir)).toMatchObject({ state: 'failed', reason: 'its issue shows another act' })
+  })
+
+  it('reads the hash only on the line right after the first, and holds while the client gives no author', async () => {
+    const dir = world()
+    const a = draft(dir)
+    const d = deps(dir)
+    const elsewhere = [MERGE_WRITES, '', 'Something harmless.', '', `What would be sent has the sha256 \`${a.sha256}\`.`, '', FORKLING_MARK].join('\n')
+    d.issues.issues.set(301, { number: 301, open: true, locked: true, labels: [{ name: 'yes', by: 'RomanKuroptev', byOwner: true, at: NOW }], comments: [], title: 'x', body: elsewhere, kind: 'act', author: 'RomanKuroptev' })
+    writeFileSync(join(dir, 'acts/jam-1.json'), JSON.stringify({ ...a, issue: 301, checkedSha: a.sha256, state: 'approved' }))
+    await runActQueue(d)
+    expect(d.adapter.sent).toEqual([])
+    expect(act(dir).state).toBe('failed')
+
+    const dir2 = world()
+    draft(dir2)
+    const d2 = deps(dir2)
+    await runActQueue(d2)
+    d2.issues.label(100, { name: 'yes' })
+    const read = d2.issues.readIssue
+    d2.issues.readIssue = async (n) => {
+      const { author: _author, ...rest } = (await read(n)) as IssueState & { author?: string }
+      return rest
+    }
+    await runActQueue(d2)
+    expect(d2.adapter.sent).toEqual([])
+    expect(act(dir2).state).toBe('waiting')
+  })
+
+  it('sends nothing when the approved act file was edited with its sha256 left alone', async () => {
     const dir = world()
     draft(dir)
     const d = deps(dir)
-    const open = d.issues.openIssue
-    d.issues.openIssue = async (args) => {
-      await open(args)
-      throw new Error('the connection dropped')
+    await runActQueue(d)
+    d.issues.label(100, { name: 'yes' })
+    const read = d.issues.readIssue
+    d.issues.readIssue = async (n) => {
+      const issue = await read(n)
+      const a = act(dir)
+      if (a.state === 'waiting') writeFileSync(join(dir, 'acts/jam-1.json'), JSON.stringify({ ...a, targets: [{ place: 'elsewhere', text: 'not what Roman saw' }] }))
+      return issue
     }
     await runActQueue(d)
-    expect(act(dir).issue).toBeNull()
-    d.issues.openIssue = open
-    const found = async (start: string) => [...d.issues.issues.values()].find((i) => i.open && i.title.startsWith(start))?.number ?? null
-    await runActQueue({ ...d, findOpenIssue: found })
-    expect(d.issues.issues.size).toBe(1)
-    expect(act(dir)).toMatchObject({ state: 'waiting', issue: 100 })
+    expect(d.adapter.sent).toEqual([])
+    expect(act(dir).state).toBe('failed')
+  })
+
+  it('reports an act file it cannot read, and goes on with the others', async () => {
+    const dir = world()
+    draft(dir)
+    writeFileSync(join(dir, 'acts/broken.json'), '{ not json')
+    const d = deps(dir)
+    const result = await runActQueue(d)
+    expect(result.problems).toEqual(['acts/broken.json: the file cannot be read as an act'])
+    expect(JSON.parse(readFileSync(join(dir, 'acts/jam-1.json'), 'utf8')).state).toBe('waiting')
+  })
+
+  it('checks the power before the paid reader and before an issue opens', async () => {
+    const dir = world()
+    draft(dir)
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal(proposal('jam', 'dropped')))
+    let reads = 0
+    const d = deps(dir, { reader: async () => (reads++, { verdict: 'send', why: 'ok' }) })
+    await runActQueue(d)
+    expect(reads).toBe(0)
+    expect(d.issues.issues.size).toBe(0)
+    expect(act(dir)).toMatchObject({ state: 'failed', reason: 'the power is no longer granted' })
+  })
+
+  it('tries the reader again only 24 hours after the last try', async () => {
+    const dir = world()
+    const b = draft(dir)
+    writeFileSync(join(dir, 'acts/jam-1.json'), JSON.stringify({ ...b, checkTries: ['2026-12-09T22:00:00.000Z'] }))
+    let reads = 0
+    const counting: ActReader = async () => (reads++, null)
+    await runActQueue(deps(dir, { reader: counting, nowIso: '2026-12-10T21:59:00.000Z' }))
+    expect(reads).toBe(0)
+    await runActQueue(deps(dir, { reader: counting, nowIso: '2026-12-10T22:00:00.000Z' }))
+    expect(reads).toBe(1)
   })
 
   it('never sends for a trial that was dropped, even before powers.json is synced', async () => {
@@ -782,8 +855,9 @@ describe('the third look at #530 (the second safety review)', () => {
     const body = d.issues.issues.get(100)!.body
     const lines = body.split('\n')
     expect(lines[0]).toBe(MERGE_WRITES)
-    expect(lines[2]).toBe('A yes sends 1 file and the text below through the `fake` adapter to:')
-    expect(lines.slice(3, 6)).toEqual(['```text', 'jam-page', '```'])
+    expect(lines[2]).toMatch(/^What would be sent has the sha256 `[a-f0-9]{64}`\.$/)
+    expect(lines[4]).toBe('A yes sends 1 file and the text below through the `fake` adapter to:')
+    expect(lines.slice(5, 8)).toEqual(['```text', 'jam-page', '```'])
     expect(body).toContain('<U+202E>gnp.exe<U+200B>')
     expect(body).not.toContain(rlo)
     expect(body).not.toContain(zw)
@@ -811,7 +885,7 @@ describe('the third look at #530 (the second safety review)', () => {
     const lock = queueLockPath(dir)
     writeFileSync(lock, String(process.pid))
     try {
-      expect(await runActQueue(d)).toMatchObject({ busy: true })
+      expect(await runActQueue(d)).toMatchObject({ busy: { pid: process.pid, ageSeconds: expect.any(Number) } })
       expect(act(dir).state).toBe('drafted')
     } finally {
       rmSync(lock, { force: true })
