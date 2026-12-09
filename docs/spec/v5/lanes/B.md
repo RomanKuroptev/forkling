@@ -166,6 +166,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - Then it is posted on the issue as a marked comment, with what each label does to the powers by name. Only a post that went through moves the state to `review` and starts the 7 days. A failed post is retried every 5 minutes, with no new call.
   - A `kept` label clears the review and sets `trial` to today plus 30 days, so the next review comes 30 days later.
   - Merge cannot end a trial while it is in `review`.
+  - After the merge with #542 and #545: the review's try is booked on disk at once (`recordQuestTry`); the question names only the powers in `granted` (none when absent), never `needs`; the post is built by `bodyOf`, with the title and the review as code parts; failed posts are retried under one poll entry, `trialpost`, for all trials.
 
 ## Schema additions
 
