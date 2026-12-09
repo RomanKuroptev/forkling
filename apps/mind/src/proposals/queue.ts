@@ -53,6 +53,18 @@ export function answerLabel(issue: IssueState, state: ProposalState, since: stri
   return null
 }
 
+/**
+ * Roman's `dropped` on a running trial or a kept one, at any poll (the coordinator's decision for Roman's control): the owner's
+ * newest `dropped` set after the proposal was sent and newer than his newest `kept`. Null when there is none.
+ */
+export function droppedDuringTrial(issue: IssueState, p: Proposal): { name: string; at: string } | null {
+  const after = p.sentAt ? Date.parse(p.sentAt) : -Infinity
+  const newest = (name: string) => ownerLabels(issue).filter((l) => l.name === name && Date.parse(l.at) > after).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0]
+  const dropped = newest('dropped')
+  const kept = newest('kept')
+  return dropped && (!kept || Date.parse(dropped.at) > Date.parse(kept.at)) ? { name: dropped.name, at: dropped.at } : null
+}
+
 /** What a label does to a proposal (decided 3.2.6 to 3.2.9). `today` is the local date the trial starts on. */
 export function applyAnswer(p: Proposal, label: { name: string; at: string }, nowIso: string, today: string): Proposal {
   switch (label.name) {
@@ -67,7 +79,7 @@ export function applyAnswer(p: Proposal, label: { name: string; at: string }, no
       // The review is cleared: a written review on a running trial means one not yet posted (trials.ts).
       return { ...withState(p, nowIso, 'kept', 'Roman kept it: another 30 days'), review: null, trial: { startedOn: today, endsOn: addDays(today, PROPOSAL_LIMITS.trialDays) } }
     case 'dropped':
-      return { ...withState(p, nowIso, 'dropped', 'Roman dropped it'), endReason: 'Roman dropped it after the review' }
+      return { ...withState(p, nowIso, 'dropped', 'Roman dropped it'), endReason: p.state === 'review' ? 'Roman dropped it after the review' : 'Roman dropped it during the trial' }
     default:
       return p
   }
@@ -245,10 +257,12 @@ async function readAnswer(t: Tick, issues: IssueClient, p: Proposal): Promise<vo
   const comments = ownerComments(issue).map((c) => ({ id: c.id, at: c.at, text: clampText(c.body.trim(), 1000) })).filter((c) => c.text)
   let next = keepComments(p, comments)
   const since = p.state === 'review' ? (p.history.filter((h) => h.state === 'review').at(-1)?.at ?? null) : p.sentAt
-  const label = p.state === 'waiting' || p.state === 'review' ? answerLabel(issue, p.state, since) : null
+  const label = p.state === 'waiting' || p.state === 'review' ? answerLabel(issue, p.state, since) : p.state === 'trial' || p.state === 'kept' ? droppedDuringTrial(issue, p) : null
   if (label) {
     const hash = proposalHash(p)
-    if (!p.sentHash || hash !== p.sentHash || posted !== hashLine(p.sentHash)) {
+    // Ending a trial and its powers is always Roman's to do; only a yes or a later binds to the version he saw.
+    const stops = label.name === 'dropped' || label.name === 'no'
+    if (!stops && (!p.sentHash || hash !== p.sentHash || posted !== hashLine(p.sentHash))) {
       // A yes binds only the version Roman saw.
       t.notes.push(`issues: ${label.name} on ${p.id} not applied: the proposal is not the version on its issue`)
     } else {

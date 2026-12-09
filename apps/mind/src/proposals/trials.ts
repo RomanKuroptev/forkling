@@ -14,7 +14,7 @@ import { rememberScored } from '../tick/importance.ts'
 import { readActs } from '../world.ts'
 import { mayTry, pollDue, recordQuestTry, triesSpent, type TryRule } from './quest-mind.ts'
 import { DAY_MS } from './state.ts'
-import { updateProposal } from './steps.ts'
+import { updateProposalNow } from './steps.ts'
 
 /**
  * Trials (spec v5 3.5, decided 3.2.9): on day 30 a review call (Opus, `trialreview`) writes what happened against the proposal's own
@@ -90,7 +90,7 @@ export function evidenceLines(e: TrialEvidence): string[] {
   const steps = Object.entries(e.steps)
   return [
     `days: ${e.days}`,
-    `steps taken for it: ${steps.length > 0 ? steps.map(([verb, n]) => `${verb} ${n}`).join(', ') : 'none'}`,
+    `steps Merge marked for it: ${steps.length > 0 ? steps.map(([verb, n]) => `${verb} ${n}`).join(', ') : 'none'}`,
     `projects: ${e.projects.length > 0 ? e.projects.map((pr) => `${clampText(pr.name, 60)} (${pr.sessions} sessions)`).join(', ') : 'none'}`,
     `acts: ${e.acts.length > 0 ? e.acts.map((a) => `${a.id} ${a.state}${a.results > 0 ? ` (${a.results} sent)` : ''}`).join(', ') : 'none'}`,
     `money booked for it: $${e.money.earnedUsd.toFixed(2)} earned, $${e.money.spentUsd.toFixed(2)} spent`,
@@ -107,6 +107,7 @@ const POST_RETRY_MS = 5 * 60_000
 const TRIAL_REVIEW_MAX_TOKENS = 6000
 /** One try a day, three in all (the reviews' shared rule); after that code writes the review from the evidence alone. */
 export const TRIAL_REVIEW_TRIES: TryRule = { perDay: 1, total: 3, waitMs: 0 }
+const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
 const tryKey = (p: Proposal) => `trialreview:${p.id}:${p.trial?.startedOn ?? ''}`
 
 /** The trial review's prompt (spec v5 3.5.2). The evidence is counted by code; names, captions and Roman's words are data. */
@@ -145,11 +146,13 @@ export function reviewQuestion(p: Proposal): string {
 }
 
 /**
- * The day-30 review, once a tick, while awake. In order, each step only after the one before it is on disk:
- * 1. the review is written (one call; one try a day, three in all, booked before the call; then code's review from the evidence)
- *    and stored on the proposal, with the state still a running trial;
+ * The day-30 review, once a tick, while awake. In order, each written to disk at once, before the next (decided 16.6, 16.7):
+ * 1. the try is booked on disk; the review is written (one call; one try a day, three in all; then code's review from the evidence)
+ *    and stored on the proposal on disk, with the state still a running trial;
  * 2. it is posted on the issue, with the question; a failed post is tried again on later ticks, with no new call;
- * 3. only then the state is `review`, and the 7 days start.
+ * 3. only then the state is `review` (on disk at once), and the 7 days start.
+ * A review that never reaches Roman (no issue, no client, a post that keeps failing) ends the trial once its 7 days have also passed:
+ * its powers never outlive the time Roman had to answer.
  */
 export async function trialReviewStep(t: Tick): Promise<void> {
   if (!t.quest || t.asleep) return
@@ -158,13 +161,21 @@ export async function trialReviewStep(t: Tick): Promise<void> {
   const mayPost = () => (postDue ??= pollDue(t, 'trialpost', POST_RETRY_MS))
   for (const p of t.quest.proposals) {
     if (!reviewDue(p, t.today)) continue
+    if (p.trial && addDays(p.trial.endsOn, PROPOSAL_LIMITS.noAnswerDays) < t.today) {
+      const ended = { ...p, state: 'ended' as const, endReason: 'its review could not reach Roman', history: [...p.history, { at: t.nowIso, state: 'ended' as const, reason: 'its review could not reach Roman, so the trial ended' }].slice(-30) }
+      updateProposalNow(t, ended)
+      rememberScored(t, { at: t.nowIso, kind: 'event', text: `My trial "${clampText(p.title, 60)}" ended: its review could not reach Roman, so its powers go.`, verb: 'propose' }, 'requestAnswered')
+      t.justNow.push(`My trial "${clampText(p.title, 60)}" ended: its review could not reach Roman.`)
+      continue
+    }
     const evidence = trialEvidence(t, p)
     let review = p.review
     if (review === null) {
       const written = await writeReview(t, p, evidence)
       if (written === null) continue
       review = clampText([written, '', '**What the engine counted:**', ...evidenceLines(evidence).map((l) => `- ${l}`)].join('\n'), 2000)
-      updateProposal(t, { ...p, review })
+      // What the paid call produced reaches disk at once.
+      updateProposalNow(t, { ...p, review })
       t.justNow.push(`My trial "${clampText(p.title, 60)}" reached day ${PROPOSAL_LIMITS.trialDays}. I wrote its review for Roman.`)
     }
     await postReview(t, { ...p, review }, review, mayPost)
@@ -181,8 +192,9 @@ async function writeReview(t: Tick, p: Proposal, evidence: TrialEvidence): Promi
   const out = result ? TrialReviewOutput.safeParse(result.parsed) : null
   const text = out?.success ? out.data.review.trim().split(/\s+/).slice(0, REVIEW_WORDS + 20).join(' ') : ''
   if (!text) {
-    t.notes.push(`trialreview ${p.id}: no usable answer (stopped: ${result?.stopReason ?? 'no call'}); tried again tomorrow`)
-    return triesSpent(t, key, TRIAL_REVIEW_TRIES) ? codeReview() : null
+    const spent = triesSpent(t, key, TRIAL_REVIEW_TRIES)
+    t.notes.push(`trialreview ${p.id}: no usable answer (stopped: ${result?.stopReason ?? 'no call'}); ${spent ? 'the review is written from what the engine counted' : 'tried again tomorrow'}`)
+    return spent ? codeReview() : null
   }
   return text
 }
@@ -197,14 +209,15 @@ async function postReview(t: Tick, p: Proposal, review: string, mayPost: () => b
   // A post that failed is tried again at most every 5 minutes, with no new call.
   if (!mayPost()) return
   try {
-    // Code's words as text; the title and the review (a model's words, with code's counts) as code parts, shown raw in a fence.
-    const body = bodyOf([{ text: `**Day ${PROPOSAL_LIMITS.trialDays}: the review of my trial**` }, { code: p.title }, { code: review }, { text: reviewQuestion(p) }], `review:${p.id}`)
+    // Code's own lines as fixed parts; the title and the review (a model's words, with code's counts) as code parts, shown raw in a fence.
+    const body = bodyOf([{ fixed: `### Day ${PROPOSAL_LIMITS.trialDays}: the review of my trial` }, { code: p.title }, { code: review }, { fixed: reviewQuestion(p) }], `review:${p.id}`)
     await issues.comment(p.issue, body)
   } catch (e) {
     t.notes.push(`trialreview ${p.id}: the review could not be posted yet (${clampText(e instanceof Error ? e.message : String(e), 120)}); tried again next tick`)
     return
   }
-  updateProposal(t, { ...p, state: 'review', history: [...p.history, { at: t.nowIso, state: 'review' as const, reason: `day ${PROPOSAL_LIMITS.trialDays}: the review is with Roman` }].slice(-30) })
+  // The fact that it was posted reaches disk at once: a later failure in the tick never posts it again.
+  updateProposalNow(t, { ...p, state: 'review', history: [...p.history, { at: t.nowIso, state: 'review' as const, reason: `day ${PROPOSAL_LIMITS.trialDays}: the review is with Roman` }].slice(-30) })
   rememberScored(t, { at: t.nowIso, kind: 'event', text: `I sent Roman the review of my trial "${clampText(p.title, 60)}".`, verb: 'propose' }, 'requestAnswered')
   t.justNow.push(`The review of my trial "${clampText(p.title, 60)}" is with Roman; he keeps it or drops it.`)
   t.parts.push(`reviewed trial ${p.id}`)

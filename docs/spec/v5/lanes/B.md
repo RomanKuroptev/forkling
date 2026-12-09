@@ -166,6 +166,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - A `kept` label clears the review and sets `trial` to today plus 30 days, so the next review comes 30 days later.
   - Merge cannot end a trial while it is in `review`.
   - After the merge with #542 and #545: the review's try is booked on disk at once (`recordQuestTry`); the question names only the powers in `granted` (none when absent), never `needs`; the post is built by `bodyOf`, with the title and the review as code parts; failed posts are retried under one poll entry, `trialpost`, for all trials.
+  - **After the second review of #547:** the try is on disk before the call; the review is on the proposal on disk as soon as it is written (`updateProposalNow`), and the `review` state as soon as the post went through, so a later failure never calls or posts again. A review that cannot reach Roman (no issue, no client, a post that keeps failing) ends the trial, and its powers, once its end day plus `noAnswerDays` has passed. The owner's `dropped` on a trial's issue ends it at any poll, in `trial` and `kept` too (a `dropped` newer than the last `kept`), and needs no hash match: stopping is always Roman's. The evidence line reads "steps Merge marked for it". The post's own lines are `fixed` parts.
 
 ## Schema additions
 
