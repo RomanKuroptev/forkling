@@ -178,6 +178,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - Hints are the owner's comments on the issue labelled `hints`, one per comment id. A comment edited later is not read again. They are passed on only while Merge is awake, at most 3 in any 7 days. The answer is cut to its first 60 words. If it cannot be posted, it is not kept, so the plan check asks for it again. A `reply` on `hint:<id>` is routed in `landMindStep` to `t.pendingHint`, and `tick/notes.ts` is unchanged.
 
 - **Hints, after the review of #549:**
+  - The reply's try is booked on disk before the call (`hint:<id>`) and cleared only once the answer is posted and kept; after nothing usable or a failed post, an hour's wait, at most 3 a day. The post is built by `bodyOf`, with Roman's hint and the answer as code parts.
   - The poll time is in `MindState.quest.polls.hints`.
   - A hint not yet passed on whose comment is gone is dropped.
   - The reply call is given Merge's own stream lines since the hint was passed on, as a data block. It may say what it checked only from those lines.

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { Hint, HINT_LIMITS, hintTarget, Hints, parseHintTarget, type PlanStep } from '@forkling/schema'
 import { clampText } from '../decision.ts'
 import { claimsHuman, wordCount } from '../honesty.ts'
-import { markedBody, ownerComments } from '../issues.ts'
+import { bodyOf, ownerComments } from '../issues.ts'
 import type { IssueClient } from '../issues-types.ts'
 import { defang } from '../prompts/shared.ts'
 import type { UserBlock } from '../prompts.ts'
@@ -11,7 +11,7 @@ import type { Tick } from '../tick/context.ts'
 import { rememberScored } from '../tick/importance.ts'
 import { readStream } from '../stream.ts'
 import { V5_PATHS } from '../world.ts'
-import { pollDue } from './quest-mind.ts'
+import { clearQuestTry, mayTry, pollDue, recordQuestTry, type TryRule } from './quest-mind.ts'
 import { DAY_MS } from './state.ts'
 
 /**
@@ -138,6 +138,9 @@ export function landHintReply(t: Tick, pending: { step: PlanStep; index: number 
 
 const firstWords = (text: string, n: number) => text.trim().split(/\s+/).slice(0, n).join(' ')
 
+/** The hint reply's call: after one with nothing usable (or a post that failed), an hour's wait and at most 3 a day. */
+export const HINT_REPLY_TRIES: TryRule = { perDay: 3, total: 1000, waitMs: 3_600_000 }
+
 /** The hint's answer: one Haiku call (decided 9), posted on the hints issue, kept in `mind/hints.json`. */
 export async function hintReplyStep(t: Tick): Promise<void> {
   const pending = t.pendingHint
@@ -149,6 +152,13 @@ export async function hintReplyStep(t: Tick): Promise<void> {
     t.notes.push(`reply: there is no waiting hint ${pending.step.targetId ?? ''}, so it rested`)
     return
   }
+  // The try is booked on disk before the call and cleared only once the answer is posted and kept: a failed call or post waits an hour.
+  const key = `hint:${hint.id}`
+  if (!mayTry(t, key, HINT_REPLY_TRIES)) {
+    t.notes.push(`hint ${hint.id}: the last try gave nothing usable; it waits before the next`)
+    return
+  }
+  recordQuestTry(t, key, HINT_REPLY_TRIES)
   const result = await t.ask('reply', 'claude-haiku-5-5', buildHintReplyUser(hint, pending.step.reason, linesSince(t, hint.passedAt!)), HintAnswer, HINT_REPLY_MAX_TOKENS)
   if (!result) return
   const out = HintAnswer.safeParse(result.parsed)
@@ -168,8 +178,14 @@ export async function hintReplyStep(t: Tick): Promise<void> {
   if (issues) {
     try {
       const { number } = await issues.pinned('hints')
-      // markedBody defangs everything, Roman's quoted hint and the model's answer alike.
-      await issues.comment(number, markedBody(`Answer to the hint of ${localDate(t.tz, Date.parse(hint.at))}:\n\n> ${hint.text.replace(/\n+/g, ' ')}\n\n${answer}`))
+      // Code's words as text; Roman's hint and the model's answer as code parts, shown raw in a fence.
+      const body = bodyOf([
+        { text: `Answer to the hint of ${localDate(t.tz, Date.parse(hint.at))}. The hint:` },
+        { code: hint.text },
+        { text: 'My answer:' },
+        { code: answer },
+      ])
+      await issues.comment(number, body)
     } catch (e) {
       // Kept unanswered, so the plan check asks for it again.
       t.notes.push(`hint ${hint.id}: the answer could not be posted (${clampText(e instanceof Error ? e.message : String(e), 120)})`)
@@ -177,6 +193,7 @@ export async function hintReplyStep(t: Tick): Promise<void> {
     }
   }
   saveHints(t, answered.data)
+  clearQuestTry(t, key)
   t.remember.push({ at: t.nowIso, kind: 'event', text: `I answered Roman's hint: ${clampText(answer, 160)}`, verb: 'reply', goalRef: `today:${pending.index}` })
   t.justNow.push(`I answered Roman's hint (${wordCount(answer)} words).`)
   t.parts.push(`answered hint ${hint.id}`)

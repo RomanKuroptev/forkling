@@ -89,9 +89,9 @@ describe('field notes and hints', () => {
     expect([...ctx.from]).toEqual(['small-thing', 'ways'])
     expect([...fieldNotesContext({ notes: [], proposals: [], ways: null, nowMs: NOW }).from]).toEqual([])
   })
-  it('names the hints waiting and those overdue after 48 hours', () => {
+  it('names the hints waiting and those overdue after 72 hours (HINT_LIMITS.dueHours)', () => {
     const hints = [
-      { id: 1, at: '2026-12-07T10:00:00Z', text: 'An idea.', passedAt: '2026-12-08T11:00:00Z', answer: null, answeredAt: null },
+      { id: 1, at: '2026-12-07T10:00:00Z', text: 'An idea.', passedAt: '2026-12-07T11:00:00Z', answer: null, answeredAt: null },
       { id: 2, at: '2026-12-09T10:00:00Z', text: 'Another.', passedAt: '2026-12-10T09:00:00Z', answer: null, answeredAt: null },
       { id: 3, at: '2026-12-09T10:00:00Z', text: 'Answered.', passedAt: '2026-12-09T11:00:00Z', answer: 'I checked.', answeredAt: '2026-12-09T12:00:00Z' },
       { id: 4, at: '2026-12-10T10:00:00Z', text: 'Not passed on yet.', passedAt: null, answer: null, answeredAt: null },

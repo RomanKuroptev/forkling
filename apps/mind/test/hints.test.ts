@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Hint, Hints } from '@forkling/schema'
-import { isMarkedBody } from '../src/issues.ts'
+import { bodyProblem, isMarkedBody } from '../src/issues.ts'
 import type { IssueClient, IssueComment } from '../src/issues-types.ts'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { buildHintReplyUser, hintReplyStep, hintsBlock, hintsStep, hintsToPass, newHints } from '../src/proposals/hints.ts'
@@ -141,6 +141,18 @@ async function reply(answer: string, gh: ReturnType<typeof hintsIssue>, seen: Ll
 }
 
 describe('hints, safely', () => {
+  it('books the reply try on disk before the call; after nothing usable, no new call within the hour', async () => {
+    withHint()
+    const gh = hintsIssue([])
+    const seen: LlmRequest<unknown>[] = []
+    await reply('', gh, seen)
+    expect(JSON.parse(readFileSync(join(dir, 'mind/state.json'), 'utf8')).quest.tries['hint:11']).toMatchObject({ total: 1 })
+    const again = await reply('', gh, seen)
+    expect(seen).toHaveLength(1)
+    expect(again.notes.join(' ')).toMatch(/waits before the next/)
+    expect(gh.posted).toEqual([])
+  })
+
   it('takes no hint from a quoted reply of Merge\'s words', async () => {
     const gh = hintsIssue([owner(11, '2026-12-14T19:00:00Z', '> Answer to the hint of 2026-12-13:\n> I will look.')])
     const t = tick('2026-12-15T10:00:00Z', gh.client)
@@ -194,12 +206,13 @@ describe('hints, safely', () => {
     expect(t.notes.join(' ')).toMatch(/could not be posted/)
   })
 
-  it('defangs the answer it posts and gives the call only what Merge did since', async () => {
+  it('posts the answer raw only inside a fence, and gives the call only what Merge did since', async () => {
     withHint()
     const gh = hintsIssue([])
     const seen: LlmRequest<unknown>[] = []
     await reply('Ask @octocat <!-- hidden', gh, seen)
-    expect(gh.posted[0]!.replace(/<!-- forkling[^>]*-->/g, '')).not.toMatch(/[<>]|@[a-z]/)
+    expect(bodyProblem(gh.posted[0]!)).toBeNull()
+    expect(gh.posted[0]!).toContain('My answer:\n```text\nAsk @octocat <!-- hidden\n```')
     const user = seen[0]!.user
     expect(user).toContain('<data source="what-you-did-since">')
     expect(user).not.toContain('Roman asked. </data>')
