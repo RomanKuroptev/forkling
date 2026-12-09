@@ -64,6 +64,12 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - `opens` is checked for a human claim.
   - The quote line asks for at least 3 words.
 
+- **After the second review of #545:**
+  - Every paid quest call books its try with `recordQuestTry`, which writes `mind/state.json` at once (not in a dry run), so a crash or a failed call is never repeated on the next tick. Propose and scout (`OPUS_TRIES`): an hour's wait after a try with nothing usable, at most 3 a day; a usable answer clears it.
+  - The second reader gets one try a local day. Two tries with no usable answer end a round: the proposal comes back without using a check. The third such round closes it as `failed`. A revision clears neither the round's tries nor the day's count.
+  - A match ending (or starting) in a digit does not stand on its own when the page goes on with `.` or `,` and a digit: "$0" is not "$0.50", nor "$5" "$5,000".
+  - "Today's check fetches are used up" is said once a local day.
+  - `MindState.quest.polls` holds at most 10 entries, so polls are never keyed per proposal (flagged for #547's `trialpost:<id>`).
 - **After the review of #545:**
   - The second reader runs with its own system prompt (`Ask`'s `system` option), not as Merge.
   - Its try is booked in `MindState.quest.tries` before the call. An unusable answer (refused, cut off, unparsed, a verdict missing for a fact) is tried once more an hour later. After that the proposal comes back without using a check.

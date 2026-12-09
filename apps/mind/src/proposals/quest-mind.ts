@@ -1,5 +1,7 @@
 import { QuestMindState, type QuestTry } from '@forkling/schema'
 import type { Tick } from '../tick/context.ts'
+import { writeJson } from '../world.ts'
+import { localDate } from '@forkling/sim'
 
 /**
  * The quest's clocks and counts in `mind/state.json` (`MindState.quest`), so a restart forgets nothing: the polls, the day's check
@@ -72,6 +74,31 @@ export function recordTry(t: Pick<Tick, 'mind' | 'today' | 'nowMs' | 'nowIso'>, 
   if (!old && keys.length >= 200) delete q.tries[keys.sort((a, b) => q.tries[a]!.lastAt.localeCompare(q.tries[b]!.lastAt))[0]!]
   q.tries[key] = next
   return next
+}
+
+/**
+ * `recordTry`, then `mind/state.json` written at once (not in a dry run), so a call that throws or a process that dies before the
+ * tick's own write still leaves the try booked. Every paid quest call books its try with this (the review of #545).
+ */
+export function recordQuestTry(t: Pick<Tick, 'mind' | 'today' | 'nowMs' | 'nowIso' | 'dir' | 'deps'>, key: string, rule: TryRule): QuestTry {
+  const tr = recordTry(t, key, rule)
+  if (!t.deps.dryRun) writeJson(t.dir, 'mind/state.json', t.mind)
+  return tr
+}
+
+/** Ends a round of tries under `key`: its total starts again, but the day's count and the wait stay, so a revision buys no extra try. */
+export function endRound(t: Pick<Tick, 'mind'>, key: string): void {
+  const tr = questMind(t).tries[key]
+  if (tr) questMind(t).tries[key] = { ...tr, total: 0 }
+}
+
+/** True at most once a local day for `name` (a wait that would otherwise be said every tick). One poll entry per name. */
+export function onceADay(t: Pick<Tick, 'mind' | 'today' | 'nowIso' | 'tz'>, name: string): boolean {
+  const q = questMind(t)
+  const last = q.polls[name]
+  if (last && localDate(t.tz, Date.parse(last)) === t.today) return false
+  q.polls[name] = t.nowIso
+  return true
 }
 
 /** Forgets the tries under `key` (the call gave a usable answer, or what it was for is gone). */

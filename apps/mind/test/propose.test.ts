@@ -282,6 +282,27 @@ describe('the review of #543', () => {
     }
   })
 
+  it('books its try on disk before the call; with nothing usable it waits an hour, and makes at most 3 a day', async () => {
+    cpSync(sampleWorldDir('day-7'), dir, { recursive: true, force: true })
+    let calls = 0
+    const llm: LlmClient = { ...noBatch, complete: async () => (calls++, { parsed: null, stopReason: 'refusal' as const, usage: { input: 3000, cacheRead: 0, cacheWrite: 0, output: 10 } }) }
+    const at = async (iso: string) => {
+      const t = createTick(dir, deps(llm, { now: new Date(iso) }))
+      t.pendingPropose = { step: step('ways'), index: 0 }
+      await proposeStep(t)
+      // No tick write: the try must already be on disk.
+      return t
+    }
+    await at('2026-12-16T10:00:00+01:00')
+    expect(JSON.parse(readFileSync(join(dir, 'mind/state.json'), 'utf8')).quest.tries.scout).toMatchObject({ total: 1 })
+    await at('2026-12-16T10:30:00+01:00')
+    expect(calls).toBe(1)
+    for (const h of ['11', '12', '13', '14']) await at(`2026-12-16T${h}:01:00+01:00`)
+    expect(calls).toBe(3)
+    await at('2026-12-17T10:00:00+01:00')
+    expect(calls).toBe(4)
+  })
+
   it('refuses a new proposal while one waits for Roman, without a call', async () => {
     cpSync(sampleWorldDir('day-7'), dir, { recursive: true, force: true })
     const seen: LlmRequest<unknown>[] = []
