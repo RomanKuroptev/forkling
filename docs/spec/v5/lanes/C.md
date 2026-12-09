@@ -9,8 +9,8 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | #513 | merged |
 | 2. The ledger issue and the money in health | `claude/v5-C-ledger` | #522 | merged |
 | 2b. The ledger follow-up: credits remember their issue, the temporary file, the quote reply | `claude/v5-C-ledger2` | #544 | merged |
-| 3. The act frame and powers, the tools check | `claude/v5-C-acts` | #527 | safety findings 1 to 5 fixed; waiting for the review again |
-| 4. The act queue and the send | `claude/v5-C-send` | #530 (stacked on #527) | safety findings 6 to 15 fixed; waiting for the review again and the prompt review of the actcheck wording |
+| 3. The act frame and powers, the tools check | `claude/v5-C-acts` | #527 | merged (second review passed) |
+| 4. The act queue and the send | `claude/v5-C-send` | #530 | the second review's four must-fixes and extras fixed; waiting for the third review and the prompt review of the actcheck wording |
 
 ## The Opus price (decided 9.2)
 
