@@ -17,7 +17,8 @@ export function updateProposal(t: Tick, p: Proposal): void {
  * later; a trial in review with no label for 7 days ends. Merge is told in its next prompt and the stream keeps it.
  */
 export function proposalClockStep(t: Tick): void {
-  if (!t.quest) return
+  // A tick that could not read Roman's answers leaves the clock alone: an API failure must never turn a yes into a later.
+  if (!t.quest || t.quest.answersUnread) return
   for (const p of t.quest.proposals) {
     const change = clockChange(p, t.nowMs)
     if (!change) continue

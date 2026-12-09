@@ -12,6 +12,7 @@ import { readTrailsSince } from '../web/wander-state.ts'
 import type { Tick } from './context.ts'
 import { placeIds } from './plan.ts'
 import { failWant } from './wants.ts'
+import { fieldNoteStep } from '../proposals/fieldnotes.ts'
 import { landHintReply } from '../proposals/hints.ts'
 
 export const isMindVerb = (verb: string): boolean => (MIND_VERBS as readonly string[]).includes(verb)
@@ -54,6 +55,11 @@ export function landMindStep(t: Tick, step: PlanStep, index: number): void {
     // Spec v5: a reply to `hint:<id>` answers Roman's hint, not a note (decided 4.3.3).
     if (landHintReply(t, { step, index })) return
     t.pendingReply = { step, index }
+    return
+  }
+  // Spec v5: a propose step (only a v5 plan has one) is written after the step is applied (`proposeStep`).
+  if (step.verb === 'propose') {
+    t.pendingPropose = { step, index }
     return
   }
   // A build step's session reports by itself when it ends (`settleJobs`), which also closes the step.
@@ -154,6 +160,8 @@ export async function noteStep(t: Tick): Promise<void> {
   const pending = t.pendingNote
   if (!pending) return
   const { step } = pending
+  // Spec v5: a field note is a write step of its own kind (decided 4.2), only in a v5 plan.
+  if (step.kind === 'fieldnote' && t.quest) return fieldNoteStep(t, pending)
   const recent = recentTitles(t.dir)
   const target = step.targetId ?? null
   // What it read about the target: the trails of the last 3 days, and any trip made in this tick.

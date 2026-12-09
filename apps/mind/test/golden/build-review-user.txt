@@ -1,0 +1,14 @@
+## The plan
+Make a pool that fills.
+
+## Its files in src/
+- index.html (300 bytes)
+- main.js (1200 bytes)
+
+## Files changed in this session
+<data source="project-files">
+--- main.js
+const pool = 3
+</data>
+
+The pictures above are the page after the session, and the page after the session before it.
