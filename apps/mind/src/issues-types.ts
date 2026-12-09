@@ -66,7 +66,7 @@ export interface IssueClient {
    */
   readIssue(number: number): Promise<IssueState>
   /**
-   * Adds a comment; the body must be built by `bodyOf` (or `markedBody`): `MERGE_WRITES` first, the mark last, text defanged, code fenced.
+   * Adds a comment; the body must be built by `bodyOf` (or `markedBody`): `MERGE_WRITES` first, the mark last, text parts plain text, code fenced, fixed parts code-written only.
    * At most 40 comments and 10 issues a local day, rebuilt from GitHub on the day's first post; past it the client throws
    * `PostingLimitReached` and posts nothing. Returns the comment id.
    */
