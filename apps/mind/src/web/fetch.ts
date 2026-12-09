@@ -210,11 +210,13 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
   const reading = shared.reading
   /** A robots.txt status that means "no rules": 404, and on the open web also 410 (decided 7.6). */
   const noRobots = (status: number | undefined) => status === 404 || (open !== undefined && status === 410)
-  const keepRobots = (host: string, txt: string) => {
+  /** Stores a host's parsed robots.txt as the newest, keeping at most `MAX_ROBOTS` hosts (the oldest go). */
+  const storeRobots = (host: string, parsed: ParsedRobots) => {
     robots.delete(host)
-    robots.set(host, { parsed: parseRobots(txt), at: now() })
+    robots.set(host, { parsed, at: now() })
     while (robots.size > MAX_ROBOTS) robots.delete(robots.keys().next().value!)
   }
+  const keepRobots = (host: string, txt: string) => storeRobots(host, parseRobots(txt))
 
   const note = (url: string, outcome: string) => log.push({ at: new Date(now()).toISOString(), url, host: hostOf(url), outcome })
 
@@ -264,10 +266,7 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
     } catch (error) {
       if (robotsHost && error instanceof WebError && noRobots(error.status)) keepRobots(robotsHost, '')
       // A robots.txt over the 2 MB body cap is never parsed, cut or whole: it is over a cap, so the host is not read.
-      if (robotsHost && error instanceof WebError && error.code === 'too-big') {
-        robots.delete(robotsHost)
-        robots.set(robotsHost, { parsed: { overflow: true }, at: now() })
-      }
+      if (robotsHost && error instanceof WebError && error.code === 'too-big') storeRobots(robotsHost, { overflow: true })
       throw error
     }
   }

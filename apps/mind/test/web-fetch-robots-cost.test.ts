@@ -34,6 +34,15 @@ describe('a hostile robots.txt through the fetcher', () => {
     expect(fetcher.log.at(-1)?.outcome).toBe('robots-too-big')
   })
 
+  it('hosts refused for a too-big robots.txt are kept within the same 500-host bound as the rest', async () => {
+    const shared = createSharedWebState()
+    const fetchImpl: FetchImpl = async () => new Response('x', { status: 200, headers: { 'content-length': String(3 * 1024 * 1024) } })
+    const fetcher = createFetcher({ fetchImpl, unpinnedForTests: true, resolver: async () => ['93.184.215.14'], shared, open: { blocklist: [] }, sleep: async () => {} })
+    for (let i = 0; i < 510; i++) await fetcher.text(`https://h${i}.example.com/a`).catch(() => null)
+    expect(shared.robots.size).toBe(500)
+    expect(shared.robots.get('h509.example.com')?.parsed).toEqual({ overflow: true })
+  })
+
   it('a large robots.txt within the caps costs under 100 ms a check, redirects included', async () => {
     // 4,000 rules: 400 with a `*` (the most allowed is 500), the rest prefixes.
     const rules = Array.from({ length: 4_000 }, (_, i) => (i < 400 ? `Disallow: /private/${i}/*.php$` : `Disallow: /private/${i}/`)).join('\n')
