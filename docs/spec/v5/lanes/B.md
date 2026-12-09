@@ -8,14 +8,14 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 |---|---|---|---|
 | 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | #516 | merged |
 | 1. The issue client | `claude/v5-B-issues` | #521 | merged |
-| 2. Proposal states and the plan context | `claude/v5-B-states` | | open |
+| 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
 | 3. The propose step and the map | | | |
 | 4. The fact check and the second reader | | | |
 | 5. The issue queue | | | |
 | 6. Trials | | | |
 | 7. Field notes | | | |
 | 8. Roman's hints | | | |
-| 9. The purpose in the system prompt | | | |
+| 9. The purpose in the system prompt | `claude/v5-B-purpose` | | open, Roman reviews the purpose |
 
 Slice 2a went first because lanes A, C and F wait on its seams.
 
@@ -32,6 +32,11 @@ Everything is in `apps/mind/src/tick/v5-seams.ts`. It runs only while `mind/conf
 
 While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step then also has `plain`, `proposal`, `kind` and `query`, each nullable. `planStepFrom` copies them into the plan step, and `startStep` copies `plain` into the intention. While v5 is off, the answer is `Decision`, word for word.
 
+## Gates before v5 goes on
+
+- v5 must not go on before the fact check (#545) and lane C's actcheck (#530) are merged. The purpose prompt tells Merge that the second reader checks every proposal and act, and that has to be true first.
+- The issue client's safety fixes (#554) must be merged first too, because the queue, hints and trials post through it.
+
 ## Needs from other lanes
 
 - Lane S (asked through the coordinator): `Proposal.comments` (Roman's own comments from the issue, data for Merge) and `MindState.quest` (`polledAt`, `checkDay`, `checkFetches`). Until `comments` exists, `romanCommented` is always false, so a waiting proposal cannot be revised yet.
@@ -40,6 +45,21 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - Lane C: the `Adapter` type.
 
 ## Chosen by lane B
+
+- **The purpose, after the review of #550:**
+  - Each granted power is said as it stands: "granted to you for a trial", or "granted to you and kept by Roman after its trial".
+  - Its acts either wait for Roman's yes, or, for an adapter in `actsWithoutAsking`, "Roman lets its acts go without asking him each time; code sends them".
+  - The propose verb's map line says "the ways you found that could pay you, where each is, what it allows and what it would need from Roman". It does not say "places", because places are Merge's rooms in this prompt.
+  - The purpose paragraph is unchanged until Roman answers.
+- **Lane F's lines (slice 9):**
+  - `proposals/quest-day.ts`, in `V5_USER_BLOCKS`, for the decide and morning calls only:
+    - "It is day N." from `dayNumber(forkling.dayOne, today)`;
+    - when `goals.long.project` is set: "Your big work is <name> (id <id>). On a day when the rent has no next step, it is the next step." The name comes from the project, otherwise the id.
+  - In the morning, the newest note in `mind/reviews/` if it is at most 4 days old:
+    - a `## What you noted at your last review (<date>)` heading (`UserBlock.heading`, new);
+    - the note as a data block, cut to 150 words;
+    - "This is your own note to yourself, written hard on purpose."
+  - The system prompt's `plain` line is lane F's wording, followed by a line for `proposal`.
 
 - The registries live in `tick/v5-seams.ts` rather than inline in `tick.ts`. `tick.ts` calls `runV5(t, V5_INTAKE)` and `runV5(t, V5_WORK)`.
 - A user block's tag is lowercase letters and dashes, at most 40 characters. A block with any other tag, or with no lines, is left out.
@@ -53,4 +73,5 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The day's slots (one proposal and one map revision a day) are counted from the propose steps started today and from the files (a draft or a map written today), whichever is more. This needs no new state.
 - `searchAvailable` is true when `deps.search` is set and fewer than 20 searches are in today's search file. Lane A may narrow it ("search is off").
 - The loop passes its clock to the tick as `deps.clock`. The quest prefixes (`proposals/`, `quest/`, `fieldnotes/`, `acts/`, `outbox/`) count as something Merge made, for the loop's quick commit.
+- With v5 on, the system prompt drops "nobody gives you goals". It adds "## Your purpose" after "Your world", the `propose` verb, a field-note sentence on `write`, a hint sentence on `reply`, and a line about the plain line. Then come two blocks: "What stays closed" (spec section 5, word for word, tested against the spec file) and the three lists of spec 4.2. An adapter "exists" when the engine has it in `deps.adapters`. A power is granted while `mind/powers.json` holds it in `trial` or `kept`. Lane A's line for a wander's `query` is not in it yet.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.

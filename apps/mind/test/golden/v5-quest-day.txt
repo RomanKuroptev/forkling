@@ -1,0 +1,11 @@
+
+<quest-day>
+It is day 20.
+Your big work is Tide atlas (id tide-atlas). On a day when the rent has no next step, it is the next step.
+</quest-day>
+
+## What you noted at your last review (2026-12-28)
+<data source="your-last-review">
+I said I would finish the title screen. I did not. Tomorrow, the title screen first.
+</data>
+This is your own note to yourself, written hard on purpose.
