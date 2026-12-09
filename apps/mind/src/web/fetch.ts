@@ -2,7 +2,7 @@ import { checkHost, systemResolver, type CheckedAddress, type Resolver } from '.
 import { hostRule, isAllowed, USER_AGENT, type HostRule, type ReadVerb } from './allowlist.ts'
 import { normalHost, openUrlProblem, stripTracking } from './blocklist.ts'
 import { pinnedFetch } from './pinned.ts'
-import { robotsAllows, robotsAllowsOpen, slimRobots } from './robots.ts'
+import { parsedAllows, parsedAllowsOpen, parseRobots, type ParsedRobots } from './robots.ts'
 
 /** The most one response may be, in bytes (spec 6.2). */
 export const MAX_BYTES = 2 * 1024 * 1024
@@ -43,7 +43,7 @@ export interface FetchLine {
   host: string
   /**
    * `ok`, `redirect`, `not-allowed`, `paused`, `timeout`, `network`, `too-big`, `http-<status>`, `robots-disallowed` (the
-   * host's robots.txt says no) or `robots-unreachable` (its robots.txt could not be read).
+   * host's robots.txt says no), `robots-unreachable` (its robots.txt could not be read) or `robots-too-big` (it is over a cap, so the host is not read).
    */
   outcome: string
 }
@@ -95,8 +95,9 @@ export interface OpenWeb {
 /** What open fetchers share in one process: each host's last request (so the gap holds across fetchers and ticks) and its robots.txt. */
 export interface SharedWebState {
   lastAt: Map<string, number>
-  robots: Map<string, { txt: string; at: number }>
-  reading: Map<string, Promise<string | null>>
+  /** Each host's robots.txt, parsed once when it is read (only the groups that matter, capped). */
+  robots: Map<string, { parsed: ParsedRobots; at: number }>
+  reading: Map<string, Promise<ParsedRobots | null>>
 }
 
 export function createSharedWebState(): SharedWebState {
@@ -157,7 +158,8 @@ export function plainFailure(error: unknown): string {
     case 'address':
       return 'could not read: the address is not a public one'
     case 'robots':
-      return 'could not read: the site asks readers like me not to'
+      // A robots file over a cap is told as it is: the site did not ask, its file was too big to read safely.
+      return error.message.includes('is too big to read safely') ? 'could not read: its robots file is too big to read safely' : 'could not read: the site asks readers like me not to'
     case 'paused':
       return 'could not read: the site asked me to wait'
     case 'timeout':
@@ -247,11 +249,13 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
   const reading = shared.reading
   /** A robots.txt status that means "no rules": 404, and on the open web also 410 (decided 7.6). */
   const noRobots = (status: number | undefined) => status === 404 || (open !== undefined && status === 410)
-  const keepRobots = (host: string, txt: string) => {
+  /** Stores a host's parsed robots.txt as the newest, keeping at most `MAX_ROBOTS` hosts (the oldest go). */
+  const storeRobots = (host: string, parsed: ParsedRobots) => {
     robots.delete(host)
-    robots.set(host, { txt: slimRobots(txt), at: now() })
+    robots.set(host, { parsed, at: now() })
     while (robots.size > MAX_ROBOTS) robots.delete(robots.keys().next().value!)
   }
+  const keepRobots = (host: string, txt: string) => storeRobots(host, parseRobots(txt))
 
   const note = (url: string, outcome: string) => log.push({ at: new Date(now()).toISOString(), url, host: hostOf(url), outcome })
 
@@ -273,15 +277,18 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
     }
   }
 
-  /** The host's robots.txt (`''` when it has none), or null when it could not be read. */
-  function robotsOf(host: string): Promise<string | null> {
+  /** The host's robots.txt, parsed (no rules when it has none), or null when it could not be read. */
+  function robotsOf(host: string): Promise<ParsedRobots | null> {
     const kept = robots.get(host)
-    if (kept && now() - kept.at < ROBOTS_MS) return Promise.resolve(kept.txt)
+    if (kept && now() - kept.at < ROBOTS_MS) return Promise.resolve(kept.parsed)
     let pending = reading.get(host)
     if (!pending) {
       pending = get(`https://${host}/robots.txt`, 'text/plain')
-        .then(() => robots.get(host)?.txt ?? null)
-        .catch((error) => (error instanceof WebError && noRobots(error.status) ? '' : null))
+        .then(() => robots.get(host)?.parsed ?? null)
+        .catch((error): ParsedRobots | null => {
+          if (error instanceof WebError && noRobots(error.status)) return parseRobots('')
+          return error instanceof WebError && error.code === 'too-big' ? { overflow: true } : null
+        })
         .finally(() => reading.delete(host))
       reading.set(host, pending)
     }
@@ -297,6 +304,8 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
       return got
     } catch (error) {
       if (robotsHost && error instanceof WebError && noRobots(error.status)) keepRobots(robotsHost, '')
+      // A robots.txt over the 2 MB body cap is never parsed, cut or whole: it is over a cap, so the host is not read.
+      if (robotsHost && error instanceof WebError && error.code === 'too-big') storeRobots(robotsHost, { overflow: true })
       throw error
     }
   }
@@ -344,13 +353,17 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
         pin = checked.address
       }
       if (!isRobotsTxt(url)) {
-        const txt = await robotsOf(host)
-        if (txt === null) {
+        const parsed = await robotsOf(host)
+        if (parsed === null) {
           note(url, 'robots-unreachable')
           throw new WebError('robots', `the robots.txt of ${host} could not be read, so ${url} is not read`)
         }
+        if (parsed.overflow) {
+          note(url, 'robots-too-big')
+          throw new WebError('robots', `the robots file of ${host} is too big to read safely, so ${url} is not read`)
+        }
         const u = new URL(url)
-        if (!(open ? robotsAllowsOpen : robotsAllows)(txt, `${u.pathname}${u.search}`)) {
+        if (!(open ? parsedAllowsOpen : parsedAllows)(parsed, `${u.pathname}${u.search}`)) {
           note(url, 'robots-disallowed')
           throw new WebError('robots', `the robots.txt of ${host} does not allow ${u.pathname}`)
         }

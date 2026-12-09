@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Beliefs, BudgetLedger, Forkling, Goals, MindState, Note, Place, PlaceRequest, Project, Souvenir, Trail, Visitors, WorkMeta } from '@forkling/schema'
+import { Beliefs, BudgetLedger, Forkling, Goals, MindState, Note, Place, PlaceRequest, Project, Souvenir, Trail, V5_FILE_RULES, v5FileIssues, Visitors, WorkMeta } from '@forkling/schema'
 import type { z } from 'zod'
 import { worldFileList } from './fixtures.ts'
 
-/** Which schema each world file must fit, by its path. Files not named here (pictures, pages, logs) are not checked. */
+/** Which schema each world file must fit, by its path. Files not named here (pictures, pages, logs) are not checked. The v5 files (proposals, acts, the map, field notes, powers, hints, searches) are checked by lane S's `v5FileIssues`. */
 const RULES: { test: RegExp; schema: z.ZodType }[] = [
   { test: /^forkling\.json$/, schema: Forkling },
   { test: /^places\/[^/]+\.json$/, schema: Place },
@@ -29,6 +29,7 @@ export function worldSchemaIssues(dir: string): string[] {
   const issues: string[] = []
   if (!existsSync(join(dir, 'forkling.json'))) issues.push('forkling.json: missing')
   for (const rel of worldFileList(dir)) {
+    if (V5_FILE_RULES.some((r) => r.test.test(rel))) issues.push(...v5FileIssues(rel, readFileSync(join(dir, rel), 'utf8')))
     const rule = RULES.find((r) => r.test.test(rel))
     if (!rule) continue
     let data: unknown

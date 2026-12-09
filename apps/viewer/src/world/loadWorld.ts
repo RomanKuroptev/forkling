@@ -1,4 +1,4 @@
-import { Forkling, forklingPackIssues, Goals, parseRequest, Place, type PlaceRequest, repairPlaceJson, type SpeciesPack, WorkMeta } from '@forkling/schema'
+import { Forkling, forklingPackIssues, Goals, parseRequest, Place, type PlaceRequest, Project, repairPlaceJson, type SpeciesPack, WorkMeta } from '@forkling/schema'
 import { starterPlaces } from '@forkling/sim'
 import type { GalleryWork } from './galleryWall.ts'
 import type { WorldRef } from './route.ts'
@@ -21,6 +21,8 @@ export interface LoadedWorld {
   workThumbs: string[]
   /** The finished works (status `shelf`), newest first: every one hangs on the gallery wall (spec 7.2, issue 291). */
   shelf: GalleryWork[]
+  /** For each project on a screen (an exhibit `projects/<id>`), the repo path of the newest screenshot of its sessions: `projects/<id>/shots/<n>.png`. A project with none is absent. */
+  projectShots?: Record<string, string>
   /** `mind/goals.json`, or empty for a world whose forkling has no mind yet. */
   goals: Goals
   /** What it has made, newest first. Only the latest few are read, and one that doesn't fit is left out, never an error. */
@@ -213,6 +215,22 @@ export async function loadWorld(ref: WorldRef, deps: LoadDeps): Promise<LoadResu
       .filter((w): w is GalleryWork => w !== null)
       .sort((a, b) => b.made.localeCompare(a.made) || a.id.localeCompare(b.id))
 
+    // The newest screenshot of each project on a screen (spec v5 8.3). One that cannot be read, or has no picture, is left out.
+    const shown = [...new Set(places.flatMap((pl) => pl.exhibits.flatMap((e) => (e.kind === 'project' && e.ref ? (/^projects\/([a-z0-9][a-z0-9-]*)$/.exec(e.ref)?.[1] ?? []) : []))))].slice(0, 8)
+    const projectShots: Record<string, string> = {}
+    await Promise.all(
+      shown.map(async (id) => {
+        try {
+          const parsed = Project.safeParse(await raw(deps, ref, commit.sha, `projects/${id}/project.json`))
+          if (!parsed.success || parsed.data.id !== id) return
+          const newest = [...parsed.data.sessions].sort((a, b) => b.at.localeCompare(a.at)).find((s) => s.shot && paths.includes(`projects/${id}/${s.shot}`))
+          if (newest?.shot) projectShots[id] = `projects/${id}/${newest.shot}`
+        } catch {
+          // No project file, or not JSON: the screen shows the title.
+        }
+      }),
+    )
+
     if (problems.length > 0 || !forkling) {
       problems.sort((a, b) => (a.file === 'forkling.json' ? -1 : b.file === 'forkling.json' ? 1 : a.file.localeCompare(b.file)))
       return fail({
@@ -236,6 +254,7 @@ export async function loadWorld(ref: WorldRef, deps: LoadDeps): Promise<LoadResu
         workIds,
         workThumbs,
         shelf,
+        projectShots,
         goals: goals ?? {},
       },
     }

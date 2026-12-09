@@ -1,7 +1,7 @@
 import { SessionJob, sessionJobId, type PlanStep } from '@forkling/schema'
 import { readWorks } from '../builds/works.ts'
 import { MIND_VERBS, daysSinceCare, foundsInWeek, livePrices, overdueNotes, stepCost, validateMindPlan, type MindPlanContext, type MindStep, type MindVerb, type Trigger } from '@forkling/sim'
-import { clampText, planStepFrom, type LlmStep } from '../decision.ts'
+import { clampText, planStepFrom, type LlmStep, type LlmStepV5 } from '../decision.ts'
 import type { ThinkKind } from '../prompts.ts'
 import type { Tick } from './context.ts'
 import { dropRepeatedStarts, startKey } from '../web/rails.ts'
@@ -13,6 +13,8 @@ import { findProject, readProjects } from '../builds/projects.ts'
 import { pendingJobs } from '../build-worker.ts'
 import { rememberJobWant } from './wants.ts'
 import { paceAhead } from '../budget.ts'
+import { readSearchDay } from '../world.ts'
+import { fieldNotesContext, hintsContext, proposalsContext } from '../proposals/state.ts'
 
 const MAX_RECENT = 20
 
@@ -32,6 +34,10 @@ const mindStepOf = (s: PlanStep): MindStep => ({
   wantId: s.wantId ?? null,
   ...(s.deep ? { deep: true } : {}),
   ...(s.size ? { size: s.size } : {}),
+  ...(s.plain ? { plain: s.plain } : {}),
+  ...(s.proposal ? { proposal: s.proposal } : {}),
+  ...(s.kind ? { kind: s.kind } : {}),
+  ...(s.query ? { query: s.query } : {}),
 })
 
 /** The ids of the places the plan may name: the place files, or Home and the Workshop in a world that has none yet. */
@@ -91,6 +97,32 @@ export function planContext(t: Tick): MindPlanContext {
     projects: projectsContext(t.dir),
     buildAvailable: t.deps.sessions === true,
     paceAhead: paceAhead(t.budget, t.today, t.credits),
+    ...v5Context(t),
+  }
+}
+
+/** Searches a day (decided 7.9). */
+const SEARCHES_A_DAY = 20
+
+/**
+ * Spec v5, only while the switch is on: what the plan check needs about proposals, field notes, hints and search. Absent while it is
+ * off, and the plan check is then exactly the v4 one.
+ */
+function v5Context(t: Tick): Pick<MindPlanContext, 'proposals' | 'fieldnotes' | 'hints' | 'searchAvailable'> {
+  if (!t.quest) return {}
+  const { proposals, ways, fieldNotes, hints } = t.quest
+  let searchesToday = 0
+  try {
+    searchesToday = readSearchDay(t.dir, t.today)?.searches.length ?? 0
+  } catch {
+    // A search day that does not fit counts as full: no search until tomorrow.
+    searchesToday = SEARCHES_A_DAY
+  }
+  return {
+    proposals: proposalsContext({ proposals, ways, recent: t.mind.recent, tz: t.tz, today: t.today }),
+    fieldnotes: fieldNotesContext({ notes: fieldNotes, proposals, ways, nowMs: t.nowMs }),
+    hints: hintsContext(hints, t.nowMs),
+    searchAvailable: t.deps.search !== undefined && searchesToday < SEARCHES_A_DAY,
   }
 }
 
@@ -99,7 +131,7 @@ export function planContext(t: Tick): MindPlanContext {
  * out first (the trip-start rail, spec 12.2) and the rest stands, so the check sees the plan as it will run. The steps come
  * back with their minutes clamped to the verb's range.
  */
-export function checkPlan(t: Tick, plan: LlmStep[]) {
+export function checkPlan(t: Tick, plan: (LlmStep | LlmStepV5)[]) {
   const steps = plan.map((s) => planStepFrom(s))
   const made = steps.filter((s): s is PlanStep => s !== null)
   if (made.length !== steps.length) return { usable: made, droppedStarts: [] as string[], check: { ok: false, reasons: ['a step was missing its verb or its reason'] } as const }
@@ -137,6 +169,8 @@ export function startStep(t: Tick, index: number, reason?: string): void {
     seed: intentionSeed(t.forkling.seed, t.nowMs),
     reason: clampText(reason?.trim() || step.reason, 200),
     goalRef: `today:${index}`,
+    // Spec v5: the step's plain line, for the front page (decided 8.2). Only a v5 plan has one.
+    ...(step.plain ? { plain: step.plain } : {}),
   }
   t.started = started
   // A step spends its points when it starts, so the next plan is made with what is left.

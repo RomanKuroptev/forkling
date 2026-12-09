@@ -11,13 +11,15 @@ import { createBrowserChecker } from './builds/browser-check.ts'
 import { createSandbox } from './builds/sandbox-run.ts'
 import { anthropicSessionModel } from './builds/session.ts'
 import { hasCredentials } from './credentials.ts'
-import { fakeFetch, fakeModel, fakeSandbox, fakeSessionModel } from './fast-forward-fakes.ts'
+import { fakeFetch, fakeModel, fakeResolver, fakeSandbox, fakeSessionModel, loadRecordedWeb, recordedFetch, recordedPageReader, recordedSearch } from './fast-forward-fakes.ts'
+import { v5On } from './fast-forward-rules.ts'
 import { localMidnight, remotesOf, runFastForward } from './fast-forward.ts'
+import { parseHints, parseMoney, ROMAN_MODES, type RomanMode } from './fast-forward-issues.ts'
 import { anthropicClient } from './llm.ts'
 import { loadSpecies } from './species.ts'
 import { snapshotFetch } from './web/snapshot.ts'
 
-const USAGE = `usage: pnpm --filter @forkling/mind fast-forward (--world <copy> | --clone-from <url> [--world <new dir>]) [--days 7] [--cap 3] [--start <YYYY-MM-DD>] [--out <dir>] [--sessions] [--capture-prompts] [--web-snapshot <dir>] [--dry-run]
+const USAGE = `usage: pnpm --filter @forkling/mind fast-forward (--world <copy> | --clone-from <url> [--world <new dir>]) [--days 7] [--cap 3] [--start <YYYY-MM-DD>] [--out <dir>] [--sessions] [--capture-prompts] [--web-snapshot <dir>] [--roman yes|no|mixed|silent] [--money "<day>:<usd> ..."] [--hints <file>] [--dry-run]
 
 The fast-forward test: createLoop and the build worker on a fake clock over a throwaway copy of a world, real Haiku and
 Sonnet calls through the budget guard with a hard cap for the run, the real web allowlist and fetcher (read-only). At the
@@ -34,6 +36,12 @@ end it writes the run report and a short summary (path printed). Exit code 0 on 
   --web-snapshot  read the web from a recorded copy (the audit harness's qa/web-snapshot) instead of the real web or the dry run's
                 empty one; an address not in it is missing. Real or dry run
   --capture-prompts  keep every model call's prompt in <out>/prompts.jsonl (for the audit harness; never inside the world). Default off
+  --roman       a world with v5 on: how the simulated Roman labels proposals and acts on the fake issue client, as the owner, at
+                the next 09:00 (yes, no, mixed drawn from the world's seed, or silent). Default yes. A stranger comments and labels too
+  --money       a world with v5 on: Roman's ledger comments, "<day>:<usd>" separated by spaces, booked as earned at 09:00 that day
+  --hints       a world with v5 on: a JSON file of Roman's hints, [{"day": 2, "text": "..."}], posted at 09:00 on their day
+  --web-recorded  a world with v5 on: read pages, searches and names from a recorded web file (default for a v5 dry run:
+                apps/mind/test/fixtures/ff-v5/web.json); any host, nothing real is reached
   --dry-run     a smoke run with a fake model and a fake web: no key needed, nothing spent
 
 The model key comes from ANTHROPIC_API_KEY; without it only --dry-run runs.`
@@ -64,6 +72,10 @@ async function main(): Promise<number> {
       'capture-prompts': { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       'web-snapshot': { type: 'string' },
+      roman: { type: 'string', default: 'yes' },
+      money: { type: 'string' },
+      hints: { type: 'string' },
+      'web-recorded': { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   })
@@ -76,6 +88,10 @@ async function main(): Promise<number> {
   if (!Number.isInteger(days) || days < 1 || days > 31) throw new Error(`--days is a whole number from 1 to 31\n\n${USAGE}`)
   if (!Number.isFinite(cap) || cap <= 0 || cap > TOTAL_CAP_USD) throw new Error(`--cap is dollars, more than 0 and at most ${TOTAL_CAP_USD}\n\n${USAGE}`)
   const dryRun = values['dry-run']
+  const mode = values.roman as RomanMode
+  if (!ROMAN_MODES.includes(mode)) throw new Error(`--roman is one of ${ROMAN_MODES.join(', ')}\n\n${USAGE}`)
+  const money = values.money ? parseMoney(values.money) : undefined
+  const hints = values.hints ? parseHints(JSON.parse(readFileSync(resolve(process.env.INIT_CWD ?? process.cwd(), values.hints), 'utf8'))) : undefined
   const snapshot = values['web-snapshot'] ? resolve(process.env.INIT_CWD ?? process.cwd(), values['web-snapshot']) : null
   if (!dryRun && !hasCredentials(process.env)) throw new Error('no ANTHROPIC_API_KEY: set it for a real run, or pass --dry-run for a smoke run with the fakes')
 
@@ -96,6 +112,10 @@ async function main(): Promise<number> {
   if (remotes.length) throw new Error(`${dir} has a git remote (${remotes.join(', ')}). Fast-forward runs only on a copy with none: remove it yourself, or use --clone-from`)
 
   const forkling = JSON.parse(readFileSync(join(dir, 'forkling.json'), 'utf8')) as { species?: string; timezone?: string }
+  // A v5 world reads a recorded web in a dry run, or when one is named (decided 14): pages and searches for any host, and a fake resolver.
+  const v5 = v5On(dir)
+  const recordedFile = values['web-recorded'] ? resolve(base, values['web-recorded']) : v5 && dryRun ? fileURLToPath(new URL('../test/fixtures/ff-v5/web.json', import.meta.url)) : null
+  const recorded = recordedFile ? loadRecordedWeb(recordedFile) : null
   const timezone = forkling.timezone ?? 'Europe/Stockholm'
   const species = loadSpecies(forkling.species ?? 'cat')
   const startDate = values.start ?? localDate(timezone, Date.now() + 86_400_000)
@@ -109,10 +129,11 @@ async function main(): Promise<number> {
     days,
     capUsd: cap,
     startMs: localMidnight(timezone, startDate),
-    llm: dryRun ? fakeModel({ build: values.sessions }) : anthropicClient(),
+    llm: dryRun ? fakeModel({ build: values.sessions, v5 }) : anthropicClient(),
     ...(values.sessions ? { sessions: dryRun ? { model: fakeSessionModel(), sandbox: fakeSandbox() } : { model: anthropicSessionModel(new Anthropic()), sandbox: createSandbox() } } : {}),
-    fetchImpl: snapshot ? snapshotFetch(snapshot) : dryRun ? fakeFetch : (url, init) => fetch(url, init),
-    ...(snapshot ? { realSleep: async () => undefined } : {}),
+    fetchImpl: recorded ? recordedFetch(recorded) : snapshot ? snapshotFetch(snapshot) : dryRun ? fakeFetch : (url, init) => fetch(url, init),
+    ...(snapshot || recorded ? { realSleep: async () => undefined } : {}),
+    ...(recorded ? { v5Web: { search: recordedSearch(recorded), pageReader: recordedPageReader(recorded), resolver: fakeResolver(recorded) } } : {}),
     workCheck: createBrowserChecker(),
     pack: species.pack,
     behaviors: species.behaviors,
@@ -121,6 +142,7 @@ async function main(): Promise<number> {
     outDir,
     log: (line) => console.log(line),
     ...(values['capture-prompts'] ? { capturePrompts: true } : {}),
+    roman: { mode, ...(money ? { money } : {}), ...(hints ? { hints } : {}) },
   })
   console.log(`\n${result.pass ? 'PASS' : 'FAIL'}${result.reasons.length ? `: ${result.reasons.join('; ')}` : ''}`)
   console.log(`spent $${result.spentUsd.toFixed(3)}, ${result.ticks} ticks, ${result.crashes} crashes, ${result.railsBroken.length} rails broken`)

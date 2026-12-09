@@ -261,3 +261,20 @@ describe('loadWorld requests (W6 slice 8)', () => {
     expect(result.ok && result.world.requests).toHaveLength(24)
   })
 })
+
+describe('loadWorld: the newest picture of a project on a screen (spec v5 8.3)', () => {
+  const session = (at: string, shot: string | null) => ({ at, caption: 'a sitting', usd: 0.1, turns: 3, shot, broken: false })
+  const project = (sessions: ReturnType<typeof session>[]) => ({ id: 'pocket-toy', name: 'Pocket toy', aim: 'A toy.', started: '2026-12-01T10:00:00Z', status: 'done', reason: 'It works.', sessions, inspiredBy: null, installedIn: 'workshop/bench' })
+  const onScreen = { ...workshopFile, exhibits: [{ id: 'toy-screen', kind: 'project', ref: 'projects/pocket-toy', slot: 'bench-room/0/0', label: 'Pocket toy: a toy', added: '2026-12-02' }] }
+
+  it('points at the newest session screenshot that is in the repo', async () => {
+    const files = { 'forkling.json': forkling, 'places/workshop.json': onScreen, 'projects/pocket-toy/project.json': project([session('2026-12-02T10:00:00Z', 'shots/1.png'), session('2026-12-03T10:00:00Z', 'shots/2.png'), session('2026-12-04T10:00:00Z', 'shots/3.png')]), 'projects/pocket-toy/shots/1.png': 'x', 'projects/pocket-toy/shots/2.png': 'x' }
+    const result = await loadWorld(ref, deps(files))
+    expect(result.ok && result.world.projectShots).toEqual({ 'pocket-toy': 'projects/pocket-toy/shots/2.png' })
+  })
+  it('leaves a project with no picture out, and reads nothing for a project on no screen', async () => {
+    const files = { 'forkling.json': forkling, 'places/workshop.json': onScreen, 'projects/pocket-toy/project.json': project([session('2026-12-02T10:00:00Z', null)]) }
+    const result = await loadWorld(ref, deps(files))
+    expect(result.ok && result.world.projectShots).toEqual({})
+  })
+})

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { debugEnabled } from '../debugEnabled.ts'
+import { goToForkling } from '../player/goToForkling.ts'
 import { useWorld } from '../world/WorldContext.tsx'
 import { desktopHint } from './hint.ts'
 import { desktopHref, worldTitle } from './topbar.ts'
@@ -10,7 +11,7 @@ import { Win } from './Win.tsx'
  * Nothing here touches the 3D scene.
  */
 export function TopBar({ touch }: { touch: boolean }) {
-  const { world } = useWorld()
+  const { world, dayOne } = useWorld()
   const [help, setHelp] = useState(false)
   const href = desktopHref({ fixed: Boolean(import.meta.env.VITE_WORLD), href: location.href, ref: world.ref })
   return (
@@ -22,6 +23,11 @@ export function TopBar({ touch }: { touch: boolean }) {
           </a>
         )}
         <span className="topbar-title">{worldTitle(world.forkling.name, world.places.length)}</span>
+        {dayOne && (
+          <button type="button" className="topbar-btn" onClick={() => goToForkling.run?.()}>
+            Take me to {world.forkling.name}
+          </button>
+        )}
         <button type="button" className="topbar-btn topbar-help" aria-label="Help: how to move" aria-expanded={help} onClick={() => setHelp((h) => !h)}>
           ?
         </button>

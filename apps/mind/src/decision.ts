@@ -35,18 +35,39 @@ export const Decision = z.object({
 })
 export type Decision = z.infer<typeof Decision>
 
+/**
+ * Spec v5, only while `v5.on` (decided 8.2, 4.2, 7.10): a step also carries its plain line, the proposal it serves, whether a write is a
+ * field note, and a wander's search. Each is null when it does not apply. With v5 off the answer is `Decision`, word for word.
+ */
+export const LlmStepV5 = LlmStep.extend({
+  plain: z.string().nullable(),
+  proposal: z.string().nullable(),
+  kind: z.enum(['fieldnote']).nullable(),
+  query: z.string().nullable(),
+})
+export type LlmStepV5 = z.infer<typeof LlmStepV5>
+
+export const DecisionV5 = Decision.extend({ plan: z.array(LlmStepV5).nullable() })
+export type DecisionV5 = z.infer<typeof DecisionV5>
+
+/** The answer a decide or morning call asks for. */
+export const decisionSchema = (v5: boolean) => (v5 ? DecisionV5 : Decision)
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
 /** Cuts text to `max` characters, ending in an ellipsis when it had to. */
 export const clampText = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`)
 
 /** A model step as a plan step, with lengths and ranges forced into what the schema allows. Null if it has no content. */
-export function planStepFrom(step: LlmStep): PlanStep | null {
+export function planStepFrom(step: LlmStep & Partial<Pick<LlmStepV5, 'plain' | 'proposal' | 'kind' | 'query'>>): PlanStep | null {
   const reason = step.reason.trim()
   const verb = step.verb.trim()
   if (!verb || !reason) return null
   const target = step.target?.trim()
   const wantId = step.wantId?.trim()
+  const plain = step.plain?.trim()
+  const proposal = step.proposal?.trim()
+  const query = step.query?.trim()
   const parsed = PlanStep.safeParse({
     verb,
     ...(target ? { targetId: clampText(target, 120) } : {}),
@@ -55,6 +76,11 @@ export function planStepFrom(step: LlmStep): PlanStep | null {
     ...(step.deep === true ? { deep: true } : {}),
     ...(step.size ? { size: step.size } : {}),
     minutes: clamp(Math.round(Number.isFinite(step.minutes) ? step.minutes : 10), 1, 240),
+    // Spec v5: present only in a v5 answer. The plain line is cut to fit; a proposal id or a search is kept as given, for the plan check.
+    ...(plain ? { plain: clampText(plain, 60) } : {}),
+    ...(proposal ? { proposal } : {}),
+    ...(step.kind === 'fieldnote' ? { kind: 'fieldnote' as const } : {}),
+    ...(query ? { query: clampText(query, 200) } : {}),
   })
   return parsed.success ? parsed.data : null
 }

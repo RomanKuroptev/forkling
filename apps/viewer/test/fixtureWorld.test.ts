@@ -36,3 +36,10 @@ describe('the fixture world (?world=local&fixture=10)', () => {
     expect(loadFixtureWorld(0, pack).places.length).toBeGreaterThanOrEqual(2)
   })
 })
+
+describe('the fixture world with ?dayOne', () => {
+  it('has no dayOne by default, and a local date with the option', () => {
+    expect(loadFixtureWorld(4, pack).forkling.dayOne).toBeUndefined()
+    expect(loadFixtureWorld(4, pack, Date.parse('2026-12-20T12:00:00Z'), { dayOne: true }).forkling.dayOne).toBe('2026-12-20')
+  })
+})

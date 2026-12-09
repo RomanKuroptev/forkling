@@ -1,5 +1,5 @@
 import type { ModelId } from '../budget.ts'
-import { Decision } from '../decision.ts'
+import { decisionSchema } from '../decision.ts'
 import { buildUser, type PlanLimits } from '../prompts.ts'
 import type { Tick } from './context.ts'
 import { readRecentPast } from '../past.ts'
@@ -15,6 +15,7 @@ import { checkedWorks, readWorks } from '../builds/works.ts'
 import { visitsForPrompt } from '../visits.ts'
 import { clock, weekday } from './util.ts'
 import { readWrittenPages } from './variety.ts'
+import { collect, v5On, V5_USER_BLOCKS } from './v5-seams.ts'
 
 const MAX_SHOWN_FOUND = 10
 const MAX_SHOWN_KEPT = 5
@@ -106,11 +107,12 @@ export async function think(t: Tick): Promise<void> {
     ...(t.deps.sessions ? { projects: projectLines(t) } : {}),
     worksChecked: checkedWorks(readWorks(t.dir), { nowMs, timezone: tz }),
     ...(t.deps.visits ? { visits: visitsForPrompt(t.mind.visits, t.today) } : {}),
+    ...(v5On(t) ? { v5Blocks: collect(V5_USER_BLOCKS, t) } : {}),
   })
   let asking = user
   // A plan the body cannot carry out gets one more chance, with the reasons, before the body falls back on itself.
   for (let attempt = 0; attempt < 2; attempt++) {
-    const result = await t.ask(thinkKind, model, asking, Decision)
+    const result = await t.ask(thinkKind, model, asking, decisionSchema(v5On(t)))
     if (!result) break
     if (!result.parsed) {
       notes.push(`no usable answer (stopped: ${result.stopReason ?? 'unknown'})`)

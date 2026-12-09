@@ -3,7 +3,8 @@ import * as THREE from 'three'
 import { qaMode } from '../qa/params.ts'
 import { qaRegistry } from '../qa/registry.ts'
 import { paintTitle } from './paintTitle.ts'
-import type { ScreenFace } from './screenFaces.ts'
+import { SCREEN } from './theme.ts'
+import { fitRect, type ScreenFace } from './screenFaces.ts'
 
 const PLANE = new THREE.PlaneGeometry(1, 1)
 /** The title card's canvas, in pixels: the screen's own shape (0.76 by 0.46 m). */
@@ -21,6 +22,30 @@ function titleCard(title: string): THREE.CanvasTexture {
   return texture
 }
 
+/** The strip under a project's picture, in card pixels. */
+const STRIP_H = 56
+
+/**
+ * The picture whole on the screen's card, never stretched: fitted in the card, with dark bars where its shape differs (a tall phone
+ * picture gets side bars), and for a project a strip under it with the project's name.
+ */
+function framedPicture(image: HTMLImageElement, strip: string | null): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = CARD.w
+  canvas.height = CARD.h
+  const g = canvas.getContext('2d')!
+  g.fillStyle = SCREEN.off
+  g.fillRect(0, 0, CARD.w, CARD.h)
+  const room = { x: 0, y: 0, w: CARD.w, h: strip ? CARD.h - STRIP_H : CARD.h }
+  const at = fitRect(image.naturalWidth, image.naturalHeight, room)
+  g.drawImage(image, at.x, at.y, at.w, at.h)
+  if (strip) paintTitle(g, strip, { x: 0, y: CARD.h - STRIP_H, w: CARD.w, h: STRIP_H }, { pad: 12, maxPx: 26, minPx: 12, maxLines: 1 })
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 4
+  return texture
+}
+
 /**
  * One screen: its work's title at once, then its thumbnail once that has loaded (a picture that does not load leaves the title).
  * Unlit, so the screen carries its own light at night as look.md asks. Tells the audit harness what it shows (`qaRegistry.screens`).
@@ -32,31 +57,26 @@ function Face({ face, url }: { face: ScreenFace; url: string | null }) {
     if (qaMode) qaRegistry.screens.set(face.key, 'title')
     let gone = false
     let loaded: THREE.Texture | null = null
-    const loader = new THREE.TextureLoader()
-    loader.setCrossOrigin('anonymous')
-    if (url) loader.load(
-      url,
-      (texture) => {
-        if (gone) {
-          texture.dispose()
-          return
-        }
-        texture.colorSpace = THREE.SRGBColorSpace
-        texture.anisotropy = 4
+    if (url) {
+      const image = new Image()
+      image.crossOrigin = 'anonymous'
+      image.onload = () => {
+        if (gone) return
+        const texture = framedPicture(image, face.strip)
         loaded = texture
         setPicture(texture)
         if (qaMode) qaRegistry.screens.set(face.key, 'picture')
-      },
-      undefined,
-      () => console.warn(`the picture of ${face.key} did not load, so its screen shows the title`),
-    )
+      }
+      image.onerror = () => console.warn(`the picture of ${face.key} did not load, so its screen shows the title`)
+      image.src = url
+    }
     return () => {
       gone = true
       loaded?.dispose()
       setPicture(null)
       if (qaMode) qaRegistry.screens.delete(face.key)
     }
-  }, [face.key, url])
+  }, [face.key, face.strip, url])
   useEffect(() => () => card.dispose(), [card])
   return (
     <mesh geometry={PLANE} position={face.position} rotation={[0, face.rotY, 0]} scale={[face.size[0], face.size[1], 1]}>

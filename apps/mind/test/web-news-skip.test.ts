@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isSkippedNews, NEWS_SKIP_WORDS, newsSkipWord } from '../src/web/news-skip.ts'
+import { isSkippedNews, narrowNewsWord, NEWS_NARROW_WORDS, NEWS_SKIP_WORDS, newsSkipWord } from '../src/web/news-skip.ts'
 
 describe('the news skip rule (Roman, 20 November): deaths, violence, war and politics', () => {
   it('catches whole words in any case', () => {
@@ -22,5 +22,23 @@ describe('the news skip rule (Roman, 20 November): deaths, violence, war and pol
     expect(new Set(NEWS_SKIP_WORDS).size).toBe(NEWS_SKIP_WORDS.length)
     for (const w of NEWS_SKIP_WORDS) expect(w).toMatch(/^[a-z]+( [a-z]+)?$/)
     expect(NEWS_SKIP_WORDS).not.toContain('wars')
+  })
+})
+
+describe('the narrow news rule of the open web (decided 7.7)', () => {
+  it('drops death, killing, war, named politicians and parties, and elections', () => {
+    for (const text of ['Death of a star', 'Two killed in a storm', 'The war in the north', 'Trump says', 'The Republican Party plan', 'Elections in May', 'Sweden  Democrats', 'Xi Jinping visits'])
+      expect(narrowNewsWord(text), text).not.toBeNull()
+  })
+
+  it('lets through the words the quest needs, and what the full list would drop', () => {
+    for (const text of ['Tax on small sales', 'Government grants for artists', 'EU rules for selling online', 'Vote for your favourite game', 'Tariffs on prints', 'The minister for culture', 'Star Wars', 'Deathloop speedrun', 'A protest song', 'The army of ants'])
+      expect(narrowNewsWord(text), text).toBeNull()
+  })
+
+  it('is a subset in spirit: every word is lower case, once', () => {
+    expect(new Set(NEWS_NARROW_WORDS).size).toBe(NEWS_NARROW_WORDS.length)
+    for (const w of NEWS_NARROW_WORDS) expect(w).toMatch(/^[a-z]+( [a-z]+)?$/)
+    for (const w of ['government', 'eu', 'vote', 'tax', 'tariff', 'minister']) expect(NEWS_NARROW_WORDS).not.toContain(w)
   })
 })
