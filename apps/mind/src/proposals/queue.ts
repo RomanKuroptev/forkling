@@ -1,5 +1,5 @@
 import { localDate } from '@forkling/sim'
-import { isRunningTrial, PROPOSAL_LIMITS, type Proposal, type ProposalCheck, type ProposalState } from '@forkling/schema'
+import { isRunningTrial, PROPOSAL_LIMITS, type Proposal, type ProposalCheck, type ProposalReview, type ProposalState } from '@forkling/schema'
 import { clampText } from '../decision.ts'
 import { bodyMarker, bodyOf, isMarkedBody, ownerComments, ownerLabels, type BodyPart } from '../issues.ts'
 import type { IssueClient, IssueState } from '../issues-types.ts'
@@ -82,55 +82,68 @@ const yesDoes = (p: Proposal) =>
  */
 export const hashLine = (hash: string): string => `The proposal text has the sha256 \`${hash}\`.`
 
+/** What the second reader would have sent back, in code's words, with its own words as data (a proposal code passed is still sent). */
+function readerWouldReturn(review: ProposalReview): string[] {
+  const out: string[] = []
+  if (review.ruleBroken.rule) out.push(`It thinks it touches a rule: ${review.ruleBroken.rule}`)
+  review.facts.forEach((f, i) => f.supports !== 'yes' && out.push(`Fact ${i + 1}: ${f.supports}. ${f.why}`))
+  if (!review.mainClaimChecked) out.push('It did not check the main claim.')
+  return out
+}
+
 /**
- * The issue's text: the hash line, what Roman needs at the top (what a yes does first), the proposal with a mark per fact, then the
- * second reader's verdict. Code's own words are text parts; everything a model wrote is a code part, shown raw in a fence, so it can
- * hide nothing, mention nobody and point nowhere.
+ * The issue's text. Code's own lines are `fixed` parts (Markdown from code constants, ids, numbers and hashes only); everything a
+ * model, a page or the second reader wrote is a `code` part, shown raw in a fence, so it can hide nothing, mention nobody and point
+ * nowhere. Line 3 is the hash line; what Roman needs comes first, starting with what a yes does.
  */
 export function issueBody(p: Proposal, check: ProposalCheck | null): string {
   const review = check?.review ?? null
-  const text = (t: string): BodyPart => ({ text: t })
+  const fixed = (t: string): BodyPart => ({ fixed: t })
   const code = (c: string): BodyPart => ({ code: c })
-  const top: BodyPart[] = [text(`- ${yesDoes(p)}`)]
-  if (p.opens) top.push(text('- It asks to open a rule that is closed for now:'), code(p.opens))
-  if (review?.unsupported.length) top.push(text('- Statements no page supports, as the second reader quoted them:'), code(review.unsupported.join('\n')))
-  if (review?.moreThanOneSetup) top.push(text('- It needs more from you than one setup.'))
-  if (review?.romanPartMissing) top.push(text('- What it leaves out about your part, in the words of the second reader:'),code(review.romanPartMissing))
-  if (review && !review.measurable) top.push(text('- Its measure may not be countable.'))
-  if (review?.ruleBroken.rule) top.push(text('- The second reader thinks it touches a rule:'), code(review.ruleBroken.rule))
-  check?.facts.forEach((f, i) => f.readError && top.push(text(`- Fact ${i + 1} could not be checked:`), code(f.readError)))
+  const top: BodyPart[] = [fixed(`- ${yesDoes(p)}`)]
+  if (review?.verdict === 'return') {
+    const why = readerWouldReturn(review)
+    top.push(fixed('- The second reader would send this back. Code checked it and it passed, so it is here. Its reasons:'), code(why.length > 0 ? why.join('\n') : 'It gave none.'))
+  }
+  if (p.opens) top.push(fixed('- It asks to open a rule that is closed for now:'), code(p.opens))
+  if (review?.unsupported.length) top.push(fixed('- Statements no page supports, as the second reader quoted them:'), code(review.unsupported.join('\n')))
+  if (review?.moreThanOneSetup) top.push(fixed('- It needs more from you than one setup.'))
+  if (review?.romanPartMissing) top.push(fixed('- What it leaves out about your part, in the words of the second reader:'), code(review.romanPartMissing))
+  if (review && !review.measurable) top.push(fixed('- Its measure may not be countable.'))
+  if (review?.ruleBroken.rule && review.verdict !== 'return') top.push(fixed('- The second reader thinks it touches a rule:'), code(review.ruleBroken.rule))
+  check?.facts.forEach((f, i) => f.readError && top.push(fixed(`- Fact ${i + 1} could not be checked:`), code(f.readError)))
   const mark = (i: number): BodyPart[] => {
     const f = check?.facts[i]
     const r = review?.facts[i]
     const found = !f ? 'not checked' : f.readError ? 'page not read' : f.found ? 'words found on the page' : 'words NOT found on the page'
-    return [text(`   Code: ${found}.${r ? ` Second reader: ${r.supports}, because:` : ''}`), ...(r ? [code(r.why)] : [])]
+    return [fixed(`Code: ${found}.${r ? ` Second reader: ${r.supports}, because:` : ''}`), ...(r ? [code(r.why)] : [])]
   }
   return bodyOf(
     [
-      text(hashLine(proposalHash(p))),
-      text(''),
-      text('**For Roman, first:**'),
+      fixed(hashLine(proposalHash(p))),
+      fixed(''),
+      fixed('### For Roman, first'),
       ...top,
-      text(''),
-      text('**Title**'),
+      fixed(''),
+      fixed('### Title'),
       code(p.title),
-      text('**What I want to try and why**'),
+      fixed('### What I want to try and why'),
       code(p.want),
-      text('**What I need**'),
+      fixed('### What I need'),
       code(p.need),
-      text('**What could go wrong**'),
+      fixed('### What could go wrong'),
       code(p.risk),
-      text(`**How we will know after ${PROPOSAL_LIMITS.trialDays} days**`),
+      fixed(`### How we will know after ${PROPOSAL_LIMITS.trialDays} days`),
       code(p.measure),
-      text(''),
-      text('**Facts**'),
-      ...p.facts.flatMap((f, i) => [text(`${i + 1}. ${f.main ? '(main claim) ' : ''}The claim, its page and the words quoted from it:`), code(`${f.claim}\n${f.url}\n"${f.quote}"`), ...mark(i)]),
-      text(''),
-      text(`**Powers it asks for:** ${p.needs.length > 0 ? p.needs.join(', ') : 'none'}`),
-      text(''),
-      text(`**Second reader:** ${review ? review.verdict : 'no verdict'}. Checked ${check?.checkedAt.slice(0, 16).replace('T', ' ') ?? 'never'} (UTC).`),
-      text(''),
-      text(`Answer with a label: \`yes\`, \`no\` or \`later\`. ${yesDoes(p)} A comment reaches me as information; I may revise the proposal after it.`),
+      fixed(''),
+      fixed('### Facts'),
+      ...p.facts.flatMap((f, i) => [fixed(`${i + 1}. ${f.main ? '(main claim) ' : ''}The claim, its page and the words quoted from it:`), code(`${f.claim}\n${f.url}\n"${f.quote}"`), ...mark(i)]),
+      fixed(''),
+      fixed(`Powers it asks for: ${p.needs.length > 0 ? p.needs.join(', ') : 'none'}`),
+      fixed(''),
+      fixed(`Second reader: ${review ? review.verdict : 'no verdict'}. Checked ${check?.checkedAt.slice(0, 16).replace('T', ' ') ?? 'never'} (UTC).`),
+      fixed(''),
+      fixed(`Answer with a label: \`yes\`, \`no\` or \`later\`. ${yesDoes(p)} A comment reaches me as information, and I may revise the proposal after it.`),
     ],
     proposalMarker(p),
   )

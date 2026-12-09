@@ -11,8 +11,8 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 | 1b. The issue client: safety review fixes | `claude/v5-B-issues-safety` | #554 | open, second safety review |
 | 1c. Schema fields for the reviews | `claude/v5-B-schema` | #557 | merged |
 | 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
-| 3. The propose step and the map | `claude/v5-B-propose` | #543 | second fixes pushed |
-| 4. The fact check and the second reader | `claude/v5-B-check` | #545 | second fixes pushed |
+| 3. The propose step and the map | `claude/v5-B-propose` | #543 | merged |
+| 4. The fact check and the second reader | `claude/v5-B-check` | #545 | third fixes pushed |
 | 5. The issue queue | `claude/v5-B-queue` | #542 | blocked by review, fixing |
 | 6. Trials and the day-30 review | `claude/v5-B-trials` | #547 | blocked by review, fixing |
 | 7. Field notes | `claude/v5-B-fieldnotes` | #548 | blocked by review, fixing |
@@ -69,8 +69,9 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - The quote line asks for at least 3 words.
 
 - **After the second review of #545:**
+  - What a paid call produced reaches disk at once (decided 16.6, 16.7): `writeV5Now` writes a v5 file mid-tick and queues it, and `writeV5` still reports it as written; `updateProposalNow` does the same for a proposal. The fact check writes its check file and the proposal's new state this way; propose writes the proposal, scout the map.
   - Every paid quest call books its try with `recordQuestTry`, which writes `mind/state.json` at once (not in a dry run), so a crash or a failed call is never repeated on the next tick. Propose and scout (`OPUS_TRIES`): an hour's wait after a try with nothing usable, at most 3 a day; a usable answer clears it.
-  - The second reader gets one try a local day. Two tries with no usable answer end a round: the proposal comes back without using a check. The third such round closes it as `failed`. A revision clears neither the round's tries nor the day's count.
+  - The second reader gets one try in 24 hours. Two tries with no usable answer end a round: the proposal comes back without using a check. The third such round closes it as `failed`. A revision clears neither the round's tries nor the day's count.
   - A match ending (or starting) in a digit does not stand on its own when the page goes on with `.` or `,` and a digit: "$0" is not "$0.50", nor "$5" "$5,000".
   - "Today's check fetches are used up" is said once a local day.
   - `MindState.quest.polls` holds at most 10 entries, so polls are never keyed per proposal (flagged for #547's `trialpost:<id>`).
@@ -113,18 +114,14 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
 
 - **The issue client after its safety reviews (#554).**
-  - **Bodies are built from parts by `bodyOf`:**
-    - The parts are `{ text }`, which is defanged, and `{ code }`, which is shown raw in a fenced block whose fence is longer than any backtick run inside.
-    - The first line is `MERGE_WRITES`, then a blank line, then the parts from line 3 on. The mark comes last, with an optional hidden marker (`[a-z]+:[a-z0-9:-]{1,80}`, such as `proposal:<id>:<hash>` or `re:<comment id>-<epoch ms>`).
-    - `markedBody(text)` is `bodyOf([{ text }])`.
-  - **The defang (`defangPosted`):**
-    - invisible characters are shown as `<U+XXXX>` (`showInvisible`, the one helper);
-    - every `&` is escaped, then `<` and `>`;
-    - `@login`, `owner/repo#n`, `GH-n` and GitHub issue, pull, commit and discussion URLs get a zero-width joiner;
-    - a line that would open a fence gets a backslash.
-    - Letters, digits, spaces, `.` and backticks are left byte for byte.
-  - **`bodyProblem`** checks the body as CommonMark reads fences. Outside the fences: no `<` or `>` except the hidden markers, no `&` reference, no live mention or GitHub reference URL, and no invisible character except the defang's own joiners. Every fence must be closed.
-  - **Posting limit:** the day's count is rebuilt from GitHub on the first post of each Stockholm day, from the owner's marked issues and comments made since local midnight. Past the limit the client throws `PostingLimitReached` and posts nothing. A rate-limit wait is checked before the count.
+  - **Bodies are built from parts by `bodyOf`:** the first line is `MERGE_WRITES`, then a blank line, then the parts from line 3 on, then the mark, with an optional hidden marker (`[a-z]+:[a-z0-9:-]{1,80}`, such as `proposal:<id>:<hash>` or `re:<comment id>-<epoch ms>`). A marker that does not fit throws. `markedBody(text)` is `bodyOf([{ text }])`.
+    - `{ text }` is plain text, never Markdown (`defangPosted`): invisible characters are shown as `<U+XXXX>` (`showInvisible`, the one helper); a zero-width joiner goes after every `@` and `#`, inside every `GH-`, and after `github.com/` in links to issues, pull requests, commits and discussions (GitHub's filters run on the rendered text, where backslashes are gone); then every ASCII punctuation character is backslash-escaped, except `&`, `<` and `>`, which become entities. No heading, list, link, image, definition, emphasis, table, fence, task list or hidden comment can form.
+    - `{ code }` is shown raw in a fenced block (info string `text`) whose fence is longer than any backtick run inside, with invisible characters shown.
+    - `{ fixed }` is posted as given, for code-written Markdown only (a heading, a list, lane C's hash line). It may hold only letters, digits, spaces, newlines and `` # - ` . , : ( ) $ % ``, with no `#` before a digit, no `GH-` and no three backticks; `bodyOf` throws otherwise. **Never put model, web or visitor text in a `fixed` part**: only code constants, ids, numbers, dates and hashes. Lane C's act hash line goes on line 3 as a `fixed` part, byte for byte.
+  - **`bodyProblem`** checks the assembled body: fences closed; outside them every ASCII punctuation character escaped, part of `&amp;`, `&lt;` or `&gt;`, or one a fixed part may hold; no invisible character but the defang's joiners; and, with the escapes removed as GitHub renders it, no mention, no `#n`, no `GH-n` and no GitHub reference URL.
+  - Titles are plain text on GitHub: `defangTitle` adds only the joiners and shows invisible characters.
+  - Invisible: `\p{Cf}`, `\p{Cc}` (but newline and tab), `\p{Zl}`, `\p{Zp}`, U+034F, U+115F, U+1160, U+3164, U+FFA0, the variation selectors and the Unicode tags.
+  - **Posting limit:** the day's count is rebuilt from GitHub on the first post of each Stockholm day (local midnight taken at midnight itself, so the days the clocks change are right), from the owner's marked issues and comments made since then. Posts are counted one at a time, so calls during the rebuild wait for it. Past the limit the client throws `PostingLimitReached` and posts nothing. A rate-limit wait is checked before the count.
   - **Reading:**
     - Every request has a 30-second timeout.
     - A list longer than 100 pages throws instead of being read in part.
@@ -140,14 +137,16 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - `pinned` searches `state=all` and adopts only an issue the owner opened with a marked body. It reopens a closed one (`PATCH state: open`), locks an unlocked one, and never opens a second.
 - The queue polls every 5 minutes of the loop's clock, and the time of the last poll is kept in `MindState.quest.polls`. It also polls when the clock went back, and when a 7-day limit is due, so the limit never falls on a label it has not read. It runs before the 7-day clock.
 - **After the reviews of #542:**
-  - The body is built by `bodyOf`: code's own lines are text parts, and everything a model wrote (the title, the four parts, each claim with its page and quote, the second reader's remarks, read errors) is a code part, shown raw in a fence.
+  - The body is built by `bodyOf`: code's own lines are `fixed` parts (code constants, ids, numbers and hashes only), and everything a model, a page or the second reader wrote (the title, the four parts, each claim with its page and quote, the second reader's remarks, read errors) is a code part, shown raw in a fence.
   - Line 3 of every post of a proposal (the issue body or a revision's comment) is code's hash line: "The proposal text has the sha256 `<hash>`." It is worded unlike lane C's act line on purpose.
   - The body says first, and again in the answer line, what a yes does: "A `yes` starts a 30-day trial and grants: <needs> (or: no powers)."
   - `no` beats `later` beats `yes`, and `dropped` beats `kept`, whatever the order.
-  - **Sending** needs a check file whose `hash` is the proposal's current hash and code's own outcome of it (`checkOutcome`) to pass. The second reader's `verdict` field is never read. The outcome fails when the main quote was not found or its page not read, when the main claim is not `yes` with `mainClaimChecked`, or when a rule closed for good is broken. A proposal is never sent after a `no`, nor within 14 local days of a `later`.
+  - **Sending** needs a check file whose `hash` is the proposal's current hash and code's own outcome of it (`checkOutcome`) to pass. A proposal code passed is always sent: the second reader's `return` alone never holds it back; it is listed at the top of the issue ("The second reader would send this back…", its reasons as a code part). The outcome fails when the main quote was not found or its page not read, when the main claim is not `yes` with `mainClaimChecked`, or when a rule closed for good is broken. A proposal is never sent after a `no`, nor within 14 local days of a `later`.
   - **The issue:**
     - The body carries the hidden marker `proposal:<id>:<first 16 of the hash>`.
-    - `findByMarker` adopts an issue with exactly that marker, open or closed, over every page, that the owner opened (login and `OWNER` association), before a new one is opened.
+    - `findByMarker` reads every issue the owner created, open and closed, every page, whatever its labels now, and adopts only one with no pull request, GitHub's `OWNER` association, the owner's login, a marked body and exactly that marker. A read cut short or failed throws, never "not found". One lookup at a time per marker.
+    - `PostingLimitReached` means not posted yet: the proposal stays `checked` and goes at a later poll.
+    - No server code path sets or removes a label (a test reads every source file for a label endpoint or `DELETE`).
     - The proposal file is written with `issue`, `state: waiting` and `sentHash` the moment the issue exists, before the lock. A failed lock is retried at the next poll.
   - **An answer** is applied only when:
     - the owner opened the issue (`readIssue`'s `authorIsOwner`: the owner's login and GitHub's `OWNER`), and it carries the `proposal` label;
