@@ -34,6 +34,11 @@ export interface Adapter {
    * never in a prompt, a log, the repo or an error message (spec v5 4.1.2). The frame reads it at send time with `adapterKey`.
    */
   keyEnv: string | null
+  /**
+   * Whether it may carry files that are not UTF-8 text (pictures, archives). Without it, a file in another text encoding (UTF-16) is
+   * refused, because the honesty check could not read it. Absent means no.
+   */
+  binaryFiles?: boolean
   /** Code's own check of a draft, before it is shown to anyone: null when it may go on, else the reason in plain words. */
   check(act: SendableAct, files: readonly OutboxFile[]): string | null
   /**

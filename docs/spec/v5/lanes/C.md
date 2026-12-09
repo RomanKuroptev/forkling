@@ -9,8 +9,9 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | #513 | merged |
 | 2. The ledger issue and the money in health | `claude/v5-C-ledger` | #522 | merged |
 | 2b. The ledger follow-up: credits remember their issue, the temporary file, the quote reply | `claude/v5-C-ledger2` | #544 | merged |
-| 2c. The ledger answers pass the issue client's body check | `claude/v5-C-ledger3` | (this PR) | open |
-| 3. The act frame and powers, the tools check | `claude/v5-C-acts` | #527 | safety findings 1 to 5 fixed; waiting for the review again |
+| 2c. The ledger answers pass the issue client's body check | `claude/v5-C-ledger3` | #559 | merged |
+| 3. The act frame and powers, the tools check | `claude/v5-C-acts` | #527 | merged (second review passed) |
+| 3b. The act frame follow-up: hard links, the file read, granted at draft, the honesty read | `claude/v5-C-acts2` | #558 | merged |
 | 4. The act queue and the send | `claude/v5-C-send` | #530 (stacked on #527) | safety findings 6 to 15 fixed; waiting for the review again |
 
 ## The Opus price (decided 9.2)
@@ -91,7 +92,8 @@ These must be done before Roman switches `v5.on` for Merge:
   - The adapter must be one of the engine's and granted **for that trial**.
   - Each trial may have one open act (drafted, waiting, approved or sending).
   - Files come only from `projects/`, `works/`, `art/`, `fieldnotes/` and `notebook/`, as plain paths with no dot folders. Every part of the path is looked at with `lstat`, a link anywhere refuses it, and the real path must stay inside the world.
-  - A place's text, or a file that decodes as text, that `claimsHuman` refuses it.
+  - A place's text, or a file that decodes as text, that `claimsHuman` refuses it. The text is also read as a reader would see it: tags taken out and entities decoded (`textClaimsHuman`).
+  - After the second review (slice 3b): a file with more than one name (`nlink > 1`) is refused; its size is checked against the limit before it is read; it is opened with `O_NOFOLLOW` and `fstat` must match the checked `lstat` (device, inode, size). The trial's file must have the adapter in `granted`, as well as a power on file. A file that looks like UTF-16 is refused unless the adapter has `binaryFiles`.
   - The frame's and the adapter's limits hold, and so does the adapter's `check` on the real bytes.
   - It writes `acts/<proposal>-<n>.json` and the outbox with its hash. A refusal says why and leaves nothing behind.
 - `readTools(dir, {adapters})` in `world.ts`:
@@ -141,4 +143,4 @@ These must be done before Roman switches `v5.on` for Merge:
 - `unknown` counts as a closed act: it never blocks a new draft, and it is never sent again.
 - The frame's ceiling is 10 places, 20 files, 10 MB and 10 sends a day. Each adapter may set lower limits.
 - An adapter is granted for an act only through a power held by **that** trial, not by any trial.
-- A file that is not UTF-8, or holds a NUL, is not read for `claimsHuman`: it is not words.
+- A file that is not UTF-8, or holds a NUL, is not read for `claimsHuman`: it is not words. UTF-16 (a byte-order mark, or a NUL in at least 60% of the odd or even bytes) is refused instead, unless the adapter carries binary files.
