@@ -114,18 +114,14 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
 
 - **The issue client after its safety reviews (#554).**
-  - **Bodies are built from parts by `bodyOf`:**
-    - The parts are `{ text }`, which is defanged, and `{ code }`, which is shown raw in a fenced block whose fence is longer than any backtick run inside.
-    - The first line is `MERGE_WRITES`, then a blank line, then the parts from line 3 on. The mark comes last, with an optional hidden marker (`[a-z]+:[a-z0-9:-]{1,80}`, such as `proposal:<id>:<hash>` or `re:<comment id>-<epoch ms>`).
-    - `markedBody(text)` is `bodyOf([{ text }])`.
-  - **The defang (`defangPosted`):**
-    - invisible characters are shown as `<U+XXXX>` (`showInvisible`, the one helper);
-    - every `&` is escaped, then `<` and `>`;
-    - `@login`, `owner/repo#n`, `GH-n` and GitHub issue, pull, commit and discussion URLs get a zero-width joiner;
-    - a line that would open a fence gets a backslash.
-    - Letters, digits, spaces, `.` and backticks are left byte for byte.
-  - **`bodyProblem`** checks the body as CommonMark reads fences. Outside the fences: no `<` or `>` except the hidden markers, no `&` reference, no live mention or GitHub reference URL, and no invisible character except the defang's own joiners. Every fence must be closed.
-  - **Posting limit:** the day's count is rebuilt from GitHub on the first post of each Stockholm day, from the owner's marked issues and comments made since local midnight. Past the limit the client throws `PostingLimitReached` and posts nothing. A rate-limit wait is checked before the count.
+  - **Bodies are built from parts by `bodyOf`:** the first line is `MERGE_WRITES`, then a blank line, then the parts from line 3 on, then the mark, with an optional hidden marker (`[a-z]+:[a-z0-9:-]{1,80}`, such as `proposal:<id>:<hash>` or `re:<comment id>-<epoch ms>`). A marker that does not fit throws. `markedBody(text)` is `bodyOf([{ text }])`.
+    - `{ text }` is plain text, never Markdown (`defangPosted`): invisible characters are shown as `<U+XXXX>` (`showInvisible`, the one helper); a zero-width joiner goes after every `@` and `#`, inside every `GH-`, and after `github.com/` in links to issues, pull requests, commits and discussions (GitHub's filters run on the rendered text, where backslashes are gone); then every ASCII punctuation character is backslash-escaped, except `&`, `<` and `>`, which become entities. No heading, list, link, image, definition, emphasis, table, fence, task list or hidden comment can form.
+    - `{ code }` is shown raw in a fenced block (info string `text`) whose fence is longer than any backtick run inside, with invisible characters shown.
+    - `{ fixed }` is posted as given, for code-written Markdown only (a heading, a list, lane C's hash line). It may hold only letters, digits, spaces, newlines and `` # - ` . , : ( ) $ % ``, with no `#` before a digit, no `GH-` and no three backticks; `bodyOf` throws otherwise. **Never put model, web or visitor text in a `fixed` part**: only code constants, ids, numbers, dates and hashes. Lane C's act hash line goes on line 3 as a `fixed` part, byte for byte.
+  - **`bodyProblem`** checks the assembled body: fences closed; outside them every ASCII punctuation character escaped, part of `&amp;`, `&lt;` or `&gt;`, or one a fixed part may hold; no invisible character but the defang's joiners; and, with the escapes removed as GitHub renders it, no mention, no `#n`, no `GH-n` and no GitHub reference URL.
+  - Titles are plain text on GitHub: `defangTitle` adds only the joiners and shows invisible characters.
+  - Invisible: `\p{Cf}`, `\p{Cc}` (but newline and tab), `\p{Zl}`, `\p{Zp}`, U+034F, U+115F, U+1160, U+3164, U+FFA0, the variation selectors and the Unicode tags.
+  - **Posting limit:** the day's count is rebuilt from GitHub on the first post of each Stockholm day (local midnight taken at midnight itself, so the days the clocks change are right), from the owner's marked issues and comments made since then. Posts are counted one at a time, so calls during the rebuild wait for it. Past the limit the client throws `PostingLimitReached` and posts nothing. A rate-limit wait is checked before the count.
   - **Reading:**
     - Every request has a 30-second timeout.
     - A list longer than 100 pages throws instead of being read in part.
