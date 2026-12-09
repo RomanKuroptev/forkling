@@ -73,40 +73,33 @@ export function normalPath(s: string): string {
   return out
 }
 
-/** The longest rule pattern kept, after normalising: 2 KiB. */
+/** The longest rule pattern, after normalising: 2 KiB. A longer one, Allow or Disallow, makes the robots.txt too big. */
 export const MAX_PATTERN_CHARS = 2 * 1024
-/** The most rules kept for one host, over all the groups that matter. */
-export const MAX_RULES = 1000
-/** The most pattern characters kept for one host, over all the groups that matter. */
-export const MAX_RULE_CHARS = 100 * 1024
+/** The most rules kept for one host, over the groups that matter. Wikipedia's `*` group, the largest recorded, has a few hundred. */
+export const MAX_RULES = 5_000
+/** The most pattern characters kept for one host. */
+export const MAX_RULE_CHARS = 128 * 1024
+/** The most groups kept for one host (only groups that name `forkling`, `*` or one of `AI_AGENTS` are kept). */
+export const MAX_GROUPS = 100
 
 /**
- * A rule's pattern, normalised and at most 2 KiB. A long Disallow is cut (a shorter prefix only refuses more; a cut `$` or a
- * cut `%xx` is left off); a long Allow is dropped (null), since cutting it would allow more.
+ * A robots.txt parsed once, as it is kept per host: only the groups that can matter (`forkling`, `*` and `AI_AGENTS`), each
+ * agent once, patterns normalised. `overflow` when it is over a cap: then nothing of it is kept and no path of the host is read.
  */
-function keptPattern(allow: boolean, raw: string): string | null {
-  // Normalising makes a character at most 9 long, so the raw text is cut first: a huge rule is never normalised whole.
-  const pattern = normalPath(raw.slice(0, MAX_PATTERN_CHARS + 1))
-  if (pattern.length <= MAX_PATTERN_CHARS && raw.length <= MAX_PATTERN_CHARS) return pattern
-  if (allow) return null
-  let cut = pattern.slice(0, MAX_PATTERN_CHARS)
-  const pct = cut.lastIndexOf('%')
-  if (pct >= 0 && pct > cut.length - 3) cut = cut.slice(0, pct)
-  return cut.endsWith('$') ? cut.slice(0, -1) : cut
-}
+export type ParsedRobots = { overflow: false; groups: readonly Group[] } | { overflow: true }
 
 /**
- * A robots.txt parsed once, as it is kept per host: only the groups that can matter (`forkling`, `*` and `AI_AGENTS`), their
- * patterns normalised and capped. Checks read this and never parse or normalise the text again.
+ * The robots.txt read: at most 500 KiB, lines without a regular expression, only the wanted groups kept. Over any cap (a
+ * pattern over 2 KiB, more than `MAX_RULES` rules, `MAX_RULE_CHARS` pattern characters or `MAX_GROUPS` groups kept) it is
+ * `overflow`: approximating would risk reading a path the file forbids, so the host is not read at all.
  */
-export interface ParsedRobots {
-  groups: readonly Group[]
-}
-
-/** The robots.txt read: at most 500 KiB, lines without a regular expression, only the wanted groups kept, within the caps. */
 export function parseRobots(robots: string): ParsedRobots {
   const wanted = new Set([AGENT, '*', ...AI_AGENTS])
+  const OVER = { overflow: true } as const
   const groups: Group[] = []
+  // The group being read: its wanted agents (each once), and whether it is kept.
+  let current: Group | null = null
+  let kept = false
   let last: 'agent' | 'rule' | null = null
   let rules = 0
   let chars = 0
@@ -118,34 +111,40 @@ export function parseRobots(robots: string): ParsedRobots {
     const key = line.slice(0, colon).trim().toLowerCase()
     const value = line.slice(colon + 1).trim()
     if (key === 'user-agent') {
-      if (last === 'agent') groups.at(-1)!.agents.push(value.toLowerCase())
-      else groups.push({ agents: [value.toLowerCase()], rules: [] })
-      last = 'agent'
-    } else if ((key === 'allow' || key === 'disallow') && groups.length > 0) {
-      last = 'rule'
-      const group = groups.at(-1)!
-      if (!group.agents.some((a) => wanted.has(a))) continue
-      const allow = key === 'allow'
-      const pattern = keptPattern(allow, value)
-      if (pattern === null) continue
-      if (rules >= MAX_RULES || chars + pattern.length > MAX_RULE_CHARS) {
-        // Over the caps: an Allow left out only refuses more; a Disallow left out would allow more, so the group refuses everything.
-        if (!allow && !group.rules.some((r) => !r.allow && r.pattern === '/')) group.rules.push({ allow: false, pattern: '/' })
-        continue
+      if (last !== 'agent' || current === null) {
+        current = { agents: [], rules: [] }
+        kept = false
       }
-      group.rules.push({ allow, pattern })
+      last = 'agent'
+      const agent = value.toLowerCase()
+      if (!wanted.has(agent) || current.agents.includes(agent)) continue
+      current.agents.push(agent)
+      if (!kept) {
+        if (groups.length >= MAX_GROUPS) return OVER
+        groups.push(current)
+        kept = true
+      }
+    } else if ((key === 'allow' || key === 'disallow') && current !== null) {
+      last = 'rule'
+      if (!kept) continue
+      // Normalising can make a pattern shorter (`%7E` is `~`) by at most three times: a raw one longer than that is over already.
+      if (value.length > MAX_PATTERN_CHARS * 3) return OVER
+      const pattern = normalPath(value)
+      if (pattern.length > MAX_PATTERN_CHARS) return OVER
       rules++
       chars += pattern.length
+      if (rules > MAX_RULES || chars > MAX_RULE_CHARS) return OVER
+      current.rules.push({ allow: key === 'allow', pattern })
     }
   }
-  return { groups: groups.filter((g) => g.agents.some((a) => wanted.has(a))).map((g) => ({ agents: g.agents.filter((a) => wanted.has(a)), rules: g.rules })) }
+  return { overflow: false, groups }
 }
 
 /** The rules of the group that names this project, or else the general `*` group. */
-function rulesFor(parsed: ParsedRobots): Rule[] {
+function rulesFor(groups: readonly Group[]): Rule[] {
   // Only a group that names `forkling` exactly (any case) is Merge's own; an empty or partial name is not.
-  const named = parsed.groups.filter((g) => g.agents.includes(AGENT))
-  const chosen = named.length > 0 ? named : parsed.groups.filter((g) => g.agents.includes('*'))
+  const named = groups.filter((g) => g.agents.includes(AGENT))
+  const chosen = named.length > 0 ? named : groups.filter((g) => g.agents.includes('*'))
   return chosen.flatMap((g) => g.rules)
 }
 
@@ -165,15 +164,18 @@ export const MAX_ROBOTS_CHARS = 500 * 1024
 
 /** A parsed robots.txt written again in the same format (the wanted groups only), for tests and reading by eye. */
 export function slimRobots(robots: string): string {
-  return parseRobots(robots)
-    .groups // A group with no rules gets an empty `Allow:` (it matches nothing), so the next group's names are not read as its own.
+  const parsed = parseRobots(robots)
+  if (parsed.overflow) return 'User-agent: *\nDisallow: /'
+  return parsed.groups
+    // A group with no rules gets an empty `Allow:` (it matches nothing), so the next group's names are not read as its own.
     .map((g) => [...g.agents.map((a) => `User-agent: ${a}`), ...(g.rules.length > 0 ? g.rules : [{ allow: true, pattern: '' }]).map((r) => `${r.allow ? 'Allow' : 'Disallow'}: ${r.pattern}`)].join('\n'))
     .join('\n\n')
 }
 
-/** Whether a parsed robots.txt lets this project fetch the path: the group that names `forkling`, or else the `*` group. */
+/** Whether a parsed robots.txt lets this project fetch the path: the group that names `forkling`, or else the `*` group. Never when it overflowed. */
 export function parsedAllows(parsed: ParsedRobots, path: string): boolean {
-  return decide(rulesFor(parsed), path)
+  if (parsed.overflow) return false
+  return decide(rulesFor(parsed.groups), path)
 }
 
 /**
@@ -181,7 +183,7 @@ export function parsedAllows(parsed: ParsedRobots, path: string): boolean {
  * names one of `AI_AGENTS` exactly. An agent with no group of its own adds nothing beyond the `*` group already applied.
  */
 export function parsedAllowsOpen(parsed: ParsedRobots, path: string): boolean {
-  if (!parsedAllows(parsed, path)) return false
+  if (parsed.overflow || !parsedAllows(parsed, path)) return false
   return AI_AGENTS.every((agent) => {
     const named = parsed.groups.filter((g) => g.agents.includes(agent))
     return named.length === 0 || decide(named.flatMap((g) => g.rules), path)

@@ -43,7 +43,7 @@ export interface FetchLine {
   host: string
   /**
    * `ok`, `redirect`, `not-allowed`, `paused`, `timeout`, `network`, `too-big`, `http-<status>`, `robots-disallowed` (the
-   * host's robots.txt says no) or `robots-unreachable` (its robots.txt could not be read).
+   * host's robots.txt says no), `robots-unreachable` (its robots.txt could not be read) or `robots-too-big` (it is over a cap, so the host is not read).
    */
   outcome: string
 }
@@ -311,6 +311,10 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
         if (parsed === null) {
           note(url, 'robots-unreachable')
           throw new WebError('robots', `the robots.txt of ${host} could not be read, so ${url} is not read`)
+        }
+        if (parsed.overflow) {
+          note(url, 'robots-too-big')
+          throw new WebError('robots', `its robots file is too big to read safely, so ${url} is not read`)
         }
         const u = new URL(url)
         if (!(open ? parsedAllowsOpen : parsedAllows)(parsed, `${u.pathname}${u.search}`)) {

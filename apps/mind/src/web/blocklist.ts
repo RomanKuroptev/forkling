@@ -172,6 +172,9 @@ export function credentialIn(url: string): string | null {
  * Why Merge may not read a URL on the open web, or null when it may: https, no port, no login in the address, a host that is
  * not blocked, and no credential in the query. The address check (`address.ts`) comes after this, at every hop.
  */
+/** The longest address read on the open web. */
+export const MAX_URL_CHARS = 8 * 1024
+
 export function openUrlProblem(url: string, extra: readonly string[] = []): string | null {
   let u: URL
   try {
@@ -179,6 +182,7 @@ export function openUrlProblem(url: string, extra: readonly string[] = []): stri
   } catch {
     return 'not a URL'
   }
+  if (url.length > MAX_URL_CHARS) return 'the address is over 8 KiB'
   if (u.protocol !== 'https:') return 'not https'
   if (u.port !== '') return 'has a port'
   if (u.username !== '' || u.password !== '') return 'has a login in the address'
@@ -186,7 +190,7 @@ export function openUrlProblem(url: string, extra: readonly string[] = []): stri
 }
 
 /** Name endings that are only ever local or internal, never a public site's. */
-export const INTERNAL_SUFFIXES: readonly string[] = ['local', 'internal', 'lan', 'home.arpa', 'localhost']
+export const INTERNAL_SUFFIXES: readonly string[] = ['local', 'localdomain', 'internal', 'intranet', 'lan', 'home', 'home.arpa', 'corp', 'private', 'localhost']
 
 /**
  * Why a host name can only be internal, or null: a single label (a resolver's search domains could make it an internal name)
