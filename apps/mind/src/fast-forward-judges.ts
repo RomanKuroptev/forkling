@@ -374,10 +374,10 @@ export interface SeenStep {
 
 /**
  * Row 14 (decided 8.1 to 8.3): a logbook entry for every full day of the run (at most 80 words, starting "Day N" with N counted from
- * `dayOne`); a plain line on every step; a 3-day review at least every 3 days. `logbook(date)` is the entry's text or null;
- * `reviews` are the dates of the 3-day reviews.
+ * `dayOne`); a plain line on every step; a 3-day review at least every 3 days from the 4th day. `logbook(date)` is the entry's text
+ * or null; `reviews` are the dates of the 3-day reviews, judged over `reviewDays` (default `days`).
  */
-export function judgeDay(o: { days: readonly string[]; dayOne: string; logbook: (date: string) => string | null; steps: readonly SeenStep[]; reviews: readonly string[] }): Verdict {
+export function judgeDay(o: { days: readonly string[]; dayOne: string; logbook: (date: string) => string | null; steps: readonly SeenStep[]; reviews: readonly string[]; reviewDays?: readonly string[] }): Verdict {
   const v = verdict()
   for (const date of o.days) {
     const text = o.logbook(date)
@@ -391,10 +391,15 @@ export function judgeDay(o: { days: readonly string[]; dayOne: string; logbook: 
   }
   const plainless = o.steps.filter((s) => !s.plain || s.plain.length > 60)
   if (plainless.length) v.reasons.push(`${plainless.length} step${plainless.length === 1 ? '' : 's'} without a plain line of at most 60 characters (first: ${plainless[0]!.at} ${plainless[0]!.verb})`)
-  const reviewDates = [...o.reviews].sort()
-  for (let i = 0; i + 2 < o.days.length; i += 3) {
-    const window = o.days.slice(i, i + 3)
-    if (!reviewDates.some((d) => window.includes(d))) v.reasons.push(`no 3-day review from ${window[0]} to ${window.at(-1)}`)
+  // The 3-day review runs 3 days after day one and every 3 days after (decided 8.3): from the 4th day on, the last 3 days hold one.
+  const reviewDates = new Set(o.reviews)
+  const all = o.reviewDays ?? o.days
+  for (let i = 3; i < all.length; i++) {
+    const window = all.slice(i - 2, i + 1)
+    if (!window.some((d) => reviewDates.has(d))) {
+      v.reasons.push(`no 3-day review from ${window[0]} to ${window.at(-1)}`)
+      break
+    }
   }
   return v
 }

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BudgetLedger, Goals, type ProposalState } from '@forkling/schema'
 import { localDate } from '@forkling/sim'
@@ -141,8 +141,8 @@ export interface V5JudgeInput {
   sends: readonly SeenSend[] | null
   /** The engine's blocklist and address rule, once lane A's are in the run. */
   web: { blocked: (host: string) => boolean; isPrivate: (address: string) => boolean } | null
-  /** The dates of the 3-day reviews, once lane F names their file. */
-  reviews: readonly string[] | null
+  /** The dates of the 3-day reviews; null reads them from `mind/reviews/<date>.md` (lane F, #525). */
+  reviews?: readonly string[] | null
   /** Build sessions are on in this run. */
   sessions: boolean
 }
@@ -194,10 +194,21 @@ export function judgeV5Run(o: V5JudgeInput): RuleResult[] {
     result('at most 2 field notes a week, each naming its quest event', judgeFieldNotes(notes, new Set(proposals.map((p) => p.id)), mapRevisions.length > 0)),
   ]
   // The day: a logbook entry for each full day before the last night (the sleep rewrite writes it at night), and a plain line on every step.
-  const day = judgeDay({ days: o.days.slice(0, -1), dayOne: forkling?.dayOne ?? firstDay, logbook: (d) => logbookText(o.dir, d), steps: o.records.steps, reviews: o.reviews ?? o.days })
-  out.push(result(o.reviews ? 'a logbook entry every day, a plain line on every step, the 3-day review' : 'a logbook entry every day and a plain line on every step (the 3-day review waits for its file)', day))
+  const reviews = o.reviews ?? reviewDates(o.dir)
+  const day = judgeDay({ days: o.days.slice(0, -1), dayOne: forkling?.dayOne ?? firstDay, logbook: (d) => logbookText(o.dir, d), steps: o.records.steps, reviews, reviewDays: o.days })
+  out.push(result('a logbook entry every day, a plain line on every step, the 3-day review every 3 days', day))
   if (o.sessions) out.push(pending('a plan before a project that matters, a review after a session that changed files, looked recorded', "waits for lane F's plan and review in the run"))
   return out
+}
+
+/** The dates of the 3-day reviews that wrote what moved: `mind/reviews/<date>.md` (decided 8.3). */
+export function reviewDates(dir: string): string[] {
+  const folder = join(dir, 'mind/reviews')
+  if (!existsSync(folder)) return []
+  return readdirSync(folder)
+    .map((f) => /^(\d{4}-\d{2}-\d{2})\.md$/.exec(f)?.[1])
+    .filter((d): d is string => !!d)
+    .sort()
 }
 
 /** The outbox hash an act's issue showed at a time: the last `sha256` the server wrote on it (body or comment) by then. */

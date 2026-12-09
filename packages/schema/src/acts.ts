@@ -76,6 +76,13 @@ export const Act = z
     reason: z.string().max(140).optional(),
     /** When it was set to `sending` (lane C): the adapter's daily limit counts sends by this, whatever became of them. */
     sendingAt: Timestamp.optional(),
+    /**
+     * The hash the second reader passed (lane C): set before the act issue is opened, so a paid verdict is not thrown away when opening
+     * fails, and so an act with an issue but no passed check is known and never sent.
+     */
+    checkedSha: z.string().regex(/^[a-f0-9]{64}$/, '64 hex characters').optional(),
+    /** The second reader's tries (lane C, decided 16.6): written before each paid call, so a call that dies is not retried the same day. */
+    checkTries: z.array(Timestamp).max(3).optional(),
   })
   .strict()
 export type Act = z.infer<typeof Act>

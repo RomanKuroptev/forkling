@@ -75,6 +75,26 @@ export type ThoughtState = z.infer<typeof ThoughtState>
 export const WakeSnapshot = z.object({ date: z.iso.date(), topics: z.record(z.string().max(60), z.number()) })
 export type WakeSnapshot = z.infer<typeof WakeSnapshot>
 
+/**
+ * Spec v5 (lane B): what the proposal steps must remember between ticks and across a restart.
+ * - `polls`: when each poll last ran (`queue`, `hints`), on the loop's clock.
+ * - `fetches`: the check fetches of one local date (decided 3.4: 15 a day, the map's included).
+ * - `tries`: paid calls whose answer was not usable, by key (`factcheck:<id>`, `trialreview:<id>`, ...): the tries on `day`, in all,
+ *   and the earliest next try. A failed call is never repeated on the next tick.
+ */
+export const QuestTry = z.object({ day: z.iso.date(), today: z.number().int().nonnegative(), total: z.number().int().nonnegative(), lastAt: Timestamp, nextAt: Timestamp.nullable().default(null) }).strict()
+export type QuestTry = z.infer<typeof QuestTry>
+const boundedRecord = <T extends z.ZodType>(value: T, max: number) =>
+  z.record(z.string().min(1).max(120), value).refine((r) => Object.keys(r).length <= max, { message: `at most ${max} entries` })
+export const QuestMindState = z
+  .object({
+    polls: boundedRecord(Timestamp, 10).default({}),
+    fetches: z.object({ day: z.iso.date(), count: z.number().int().nonnegative() }).strict().nullable().default(null),
+    tries: boundedRecord(QuestTry, 200).default({}),
+  })
+  .strict()
+export type QuestMindState = z.infer<typeof QuestMindState>
+
 export const MindState = z.object({
   /** Local date of the last morning plan. */
   lastPlanDate: z.iso.date().optional(),
@@ -239,6 +259,8 @@ export const MindState = z.object({
   pausedHosts: z.record(z.string(), Timestamp).default({}),
   /** Why the validator last turned a plan down, newest last.*/
   rejections: z.array(z.object({ at: Timestamp, reasons: z.array(z.string()) })).max(10).default([]),
+  /** Spec v5, lane B: the quest's own clocks and counts, kept on disk so a restart forgets nothing. Absent while v5 is off. */
+  quest: QuestMindState.optional(),
 })
 export type MindState = z.infer<typeof MindState>
 
