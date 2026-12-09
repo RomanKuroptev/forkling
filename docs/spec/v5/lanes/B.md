@@ -32,6 +32,11 @@ Everything is in `apps/mind/src/tick/v5-seams.ts`. It runs only while `mind/conf
 
 While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step then also has `plain`, `proposal`, `kind` and `query`, each nullable. `planStepFrom` copies them into the plan step, and `startStep` copies `plain` into the intention. While v5 is off, the answer is `Decision`, word for word.
 
+## Gates before v5 goes on
+
+- v5 must not go on before the fact check (#545) and lane C's actcheck (#530) are merged. The purpose prompt tells Merge that the second reader checks every proposal and act, and that has to be true first.
+- The issue client's safety fixes (#554) must be merged first too, because the queue, hints and trials post through it.
+
 ## Needs from other lanes
 
 - Lane S (asked through the coordinator): `Proposal.comments` (Roman's own comments from the issue, data for Merge) and `MindState.quest` (`polledAt`, `checkDay`, `checkFetches`). Until `comments` exists, `romanCommented` is always false, so a waiting proposal cannot be revised yet.
@@ -40,6 +45,12 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - Lane C: the `Adapter` type.
 
 ## Chosen by lane B
+
+- **The purpose, after the review of #550:**
+  - Each granted power is said as it stands: "granted to you for a trial", or "granted to you and kept by Roman after its trial".
+  - Its acts either wait for Roman's yes, or, for an adapter in `actsWithoutAsking`, "Roman lets its acts go without asking him each time; code sends them".
+  - The propose verb's map line says "the ways you found that could pay you, where each is, what it allows and what it would need from Roman". It does not say "places", because places are Merge's rooms in this prompt.
+  - The purpose paragraph is unchanged until Roman answers.
 
 - The registries live in `tick/v5-seams.ts` rather than inline in `tick.ts`. `tick.ts` calls `runV5(t, V5_INTAKE)` and `runV5(t, V5_WORK)`.
 - A user block's tag is lowercase letters and dashes, at most 40 characters. A block with any other tag, or with no lines, is left out.

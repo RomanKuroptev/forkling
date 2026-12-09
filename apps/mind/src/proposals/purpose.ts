@@ -1,5 +1,6 @@
 import type { SystemBlock } from '../prompts.ts'
 import type { TickDeps } from '../tick/context.ts'
+import { readMindConfig } from '../tick/variety.ts'
 import { readPowers } from '../world.ts'
 
 /**
@@ -31,18 +32,33 @@ export const closedBlock = (): SystemBlock => ({
 /** What it can make, said plainly and widely (spec v5 4.3). */
 const MAKE_LINE = '- You can make files of any kind: text, code, small tools, data work, pictures drawn in code, web pages, games.'
 
+/** One granted power, said as it stands: for a trial or kept, and whether its acts wait for Roman's yes (the review of #550). */
+export function powerLine(adapter: string, state: 'trial' | 'kept', withoutAsking: boolean): string {
+  const granted = state === 'kept' ? 'granted to you and kept by Roman after its trial' : 'granted to you for a trial'
+  const acts = withoutAsking ? "Roman lets its acts go without asking him each time; code sends them." : "Each act through it waits for Roman's yes, and code sends it."
+  return `- The power "${adapter}", ${granted}. ${acts}`
+}
+
 /**
  * The three lists of spec v5 4.2: what it can do now (with the powers granted to it), the powers that exist and are not granted (it
  * can ask for one in a proposal), and one line saying it may ask for anything else. An adapter exists when the engine has it
  * (`deps.adapters`); a power is granted while `mind/powers.json` holds it in a trial or kept.
  */
 export function powersBlock(input: { deps: TickDeps; dir: string }): SystemBlock {
-  let granted: string[] = []
+  // Each granted adapter with its state: `kept` when any of its grants was kept after a trial, otherwise `trial`.
+  const held = new Map<string, 'trial' | 'kept'>()
   try {
-    granted = [...new Set(readPowers(input.dir).filter((p) => p.state !== 'revoked').map((p) => p.adapter))].sort()
+    for (const p of readPowers(input.dir)) if (p.state !== 'revoked' && held.get(p.adapter) !== 'kept') held.set(p.adapter, p.state)
   } catch {
-    granted = []
+    held.clear()
   }
+  let withoutAsking: readonly string[] = []
+  try {
+    withoutAsking = readMindConfig(input.dir).config.actsWithoutAsking
+  } catch {
+    withoutAsking = []
+  }
+  const granted = [...held.keys()].sort()
   const exist = Object.keys(input.deps.adapters ?? {}).sort()
   const open = exist.filter((a) => !granted.includes(a))
   const usable = granted.filter((a) => exist.includes(a))
@@ -52,7 +68,7 @@ export function powersBlock(input: { deps: TickDeps; dir: string }): SystemBlock
       'What you can do now:',
       MAKE_LINE,
       '- Everything your verbs do: read the public web, keep souvenirs, build and tend your places, make works, write, answer notes, propose.',
-      ...(usable.length > 0 ? usable.map((a) => `- The power "${a}", granted to you for a trial. Each act through it waits for Roman's yes, and code sends it.`) : ['- No power to act outside your own world is granted to you yet.']),
+      ...(usable.length > 0 ? usable.map((a) => powerLine(a, held.get(a)!, withoutAsking.includes(a))) : ['- No power to act outside your own world is granted to you yet.']),
       '',
       'Powers that exist and are not granted to you (ask for one in a proposal, under what you need):',
       ...(open.length > 0 ? open.map((a) => `- "${a}"`) : ['- None yet.']),

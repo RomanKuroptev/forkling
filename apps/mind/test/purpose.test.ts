@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { buildSystem } from '../src/prompts.ts'
-import { closedBlock, CLOSED_LINES, powersBlock } from '../src/proposals/purpose.ts'
+import { closedBlock, CLOSED_LINES, powerLine, powersBlock } from '../src/proposals/purpose.ts'
 import { DEFAULT_SEED } from '../src/seed.ts'
 import type { TickDeps } from '../src/tick/context.ts'
 import { sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
-import { readFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const deps = (adapters: string[]) => ({ adapters: Object.fromEntries(adapters.map((a) => [a, {}])) }) as unknown as TickDeps
@@ -25,6 +26,23 @@ describe('the purpose in the system prompt (spec v5 4.2, 5, 6.1)', () => {
     expect(day20.lines.join('\n')).toMatch(/The power "fake", granted to you/)
     expect(day20.lines).toContain('- "other"')
     expect(day20.lines).not.toContain('- "fake"')
+  })
+
+  it('says each power as it stands: for a trial or kept, and whether its acts wait for Roman', () => {
+    expect(powerLine('fake', 'trial', false)).toBe(`- The power "fake", granted to you for a trial. Each act through it waits for Roman's yes, and code sends it.`)
+    expect(powerLine('fake', 'kept', true)).toBe('- The power "fake", granted to you and kept by Roman after its trial. Roman lets its acts go without asking him each time; code sends them.')
+    const dir = mkdtempSync(join(tmpdir(), 'v5-purpose-'))
+    try {
+      cpSync(sampleWorldDir('day-20'), dir, { recursive: true })
+      const powers = JSON.parse(readFileSync(join(dir, 'mind/powers.json'), 'utf8')) as { adapter: string; state: string }[]
+      writeFileSync(join(dir, 'mind/powers.json'), JSON.stringify(powers.map((p) => (p.adapter === 'fake' ? { ...p, state: 'kept' } : p))))
+      writeFileSync(join(dir, 'mind/config.json'), JSON.stringify({ v5: { on: true }, actsWithoutAsking: ['fake'] }))
+      const text = powersBlock({ deps: deps(['fake']), dir }).lines.join('\n')
+      expect(text).toContain(powerLine('fake', 'kept', true))
+      expect(text).not.toMatch(/for a trial/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('names no way to earn', () => {
