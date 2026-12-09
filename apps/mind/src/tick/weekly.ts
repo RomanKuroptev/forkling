@@ -123,8 +123,20 @@ const MAX_NOTE_LINES = 5
  */
 function lastLooked(t: Tick, goalReviewedAt: string | null, v5: boolean): string | null {
   const times = [goalReviewedAt, ...(v5 ? [readReviewNotes(t.dir).at(-1)?.at ?? null] : [])].filter((x): x is string => x !== null)
-  if (times.length === 0) return v5 && t.forkling.dayOne ? `${t.forkling.dayOne}T00:00:00Z` : null
+  if (times.length === 0) return v5 && t.forkling.dayOne ? new Date(localMidnightMs(t.forkling.dayOne, t.tz)).toISOString() : null
   return times.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b))
+}
+
+/** The first instant of a local date in a time zone, so that "day 4" begins at the world's midnight and not at UTC's. */
+export function localMidnightMs(date: string, tz: string): number {
+  const want = Date.parse(`${date}T00:00:00Z`)
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  let ms = want
+  for (let i = 0; i < 3; i++) {
+    const p = Object.fromEntries(parts.formatToParts(ms).map((x) => [x.type, x.value]))
+    ms += want - Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute))
+  }
+  return ms
 }
 
 /** What the review is also shown under v5: the rent, the trials, the big work's latest sessions and the field notes of the week. */
@@ -186,6 +198,7 @@ function applyMoved(t: Tick, review: LongGoalReviewV5): void {
   }
 }
 const GOAL_REVIEW_STEP_DAYS = 3
+const MAX_GOAL_REVIEW_TRIES = 3
 /** What the note says when the answer kept none. */
 const NO_NOTE = 'The review kept no note.'
 
@@ -204,6 +217,8 @@ export async function goalReviewStep(t: Tick): Promise<void> {
   // The topic of the goal is closed for writing: look at it early, once a day (audit 17 Nov).
   const early = mind.goalReviewEarly?.date === t.today && mind.goalReviewEarlyOn !== t.today
   const reviewedAt = long ? lastLooked(t, long.reviewedAt, v5) : v5 ? lastLooked(t, null, true) : null
+  // Under v5, at most 3 tries a day: a cut-off answer is not asked for again and again.
+  if (v5 && mind.goalReviewTries?.date === t.today && mind.goalReviewTries.count >= MAX_GOAL_REVIEW_TRIES) return
   if (!goalReviewDue({ nowMs: t.nowMs, asleep: t.asleep, reviewedAt, lastTriedMs: mind.goalReviewTriedAt ? Date.parse(mind.goalReviewTriedAt) : null, early })) return
 
   const steps = readTimelineSince(t.dir, t.today, GOAL_REVIEW_STEP_DAYS).slice(-MAX_GOAL_STEP_LINES)
@@ -219,6 +234,7 @@ export async function goalReviewStep(t: Tick): Promise<void> {
       .map(([topic, i]) => `${topic} (${Math.round(i.weight)})`),
     ...(early && mind.goalReviewEarly ? { closedForWriting: { pages: mind.goalReviewEarly.closed, days: t.config.variety.sameTopicWrites.days } } : {}),
   })
+  if (v5) mind.goalReviewTries = { date: t.today, count: (mind.goalReviewTries?.date === t.today ? mind.goalReviewTries.count : 0) + 1 }
   const schema = v5 ? LongGoalReviewV5 : LongGoalReview
   const result = await t.ask('goalreview', 'claude-sonnet-5-5', user, schema, v5 ? GOAL_REVIEW_MAX_TOKENS_V5 : GOAL_REVIEW_MAX_TOKENS)
   const parsed = schema.safeParse(result?.parsed)
@@ -230,7 +246,9 @@ export async function goalReviewStep(t: Tick): Promise<void> {
   applyLongGoal(t, parsed.data)
   if (v5) applyMoved(t, parsed.data as LongGoalReviewV5)
   if (parsed.data.action === 'continue' && long) t.remember.push({ at: t.nowIso, kind: 'event', text: clampText(`I looked at my long goal and kept it: ${parsed.data.reason.trim() || 'It is still what I want.'}`, 300) })
-  delete mind.goalReviewTriedAt
+  // Under v5 the time of the last try stays, so a note that was lost cannot make the next tick ask again.
+  if (v5) mind.goalReviewTriedAt = t.nowIso
+  else delete mind.goalReviewTriedAt
   if (early) {
     mind.goalReviewEarlyOn = t.today
     delete mind.goalReviewEarly
