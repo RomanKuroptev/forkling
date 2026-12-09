@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -159,6 +159,8 @@ describe('the propose step in a tick', () => {
     expect(seen[0]).toMatchObject({ kind: 'scout', model: 'claude-opus-5-5' })
     expect(seen[0]!.tools).toBeUndefined()
     expect(seen[0]!.user).toContain('https://jam.example.org/rules')
+    // On disk before the tick's own write: a later failure never makes the call again.
+    expect(existsSync(join(dir, 'quest/ways.json'))).toBe(true)
     expect(writeV5(t)).toEqual(['quest/ways.json', 'quest/ways.md'])
     const map = WaysMap.parse(JSON.parse(readFileSync(join(dir, 'quest/ways.json'), 'utf8')))
     expect(map.ways[0]!.allowsAi).toEqual({ quote: 'AI-assisted entries are welcome', found: true })

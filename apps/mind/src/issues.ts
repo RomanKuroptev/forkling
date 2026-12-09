@@ -59,51 +59,79 @@ export interface IssueClientOptions {
   clock?: () => number
 }
 
-const ZWJ = '\u200d'
-
-/** Characters that change how text reads without being seen: bidi controls, zero-width characters, line and paragraph separators. */
-const isInvisible = (c: number) =>
-  (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0x2028 || c === 0x2029 || c === 0xfeff || c === 0x061c || c === 0x180e || c === 0x00ad
+const ZWJ = '‍'
 
 /**
- * Shows every invisible character as `<U+XXXX>`, so what Roman reads is what is there (the one helper, shared with lane C's act issues).
+ * Characters that change how text reads without being seen: format characters (bidi controls, zero-width characters, Unicode tags),
+ * control characters except a newline and a tab, line and paragraph separators, variation selectors and the Hangul fillers.
+ */
+const INVISIBLE = /[\p{Cf}\p{Cc}\p{Zl}\p{Zp}͏ᅟᅠㅤﾠ︀-️\u{E0100}-\u{E01EF}]/u
+const isInvisible = (ch: string) => ch !== '\n' && ch !== '\t' && INVISIBLE.test(ch)
+
+/**
+ * Shows every invisible character as `<U+XXXX>` (a carriage return too), so what Roman reads is what is there (the one helper, shared
+ * with lane C's act issues).
  */
 export function showInvisible(text: string): string {
   let out = ''
-  for (const ch of text) {
-    const c = ch.codePointAt(0)!
-    out += isInvisible(c) ? `<U+${c.toString(16).toUpperCase().padStart(4, '0')}>` : ch
-  }
+  for (const ch of text) out += isInvisible(ch) ? `<U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>` : ch
   return out
 }
 
 /** GitHub links that leave a cross-reference on the issue, pull request, commit or discussion they point at. */
 const GITHUB_REF_URL = /github\.com\/(?=[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull|pulls|commit|commits|discussions)\b)/gi
+/** Every ASCII punctuation character CommonMark lets a backslash escape. */
+const ASCII_PUNCT = /[!-/:-@[-`{-~]/g
 
 /**
- * Makes text safe to post (the safety reviews of the issue client and the queue):
- * - invisible characters are shown as `<U+XXXX>`;
- * - every `&` is escaped first, so no character reference (`&#x40;`) can bring a mention back;
- * - `<` and `>` become entities, so nothing can open a hidden comment or a tag;
- * - `@login` gets a zero-width joiner after the `@`, so nobody is notified;
- * - `owner/repo#n`, `GH-n` and a GitHub issue, pull request, commit or discussion URL get one, so no cross-reference is left elsewhere;
- * - a line that would open a code fence gets a backslash, so text can never fence what follows it.
- * Letters, digits, spaces, `.`, `:` and backticks are left byte for byte.
+ * Makes text plain text, never Markdown (the second safety review of the issue client). In order:
+ * 1. invisible characters are shown as `<U+XXXX>`;
+ * 2. a zero-width joiner goes after every `@` and `#`, inside every `GH-`, and after `github.com/` in a link to an issue, pull request,
+ *    commit or discussion: GitHub's mention and reference filters run on the rendered text, where a backslash no longer is;
+ * 3. every ASCII punctuation character is backslash-escaped (the backslash itself too), except `&`, `<` and `>`, which become
+ *    entities. So no heading, list, link, image, definition, emphasis, table, fence, task list or hidden comment can form.
+ * Letters, digits and spaces are left byte for byte.
  */
 export function defangPosted(text: string): string {
   return showInvisible(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/@(?=[A-Za-z0-9])/g, `@${ZWJ}`)
-    .replace(/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(?=\d)/g, `$1#${ZWJ}`)
-    .replace(/\bGH-(?=\d)/gi, (m) => `${m}${ZWJ}`)
     .replace(GITHUB_REF_URL, `github.com/${ZWJ}`)
-    .replace(/^( {0,3})(`{3,}|~{3,})/gm, '$1\\$2')
+    .replace(/[@#]/g, (m) => `${m}${ZWJ}`)
+    .replace(/GH-/gi, (m) => `${m.slice(0, 2)}${ZWJ}-`)
+    .replace(ASCII_PUNCT, (m) => (m === '&' ? '&amp;' : m === '<' ? '&lt;' : m === '>' ? '&gt;' : `\\${m}`))
 }
 
-/** One piece of a body: `text` is defanged and shown as Markdown; `code` is shown raw in a fenced block it cannot close. */
-export type BodyPart = { text: string } | { code: string }
+/**
+ * A title as GitHub shows it (plain text, not Markdown): invisible characters shown, and the joiners of `defangPosted` after `@`, `#`,
+ * inside `GH-` and in GitHub links, so a title notifies nobody and points nowhere.
+ */
+export function defangTitle(text: string): string {
+  return showInvisible(text)
+    .replace(GITHUB_REF_URL, `github.com/${ZWJ}`)
+    .replace(/[@#]/g, (m) => `${m}${ZWJ}`)
+    .replace(/GH-/gi, (m) => `${m.slice(0, 2)}${ZWJ}-`)
+}
+
+/**
+ * One piece of a body:
+ * - `text`: plain text, never Markdown (`defangPosted`). For anything a model, a page or a person wrote that is shown as prose.
+ * - `code`: shown raw in a fenced block it cannot close. For anything a model, a page or a person wrote that must be seen exactly.
+ * - `fixed`: posted as given, for code-written lines that need Markdown (a heading, a list, a hash line with backticks). It may hold
+ *   only letters, digits, spaces, newlines and `` # - ` . , : ( ) $ % ``, no `#` before a digit, no `GH-` and no run of three
+ *   backticks. NEVER put model, web or visitor text in a `fixed` part: only code constants, ids, numbers, dates and hashes.
+ */
+export type BodyPart = { text: string } | { code: string } | { fixed: string }
+
+/** What a `fixed` part may hold. */
+const FIXED_ALLOWED = /^[\p{L}\p{N} \n#\-`.,:()$%]*$/u
+
+/** Why a `fixed` part may not be posted, or null. */
+export function fixedProblem(fixed: string): string | null {
+  if (!FIXED_ALLOWED.test(fixed)) return 'a fixed part holds a character it may not (only letters, digits, spaces, newlines and # - ` . , : ( ) $ %)'
+  if (/#\d/.test(fixed)) return 'a fixed part has "#" before a digit'
+  if (/GH-/i.test(fixed)) return 'a fixed part has "GH-"'
+  if (/```/.test(fixed)) return 'a fixed part has a run of three backticks'
+  return null
+}
 
 /** A fenced block its content cannot close: a fence longer than the longest backtick run inside, on its own lines. */
 function fenced(content: string): string {
@@ -116,25 +144,34 @@ function fenced(content: string): string {
 const MARKER = /^[a-z]+:[a-z0-9:-]{1,80}$/
 
 /**
- * The one way to build a body Merge posts: the visible line, a blank line, the parts one after another (a `text` part's first line is
- * line 3, changed only by the defang), a blank line, the hidden mark, and an optional hidden marker (`proposal:<id>:<hash>`,
- * `re:<comment id>-<epoch ms>`).
+ * The one way to build a body Merge posts: the visible line, a blank line, the parts one after another (the first part's first line
+ * is line 3), a blank line, the hidden mark, and an optional hidden marker (`proposal:<id>:<hash>`, `re:<comment id>-<epoch ms>`).
+ * Throws for a `fixed` part that breaks its rule and for a marker that does not fit.
  */
 export function bodyOf(parts: readonly BodyPart[], marker?: string): string {
-  const shown = parts.map((p) => ('code' in p ? fenced(p.code) : defangPosted(p.text)))
-  const extra = marker && MARKER.test(marker) ? `\n<!-- forkling ${marker} -->` : ''
+  const shown = parts.map((p) => {
+    if ('code' in p) return fenced(p.code)
+    if ('fixed' in p) {
+      const problem = fixedProblem(p.fixed)
+      if (problem) throw new Error(problem)
+      return p.fixed
+    }
+    return defangPosted(p.text)
+  })
+  if (marker !== undefined && !MARKER.test(marker)) throw new Error(`"${clampText(marker, 40)}" is not a marker (${MARKER.source})`)
+  const extra = marker ? `\n<!-- forkling ${marker} -->` : ''
   return `${MERGE_WRITES}\n\n${shown.join('\n')}\n\n${FORKLING_MARK}${extra}`
 }
 
-/** A body of one text: `bodyOf([{ text }])`. */
+/** A body of one plain text: `bodyOf([{ text }])`. */
 export function markedBody(text: string, marker?: string): string {
   return bodyOf([{ text: text.trim() }], marker)
 }
 
 /** The hidden markers code may add: the mark, and `<!-- forkling <kind>:<id> -->`. */
 const HIDDEN = /<!-- forkling(?: [a-z]+:[a-z0-9:-]{1,80})? -->/g
-/** Something that would notify a person or point into another repo. */
-const LIVE_MENTION = /@[A-Za-z0-9]|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d|\bGH-\d|github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull|pulls|commit|commits|discussions)\b/i
+/** In the rendered text: something that would notify a person or refer to an issue, here or elsewhere. */
+const LIVE_MENTION = /@[A-Za-z0-9]|#\d|\bGH-\d|github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull|pulls|commit|commits|discussions)\b/i
 
 /** True when `body` starts with the visible line and carries the hidden mark (decided 2.4). */
 export const isMarkedBody = (body: string): boolean => body.startsWith(MERGE_WRITES) && body.includes(FORKLING_MARK)
@@ -168,25 +205,41 @@ function outsideFences(body: string): { text: string; unclosed: boolean } {
   return { text: out.join('\n'), unclosed: fence !== null }
 }
 
-/** A zero-width joiner the defang put in (after `@`, `#`, `GH-` or `github.com/`); any other invisible character is a problem. */
-const ALLOWED_ZWJ = /(?<=@|#|GH-|github\.com\/)\u200d/gi
+/** Punctuation a `fixed` part may hold unescaped. */
+const FIXED_PUNCT = new Set(['#', '-', '`', '.', ',', ':', '(', ')', '$', '%'])
 
 /**
  * Why a body may not be posted, or null when it may. It checks the body as `bodyOf` builds it: the visible line first and the mark
- * last; outside fenced blocks, nothing that could hide text (`<`, `>` other than the hidden markers), refer to anyone or anything
- * elsewhere, or bring a character back by reference (`&` other than `&amp;`, `&lt;`, `&gt;`), and no invisible character except the
- * defang's own joiners; fenced blocks closed.
+ * last; fenced blocks closed; and outside them (the visible line and the hidden markers aside):
+ * - every ASCII punctuation character is backslash-escaped, part of `&amp;`, `&lt;` or `&gt;`, or one a `fixed` part may hold;
+ * - no invisible character except the defang's own joiners;
+ * - read as GitHub renders it (escapes removed), nothing that would notify a person or refer to an issue.
  */
 export function bodyProblem(body: string): string | null {
   if (!isMarkedBody(body)) return `a body Merge posts starts with "${MERGE_WRITES}" and carries the mark`
   if (body.length > MAX_ISSUE_BODY) return `the body is ${body.length} characters, over ${MAX_ISSUE_BODY}`
-  const { text, unclosed } = outsideFences(body)
+  const { text, unclosed } = outsideFences(body.slice(MERGE_WRITES.length))
   if (unclosed) return 'the body has a fenced block that is never closed (build it with bodyOf)'
   const visible = text.replace(HIDDEN, '')
-  if (/[<>]/.test(visible)) return 'the body has "<" or ">" outside the marks and fences (build it with bodyOf)'
-  if (/&(?!amp;|lt;|gt;)/.test(visible)) return 'the body has a character reference (build it with bodyOf)'
-  if (LIVE_MENTION.test(visible)) return 'the body would notify someone or point into another repo (build it with bodyOf)'
-  for (const ch of visible.replace(ALLOWED_ZWJ, '')) if (isInvisible(ch.codePointAt(0)!)) return 'the body has an invisible character (build it with bodyOf)'
+  for (let i = 0; i < visible.length; i++) {
+    const ch = visible[i]!
+    if (ch === '\\') {
+      if (!/[!-/:-@[-`{-~]/.test(visible[i + 1] ?? '')) return 'the body has a backslash that escapes nothing (build it with bodyOf)'
+      i++
+      continue
+    }
+    if (ch === '&') {
+      const entity = /^&(?:amp|lt|gt);/.exec(visible.slice(i))
+      if (!entity) return 'the body has a character reference (build it with bodyOf)'
+      i += entity[0].length - 1
+      continue
+    }
+    if (/[!-/:-@[-`{-~]/.test(ch) && !FIXED_PUNCT.has(ch)) return `the body has "${ch}" unescaped outside the marks and fences (build it with bodyOf)`
+  }
+  if (/```/.test(visible)) return 'the body has a run of three backticks outside a fence (build it with bodyOf)'
+  for (const ch of visible.replace(/(?<=@|#|GH|\/)‍/gi, '')) if (isInvisible(ch)) return 'the body has an invisible character (build it with bodyOf)'
+  const rendered = visible.replace(/\\([!-/:-@[-`{-~])/g, '$1')
+  if (LIVE_MENTION.test(rendered)) return 'the body would notify someone or refer to an issue (build it with bodyOf)'
   return null
 }
 
@@ -261,16 +314,28 @@ const GhMade = z.object({ id: z.number().int().positive() }).passthrough()
 
 const localDay = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: LIMIT_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms))
 
-/** The start of the local day (Europe/Stockholm) that holds `ms`, in epoch milliseconds. */
-export function localMidnight(ms: number): number {
-  const parts = Object.fromEntries(
+const wallParts = (ms: number) =>
+  Object.fromEntries(
     new Intl.DateTimeFormat('en-GB', { timeZone: LIMIT_TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
       .formatToParts(new Date(ms))
       .map((x) => [x.type, x.value]),
-  )
-  const wall = Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!, +parts.hour!, +parts.minute!, +parts.second!)
-  const offset = wall - Math.floor(ms / 1000) * 1000
-  return Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!) - offset
+  ) as Record<string, string>
+/** How far local time (Europe/Stockholm) is ahead of UTC at `ms`. */
+const offsetAt = (ms: number) => {
+  const p = wallParts(ms)
+  return Date.UTC(+p.year!, +p.month! - 1, +p.day!, +p.hour!, +p.minute!, +p.second!) - Math.floor(ms / 1000) * 1000
+}
+
+/**
+ * The start of the local day (Europe/Stockholm) that holds `ms`, in epoch milliseconds. The offset is taken at midnight itself, not
+ * at `ms`, so the day the clocks change starts at the right moment.
+ */
+export function localMidnight(ms: number): number {
+  const p = wallParts(ms)
+  const wallMidnight = Date.UTC(+p.year!, +p.month! - 1, +p.day!)
+  let at = wallMidnight - offsetAt(ms)
+  at = wallMidnight - offsetAt(at)
+  return wallMidnight - offsetAt(at)
 }
 
 /** The day's posting limit is reached: the post was not made. A caller treats it as "not posted yet", never as an answer. */
@@ -300,7 +365,14 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
    */
   const posted = { day: '', issues: 0, comments: 0 }
   const isOwner = (login: string | undefined | null) => !!login && login.toLowerCase() === owner
-  async function spend(what: 'issues' | 'comments'): Promise<void> {
+  /** Posts are counted one at a time, so calls that arrive during the day's rebuild wait for it and never overwrite the count. */
+  let spending: Promise<void> = Promise.resolve()
+  function spend(what: 'issues' | 'comments'): Promise<void> {
+    const next = spending.then(() => count(what))
+    spending = next.catch(() => undefined)
+    return next
+  }
+  async function count(what: 'issues' | 'comments'): Promise<void> {
     const now = clock()
     if (now < waitUntil) throw new Error(`GitHub asked to wait until ${new Date(waitUntil).toISOString()}`)
     const day = localDay(now)
@@ -364,7 +436,7 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
         }
       }
       const message = typeof (json as { message?: unknown } | null)?.message === 'string' ? (json as { message: string }).message : text
-      throw new Error(`GitHub answered ${res.status}: ${scrub(clampText(message, 200))}`)
+      throw new Error(`GitHub answered ${res.status}: ${clampText(scrub(message), 200)}`)
     }
     strikes = 0
     const parsed = schema.safeParse(json)
@@ -394,13 +466,26 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
 
   async function open(label: OpenLabel, title: string, body: string) {
     checkBody(body)
-    const safeTitle = clampText(defangPosted(title.trim()) || 'Untitled', MAX_TITLE)
+    const safeTitle = clampText(defangTitle(title.trim()) || 'Untitled', MAX_TITLE)
     await spend('issues')
     const issue = await api('POST', '/issues', GhIssue, { title: safeTitle, body, labels: [label] })
     return { number: issue.number, url: issue.html_url }
   }
 
   const pinning = new Map<'ledger' | 'hints', Promise<{ number: number }>>()
+  const looking = new Map<string, Promise<{ number: number; open: boolean } | null>>()
+
+  /**
+   * Every issue the owner created, open and closed, every page (a read cut short throws: never "not found"), whatever its labels now;
+   * adopted only with no pull request, GitHub's `OWNER` association, the owner's login, a marked body and exactly this marker.
+   */
+  async function lookUp(marker: string): Promise<{ number: number; open: boolean } | null> {
+    const found = (await all(`/issues?state=all&creator=${encodeURIComponent(owner)}&sort=created&direction=asc`, GhIssue)).find(
+      (i: GhIssue) =>
+        i.pull_request === undefined && i.author_association === 'OWNER' && isOwner(i.user?.login) && isMarkedBody(i.body ?? '') && bodyMarker(i.body ?? '') === marker,
+    )
+    return found ? { number: found.number, open: found.state === 'open' } : null
+  }
 
   async function lock(n: number) {
     checkNumber(n)
@@ -458,13 +543,15 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
       const made = await api('POST', `/issues/${n}/comments`, GhMade, { body })
       return { id: made.id }
     },
-    async findByMarker(kind, marker) {
-      if (kind !== 'proposal' && kind !== 'act') throw new Error(`"${String(kind)}" is not an issue kind`)
-      const found = (await all(`/issues?state=all&labels=${encodeURIComponent(kind)}&sort=created&direction=asc`, GhIssue)).find(
-        (i: GhIssue) =>
-          i.pull_request === undefined && i.author_association === 'OWNER' && isOwner(i.user?.login) && isMarkedBody(i.body ?? '') && bodyMarker(i.body ?? '') === marker,
-      )
-      return found ? { number: found.number, open: found.state === 'open' } : null
+    findByMarker(kind, marker) {
+      if (kind !== 'proposal' && kind !== 'act') return Promise.reject(new Error(`"${String(kind)}" is not an issue kind`))
+      // One lookup at a time per marker, so two callers never both miss it and open two.
+      const key = `${kind}\u0000${marker}`
+      const running = looking.get(key)
+      if (running) return running
+      const p = lookUp(marker).finally(() => looking.delete(key))
+      looking.set(key, p)
+      return p
     },
     pinned(which) {
       if (which !== 'ledger' && which !== 'hints') return Promise.reject(new Error(`"${String(which)}" is not a pinned issue`))
@@ -490,7 +577,7 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
         if (!issue.locked) await lock(issue.number)
         return { number: issue.number }
       }
-      const made = await open(which, PINNED_TITLE[which], markedBody(PINNED_BODY[which]))
+      const made = await open(which, PINNED_TITLE[which], bodyOf([{ fixed: PINNED_BODY[which] }]))
       await lock(made.number)
       return { number: made.number }
     }

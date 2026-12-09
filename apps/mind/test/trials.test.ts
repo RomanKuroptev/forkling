@@ -73,7 +73,7 @@ describe('a trial reaches day 30 (spec v5 3.5, decided 3.2.9)', () => {
     expect(e.steps).toEqual({ build: 1 })
     expect(e.projects.map((p) => p.name)).toHaveLength(1)
     expect(e.days).toBe(30)
-    expect(buildTrialReviewUser(read(), e)).toContain('steps taken for it: build 1')
+    expect(buildTrialReviewUser(read(), e)).toContain('steps Merge marked for it: build 1')
   })
 
   it('writes the review with one Opus call, moves it to review, and posts it on the issue with the marks', async () => {
@@ -209,5 +209,50 @@ describe('the review, safely', () => {
     expect(seen.filter((r) => r.kind === 'trialreview')).toHaveLength(0)
     expect(gh.posted).toHaveLength(0)
     expect(read().state).toBe('trial')
+  })
+})
+
+describe('the second review of #547', () => {
+  it('a tick that dies after the step makes no second call and no second post', async () => {
+    const seen: LlmRequest<unknown>[] = []
+    const gh = comments()
+    // Three ticks of the step with no write of the tick's own (it throws later, or the process restarts).
+    for (const iso of ['2027-01-12T10:00:00Z', '2027-01-12T10:06:00Z', '2027-01-13T10:00:00Z']) await trialReviewStep(tickAt(iso, writer(seen), gh.client))
+    expect(seen).toHaveLength(1)
+    expect(gh.posted).toHaveLength(1)
+    expect(read().state).toBe('review')
+  })
+
+  it('keeps the review on disk when the post fails, and posts it later with no new call', async () => {
+    const seen: LlmRequest<unknown>[] = []
+    const gh = comments(1)
+    await trialReviewStep(tickAt('2027-01-12T10:00:00Z', writer(seen), gh.client))
+    expect(read().review).toMatch(/The measure was met/)
+    expect(read().state).toBe('trial')
+    await trialReviewStep(tickAt('2027-01-12T10:06:00Z', writer(seen), gh.client))
+    expect(seen).toHaveLength(1)
+    expect(gh.posted).toHaveLength(1)
+    expect(read().state).toBe('review')
+  })
+
+  it('ends the trial, and its powers, when its review cannot reach Roman by day 30 plus 7', async () => {
+    const seen: LlmRequest<unknown>[] = []
+    await step('2027-01-12T10:00:00Z', writer(seen))
+    expect(read().state).toBe('trial')
+    await step('2027-01-19T10:00:00Z', writer(seen))
+    expect(read().state).toBe('trial')
+    const t = await step('2027-01-20T10:00:00Z', writer(seen))
+    expect(read()).toMatchObject({ state: 'ended', endReason: 'its review could not reach Roman' })
+    expect(t.justNow.join(' ')).toMatch(/could not reach Roman/)
+    expect(seen).toHaveLength(1)
+  })
+
+  it('says "tomorrow" only while a try is left', async () => {
+    const seen: LlmRequest<unknown>[] = []
+    const notes: string[] = []
+    for (const day of ['12', '13', '14']) notes.push(...(await step(`2027-01-${day}T10:00:00Z`, refusing(seen))).notes)
+    const said = notes.filter((n) => n.startsWith("trialreview") && n.includes("no usable answer"))
+    expect(said.slice(0, 2).every((n) => n.endsWith('tried again tomorrow'))).toBe(true)
+    expect(said[2]).toMatch(/written from what the engine counted$/)
   })
 })

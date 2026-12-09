@@ -9,7 +9,8 @@ import { quoteOnPage } from './match.ts'
 import { buildProposeUser, buildScoutUser } from './prompts.ts'
 import { knownAddress, questSources, type QuestSource } from './sources.ts'
 import { mapDue, latestTrialEnd, romanCommented } from './state.ts'
-import { updateProposal } from './steps.ts'
+import { updateProposal, updateProposalNow } from './steps.ts'
+import { writeV5Now } from '../tick/v5-seams.ts'
 import { clearQuestTry, mayTry, recordQuestTry, useFetch, type TryRule } from './quest-mind.ts'
 import { V5_PATHS } from '../world.ts'
 
@@ -269,7 +270,7 @@ async function propose(t: Tick, step: PlanStep, index: number, known: Proposal |
     return tell(t, `My proposal could not be written down: ${clampText(made.problems[0] ?? 'it did not fit its form', 160)}.`)
   }
   for (const d of made.dropped) t.notes.push(`propose: ${d}`)
-  updateProposal(t, made.proposal)
+  updateProposalNow(t, made.proposal)
   t.remember.push({ at: t.nowIso, kind: 'made', text: `${known ? 'revised' : 'wrote'} the proposal "${made.proposal.title}"`, verb: 'propose', goalRef: `today:${index}` })
   t.justNow.push(`I ${known ? 'revised' : 'wrote'} my proposal "${clampText(made.proposal.title, 60)}". Code checks its facts next.${made.dropped.length > 0 ? ` ${made.dropped.length} part(s) were left out: ${clampText(made.dropped[0]!, 140)}.` : ''}`)
   t.parts.push(`${known ? 'revised' : 'wrote'} proposal ${id}`)
@@ -296,8 +297,8 @@ async function scout(t: Tick, step: PlanStep, index: number): Promise<void> {
   const dropped = made.dropped
   for (const d of dropped) t.notes.push(`scout: ${d}`)
   quest.ways = map
-  t.v5Writes.push({ path: V5_PATHS.ways, text: `${JSON.stringify(map, null, 2)}\n` })
-  t.v5Writes.push({ path: V5_PATHS.waysPage, text: renderWays(map) })
+  writeV5Now(t, { path: V5_PATHS.ways, text: `${JSON.stringify(map, null, 2)}\n` })
+  writeV5Now(t, { path: V5_PATHS.waysPage, text: renderWays(map) })
   const unread = map.ways.filter((w) => w.allowsAi.quote && w.allowsAi.found === null).length
   t.remember.push({ at: t.nowIso, kind: 'made', text: `my map of ways: ${map.ways.length} rows`, verb: 'propose', goalRef: `today:${index}` })
   t.justNow.push(`I wrote my map of ways: ${map.ways.length} rows, ${map.ways.filter((w) => w.verdict === 'propose').length} worth a proposal.${unread > 0 ? ` ${unread} page(s) could not be read to check their words.` : ''}${dropped.length > 0 ? ` ${dropped.length} row(s) were left out.` : ''}`)
