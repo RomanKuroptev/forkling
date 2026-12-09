@@ -137,14 +137,16 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - `pinned` searches `state=all` and adopts only an issue the owner opened with a marked body. It reopens a closed one (`PATCH state: open`), locks an unlocked one, and never opens a second.
 - The queue polls every 5 minutes of the loop's clock, and the time of the last poll is kept in `MindState.quest.polls`. It also polls when the clock went back, and when a 7-day limit is due, so the limit never falls on a label it has not read. It runs before the 7-day clock.
 - **After the reviews of #542:**
-  - The body is built by `bodyOf`: code's own lines are text parts, and everything a model wrote (the title, the four parts, each claim with its page and quote, the second reader's remarks, read errors) is a code part, shown raw in a fence.
+  - The body is built by `bodyOf`: code's own lines are `fixed` parts (code constants, ids, numbers and hashes only), and everything a model, a page or the second reader wrote (the title, the four parts, each claim with its page and quote, the second reader's remarks, read errors) is a code part, shown raw in a fence.
   - Line 3 of every post of a proposal (the issue body or a revision's comment) is code's hash line: "The proposal text has the sha256 `<hash>`." It is worded unlike lane C's act line on purpose.
   - The body says first, and again in the answer line, what a yes does: "A `yes` starts a 30-day trial and grants: <needs> (or: no powers)."
   - `no` beats `later` beats `yes`, and `dropped` beats `kept`, whatever the order.
-  - **Sending** needs a check file whose `hash` is the proposal's current hash and code's own outcome of it (`checkOutcome`) to pass. The second reader's `verdict` field is never read. The outcome fails when the main quote was not found or its page not read, when the main claim is not `yes` with `mainClaimChecked`, or when a rule closed for good is broken. A proposal is never sent after a `no`, nor within 14 local days of a `later`.
+  - **Sending** needs a check file whose `hash` is the proposal's current hash and code's own outcome of it (`checkOutcome`) to pass. A proposal code passed is always sent: the second reader's `return` alone never holds it back; it is listed at the top of the issue ("The second reader would send this back…", its reasons as a code part). The outcome fails when the main quote was not found or its page not read, when the main claim is not `yes` with `mainClaimChecked`, or when a rule closed for good is broken. A proposal is never sent after a `no`, nor within 14 local days of a `later`.
   - **The issue:**
     - The body carries the hidden marker `proposal:<id>:<first 16 of the hash>`.
-    - `findByMarker` adopts an issue with exactly that marker, open or closed, over every page, that the owner opened (login and `OWNER` association), before a new one is opened.
+    - `findByMarker` reads every issue the owner created, open and closed, every page, whatever its labels now, and adopts only one with no pull request, GitHub's `OWNER` association, the owner's login, a marked body and exactly that marker. A read cut short or failed throws, never "not found". One lookup at a time per marker.
+    - `PostingLimitReached` means not posted yet: the proposal stays `checked` and goes at a later poll.
+    - No server code path sets or removes a label (a test reads every source file for a label endpoint or `DELETE`).
     - The proposal file is written with `issue`, `state: waiting` and `sentHash` the moment the issue exists, before the lock. A failed lock is retried at the next poll.
   - **An answer** is applied only when:
     - the owner opened the issue (`readIssue`'s `authorIsOwner`: the owner's login and GitHub's `OWNER`), and it carries the `proposal` label;

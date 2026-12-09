@@ -1,9 +1,9 @@
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { formatProposal, parseProposal, Proposal, ProposalCheck, type ProposalInput } from '@forkling/schema'
-import { bodyMarker, bodyProblem, isMarkedBody } from '../src/issues.ts'
+import { bodyMarker, bodyProblem, isMarkedBody, PostingLimitReached } from '../src/issues.ts'
 import type { IssueClient, IssueComment, IssueLabel, IssueState } from '../src/issues-types.ts'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { proposalHash } from '../src/proposals/hash.ts'
@@ -154,7 +154,7 @@ describe('labels (decided 2.2, 3.2)', () => {
     // What a model wrote is shown raw, but only inside fences, which bodyProblem checks are all closed.
     expect(body).toContain('\n```text\nI want <!-- this hidden\n```')
     expect(body).toContain('\n```text\nAsk @octocat and see other/repo#12.\n```')
-    expect(body).toContain('**Powers it asks for:** none')
+    expect(body).toContain('Powers it asks for: none')
   })
 })
 
@@ -329,6 +329,60 @@ describe('the queue in the tick', () => {
     put(p, checkOf(p, { review: { ...checkOf(p).review!, verdict: 'return', ruleBroken: { rule: 'a rule closed for now', forGood: false } } }))
     await poll('2026-12-10T12:00:00Z', gh.client)
     expect(read().state).toBe('waiting')
+    // The reader's return is at the top of the issue, in code's words, its own words fenced.
+    const body = gh.issues.get(100)!.body
+    expect(body.indexOf('The second reader would send this back')).toBeLessThan(body.indexOf('What I want to try'))
+    expect(body).toContain('```text\nIt thinks it touches a rule: a rule closed for now\n```')
+    expect(bodyProblem(body)).toBeNull()
+  })
+
+  it('leaves no proposal that code passed unsent, whatever else the second reader said', async () => {
+    const p = proposal({ facts: [...proposal().facts, { claim: 'A side fact.', url: 'https://jam.example.org/rules', quote: 'AI-assisted entries are welcome', main: false }] })
+    const base = checkOf(p).review!
+    const variants = [
+      { verdict: 'return' as const },
+      { unsupported: ['It will be fun.'] },
+      { moreThanOneSetup: true },
+      { measurable: false },
+      { romanPartMissing: 'how prizes are paid' },
+      { ruleBroken: { rule: 'no first contact', forGood: false } },
+      { facts: [{ supports: 'yes' as const, why: 'ok' }, { supports: 'no' as const, why: 'the page says less' }] },
+      { verdict: 'return' as const, facts: [{ supports: 'yes' as const, why: 'ok' }, { supports: 'partly' as const, why: 'x' }], moreThanOneSetup: true, measurable: false },
+    ]
+    for (const over of variants) {
+      rmSync(join(dir, 'mind/state.json'))
+      cpSync(join(sampleWorldDir('day-1'), 'mind/state.json'), join(dir, 'mind/state.json'))
+      const gh = memoryIssues()
+      put(p, checkOf(p, { facts: [{ url: p.facts[0]!.url, found: true, readError: null }, { url: p.facts[1]!.url, found: false, readError: null }], review: { ...base, facts: [base.facts[0]!, { supports: 'yes', why: 'ok' }], ...over } }))
+      await poll('2026-12-10T12:00:00Z', gh.client)
+      expect(read().state).toBe('waiting')
+    }
+  })
+
+  it('treats the posting limit of the day as "not posted yet": the proposal stays checked and goes at a later poll', async () => {
+    const gh = memoryIssues()
+    const open = gh.client.openIssue
+    let full = true
+    gh.client.openIssue = async (i) => {
+      if (full) throw new PostingLimitReached('issues')
+      return open(i)
+    }
+    put(proposal())
+    const t = await poll('2026-12-10T12:00:00Z', gh.client)
+    expect(read().state).toBe('checked')
+    expect(t.notes.join(' ')).toMatch(/limit/)
+    full = false
+    await poll('2026-12-11T09:00:00Z', gh.client)
+    expect(read()).toMatchObject({ state: 'waiting', issue: 100 })
+  })
+
+  it('never sets or removes a label in any server code path: no label endpoint, no DELETE', () => {
+    const src = join(__dirname, '../src')
+    const files = readdirSync(src, { recursive: true }).map(String).filter((f) => f.endsWith('.ts'))
+    for (const f of files) {
+      const text = readFileSync(join(src, f), 'utf8')
+      expect([f, /\/labels|'DELETE'|"DELETE"/.test(text)]).toEqual([f, false])
+    }
   })
 
   it("reads no answer from a stranger's issue, even one carrying the proposal's marker, hash line and label", async () => {

@@ -331,10 +331,24 @@ describe('Roman alone answers (decided 2.2)', () => {
     const { gh, client: c } = client({ [`GET ${base}/issues`]: (url) => ({ json: url.searchParams.get('page') === '1' ? filler : later }) })
     expect(await c.findByMarker!('proposal', marker)).toEqual({ number: 7, open: false })
     expect(gh.calls[0]!.url).toContain('state=all')
-    expect(gh.calls[0]!.url).toContain('labels=proposal')
+    // Whatever its labels are now: only the creator narrows the list, and the checks are done here.
+    expect(gh.calls[0]!.url).toContain('creator=owner')
+    expect(gh.calls[0]!.url).not.toContain('labels=')
     expect(gh.calls.filter((x) => x.method === 'GET')).toHaveLength(2)
     expect(await c.findByMarker!('proposal', 'proposal:none:1')).toBeNull()
     await expect(c.findByMarker!('ledger' as never, marker)).rejects.toThrow(/not an issue kind/)
+  })
+
+  it('looks a marker up one at a time, and a read cut short throws, never "not found"', async () => {
+    let lists = 0
+    const { client: c } = client({ [`GET ${base}/issues`]: () => (lists++, { json: [] }) })
+    const [a, b] = await Promise.all([c.findByMarker!('proposal', 'proposal:x:1'), c.findByMarker!('proposal', 'proposal:x:1')])
+    expect([a, b, lists]).toEqual([null, null, 1])
+    const full = Array.from({ length: 100 }, (_, i) => ghIssue(1 + i))
+    const cut = client({ [`GET ${base}/issues`]: () => ({ json: full }) })
+    await expect(cut.client.findByMarker!('proposal', 'proposal:x:1')).rejects.toThrow(/not read in part/)
+    const failing = client({ [`GET ${base}/issues`]: () => ({ status: 502, json: { message: 'bad gateway' } }) })
+    await expect(failing.client.findByMarker!('proposal', 'proposal:x:1')).rejects.toThrow(/502/)
   })
 
   it('never sends an answer label, and never calls a label endpoint, whatever it is asked to do', async () => {

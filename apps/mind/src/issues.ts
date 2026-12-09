@@ -473,6 +473,19 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
   }
 
   const pinning = new Map<'ledger' | 'hints', Promise<{ number: number }>>()
+  const looking = new Map<string, Promise<{ number: number; open: boolean } | null>>()
+
+  /**
+   * Every issue the owner created, open and closed, every page (a read cut short throws: never "not found"), whatever its labels now;
+   * adopted only with no pull request, GitHub's `OWNER` association, the owner's login, a marked body and exactly this marker.
+   */
+  async function lookUp(marker: string): Promise<{ number: number; open: boolean } | null> {
+    const found = (await all(`/issues?state=all&creator=${encodeURIComponent(owner)}&sort=created&direction=asc`, GhIssue)).find(
+      (i: GhIssue) =>
+        i.pull_request === undefined && i.author_association === 'OWNER' && isOwner(i.user?.login) && isMarkedBody(i.body ?? '') && bodyMarker(i.body ?? '') === marker,
+    )
+    return found ? { number: found.number, open: found.state === 'open' } : null
+  }
 
   async function lock(n: number) {
     checkNumber(n)
@@ -530,13 +543,15 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
       const made = await api('POST', `/issues/${n}/comments`, GhMade, { body })
       return { id: made.id }
     },
-    async findByMarker(kind, marker) {
-      if (kind !== 'proposal' && kind !== 'act') throw new Error(`"${String(kind)}" is not an issue kind`)
-      const found = (await all(`/issues?state=all&labels=${encodeURIComponent(kind)}&sort=created&direction=asc`, GhIssue)).find(
-        (i: GhIssue) =>
-          i.pull_request === undefined && i.author_association === 'OWNER' && isOwner(i.user?.login) && isMarkedBody(i.body ?? '') && bodyMarker(i.body ?? '') === marker,
-      )
-      return found ? { number: found.number, open: found.state === 'open' } : null
+    findByMarker(kind, marker) {
+      if (kind !== 'proposal' && kind !== 'act') return Promise.reject(new Error(`"${String(kind)}" is not an issue kind`))
+      // One lookup at a time per marker, so two callers never both miss it and open two.
+      const key = `${kind}\u0000${marker}`
+      const running = looking.get(key)
+      if (running) return running
+      const p = lookUp(marker).finally(() => looking.delete(key))
+      looking.set(key, p)
+      return p
     },
     pinned(which) {
       if (which !== 'ledger' && which !== 'hints') return Promise.reject(new Error(`"${String(which)}" is not a pinned issue`))
