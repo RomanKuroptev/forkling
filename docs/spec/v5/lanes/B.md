@@ -39,6 +39,23 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - Lane A: the exact type names for `SearchSource`, `Resolver`, `FetcherOptions.open` and `readFullText`, and the lines for `serve.ts` (`FORKLING_PUBLIC_ADDRESSES`).
 - Lane C: the `Adapter` type.
 
+## Rules for wiring lane C's acts (from the acts safety review; requirements)
+
+1. `readIssue` returns `body` exactly as GitHub has it now, and `author`. Without the body no act can send: lane C fails closed.
+2. `Proposal.granted` is never written from model output, and is dropped from anything parsed from the propose call. It is written only in the same write that moves a proposal to `trial` on the owner's yes, and never changed after.
+3. `syncPowersStep` runs before `runActQueue` on every poll in which the queue runs, asleep included.
+4. The act queue runs only after `readWorld` (the engine's stop) succeeded in the same poll, and only from the server loop. It never runs from the Actions tick, `mind:local` or a second process.
+5. `deps.adapters` is `{}` in production. `fakeAdapter` is used only in tests and the fast-forward.
+6. `recoverActs` is called at start, and what it changed is committed before the first tick.
+7. The queue's `commit` pushes and throws on any push failure. A conflict on `acts/` is never resolved by ours, theirs or a force push.
+8. The actcheck reader is Sonnet from `modelFor('actcheck')`, with no fallback, no tools, the neutral system prompt (not Merge's), and everything in data blocks. A non-empty `unreadable` list, or a missing or unparseable verdict, is a return. It returns `null` only when no call was made.
+9. Error text from the issue client, `commit` or an adapter is never logged where a token could show.
+
+## For lane D
+
+- The site never renders a check's `review.romanPartMissing`, `review.unsupported` or the second reader's `why` (decided 10.9). `check.json` stays in the repo.
+- The site never shows `Proposal.comments`.
+
 ## Chosen by lane B
 
 - **After the review of #543:**
@@ -71,10 +88,9 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 
 All are optional and additive, so an existing world and the three sample worlds parse unchanged. Lane S is finished, so lane B adds its own fields (the coordinator's word).
 
-- `Proposal.comments`: Roman's own comments on its issue, the newest 20, as `{id, at (creation time), text}`. Quoted lines are taken out. The site never shows them.
-- `Proposal.sentHash`: the hash of the text sent to Roman. An answer counts only while the proposal still has this hash.
-- `Proposal.grantedNeeds`: the needs as they stood at Roman's yes. Lane C grants powers from these, not from `needs`.
-- In `formatProposal`'s `KEYS`, `comments`, `sentHash` and `grantedNeeds` come after `history`.
+- `Proposal.comments` (optional): Roman's own comments on its issue, the newest 20, as `{id, at (creation time), text}`. Quoted lines are taken out. The site never shows them.
+- `Proposal.sentHash` (optional): the hash of the text sent to Roman. An answer counts only while the proposal still has this hash.
+- In `formatProposal`'s `KEYS`, `comments` and `sentHash` come after `history`. The needs at Roman's yes live in lane C's `Proposal.granted` (#527); the queue writes it at the yes.
 - `ProposalCheck.hash`: the hash of the proposal text that was checked.
 - `MindState.quest` (`QuestMindState`):
   - `polls`: the last run of each poll, by name;
