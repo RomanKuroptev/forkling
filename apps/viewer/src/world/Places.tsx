@@ -55,20 +55,26 @@ const nightUniform = { value: 0 }
 const f = (n: number) => n.toFixed(3)
 
 /** The vertex part of the wall seams: where the face is in the world, which way it faces, and whether it is a big flat box face. */
-const WALL_VERTEX = `
+const wallVertex = (minHeight: number) => `
 mat4 wm = modelMatrix * instanceMatrix;
 vWallPos = (wm * vec4(transformed, 1.0)).xyz;
 vWallN = normalize(mat3(wm) * normal);
-vWallBig = (abs(normal.y) < 0.5 && max(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz)) >= ${f(WALL_SEAM.minWall)} && length(instanceMatrix[1].xyz) >= ${f(WALL_SEAM.minHeight)}) ? 1.0 : 0.0;`
+vWallBig = (abs(normal.y) < 0.5 && max(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz)) >= ${f(WALL_SEAM.minWall)} && length(instanceMatrix[1].xyz) >= ${f(minHeight)}) ? 1.0 : 0.0;`
 
 /** The fragment part: thin darker seams across and up the wall, faded out with distance from the eye. */
 const WALL_FRAGMENT = `
 if (vWallBig > 0.5) {
   float u = abs(vWallN.x) > abs(vWallN.z) ? vWallPos.z : vWallPos.x;
-  float du = abs(fract(u / ${f(WALL_SEAM.spacing)} + 0.5) - 0.5) * ${f(WALL_SEAM.spacing)};
-  float dy = abs(fract(vWallPos.y / ${f(WALL_SEAM.spacing)} + 0.5) - 0.5) * ${f(WALL_SEAM.spacing)};
-  float seam = 1.0 - smoothstep(${f(WALL_SEAM.width / 2)}, ${f(WALL_SEAM.width)}, min(du, dy));
-  seam *= 1.0 - smoothstep(${f(WALL_SEAM.fadeFrom)}, ${f(WALL_SEAM.fadeTo)}, length(vViewPosition));
+  float sp = ${f(WALL_SEAM.spacing)};
+  float d1 = min(abs(fract(u / sp + 0.5) - 0.5), abs(fract(vWallPos.y / sp + 0.5) - 0.5)) * sp;
+  float sc = sp * 0.5;
+  float d2 = min(abs(fract(u / sc + 0.5) - 0.5), abs(fract(vWallPos.y / sc + 0.5) - 0.5)) * sc;
+  float eye = length(vViewPosition);
+  // Close up the lines come every half meter, so a phone's view never lacks one; both are hard-edged (about one pixel of blur).
+  float d = min(d1, mix(d2, 1.0, smoothstep(${f(WALL_SEAM.closeTo - 1)}, ${f(WALL_SEAM.closeTo)}, eye)));
+  float aa = fwidth(d);
+  float seam = 1.0 - smoothstep(${f(WALL_SEAM.width / 2)} - aa, ${f(WALL_SEAM.width / 2)} + aa, d);
+  seam *= 1.0 - smoothstep(${f(WALL_SEAM.fadeFrom)}, ${f(WALL_SEAM.fadeTo)}, eye);
   // A wall's seams are a little darker than it; a big glowing pane (a glass front) gets paler mullions instead.
   diffuseColor.rgb = vGlow > 0.5 ? mix(diffuseColor.rgb, vec3(1.0), seam * ${f(WALL_SEAM.mullion)}) : diffuseColor.rgb * (1.0 - seam * ${f(1 - WALL_SEAM.dark)});
 }`
@@ -77,13 +83,13 @@ if (vWallBig > 0.5) {
  * A matte standard material that adds a glow to the instances marked to glow (a window's glass, a lamp that is on), stronger at night,
  * a little glow at night to lit trim, and gives the inside of a place less of the sky's light (issues 358, 361; `NIGHT_LIGHT`, `INTERIOR`).
  */
-function glowMaterial(walls = false): THREE.MeshStandardMaterial {
+function glowMaterial(walls = false, glass = false): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.45, metalness: 0.05 })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = nightUniform
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aGlow;\nattribute float aTrim;\nattribute float aInside;\nattribute vec4 aDay;\nvarying float vGlow;\nvarying float vTrim;\nvarying float vInside;\nvarying vec4 vDay;' + (walls ? '\nvarying vec3 vWallPos;\nvarying vec3 vWallN;\nvarying float vWallBig;' : ''))
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;\nvTrim = aTrim;\nvInside = aInside;\nvDay = aDay;' + (walls ? WALL_VERTEX : ''))
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;\nvTrim = aTrim;\nvInside = aInside;\nvDay = aDay;' + (walls ? wallVertex(glass ? WALL_SEAM.minGlass : WALL_SEAM.minHeight) : ''))
     // What a surface gives off of its own colour: a little everywhere (less at night, or pale colours go khaki in the dark), a lot
     // for a window or lamp (more at night), and some for lit trim at night.
     const self = `mix(${f(NIGHT_LIGHT.selfDay)}, ${f(NIGHT_LIGHT.selfNight)}, uNight)`
@@ -119,7 +125,7 @@ function Shapes({ shape, data, glass = false }: { shape: Shape; data: ShapeInsta
     return g
   }, [shape, data])
   const material = useMemo(() => {
-    const m = glowMaterial(shape === 'box')
+    const m = glowMaterial(shape === 'box', glass)
     if (glass) {
       m.transparent = true
       m.opacity = 0.55
