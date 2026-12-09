@@ -65,6 +65,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - The quote line asks for at least 3 words.
 
 - **After the second review of #545:**
+  - What a paid call produced reaches disk at once (decided 16.6, 16.7): `writeV5Now` writes a v5 file mid-tick and queues it, and `writeV5` still reports it as written; `updateProposalNow` does the same for a proposal. The fact check writes its check file and the proposal's new state this way; propose writes the proposal, scout the map.
   - Every paid quest call books its try with `recordQuestTry`, which writes `mind/state.json` at once (not in a dry run), so a crash or a failed call is never repeated on the next tick. Propose and scout (`OPUS_TRIES`): an hour's wait after a try with nothing usable, at most 3 a day; a usable answer clears it.
   - The second reader gets one try in 24 hours. Two tries with no usable answer end a round: the proposal comes back without using a check. The third such round closes it as `failed`. A revision clears neither the round's tries nor the day's count.
   - A match ending (or starting) in a digit does not stand on its own when the page goes on with `.` or `,` and a digit: "$0" is not "$0.50", nor "$5" "$5,000".

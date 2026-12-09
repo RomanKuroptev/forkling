@@ -257,6 +257,24 @@ describe('the check in the tick', () => {
     expect(calls).toBe(1)
   })
 
+  it('writes what the second reader produced at once: a tick that fails after it makes no second call', async () => {
+    put(proposal())
+    const seen: LlmRequest<unknown>[] = []
+    await stepAt('2026-12-10T13:00:00Z', reviewer(review(), seen))
+    // The tick with the call dies after the step, before its own write; then the process restarts.
+    const t = createTick(dir, deps(reviewer(review(), seen), '2026-12-10T13:00:10Z'))
+    await checkStep(t)
+    expect(seen).toHaveLength(1)
+    expect(read().state).toBe('checked')
+    expect(existsSync(join(dir, 'proposals/enter-the-jam.check.json'))).toBe(true)
+    resetCheckJobs()
+    await stepAt('2026-12-10T13:00:20Z', reviewer(review(), seen))
+    await stepAt('2026-12-12T13:00:20Z', reviewer(review(), seen))
+    expect(seen).toHaveLength(1)
+    // The tick's own write still reports the files as written this tick.
+    expect(writeV5(t).sort()).toEqual(['proposals/enter-the-jam.check.json', 'proposals/enter-the-jam.md'])
+  })
+
   it('keeps the tries across a revision, and closes the proposal after three rounds with no usable answer', async () => {
     let calls = 0
     const llm: LlmClient = { ...noBatch, complete: async () => (calls++, { parsed: null, stopReason: 'refusal', usage: { input: 4000, cacheRead: 0, cacheWrite: 0, output: 10 } }) as never }

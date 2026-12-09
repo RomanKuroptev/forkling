@@ -10,7 +10,8 @@ import { aroundQuote, quoteOnPage } from './match.ts'
 import { clearTry, endRound, fetchesLeft, mayTry, onceADay, questMind, recordQuestTry, triesSpent, useFetch, type TryRule } from './quest-mind.ts'
 import type { FullPageReader } from './reader.ts'
 import { CLOSED_FOR_GOOD, CLOSED_FOR_NOW, ROMAN_PART } from './rules.ts'
-import { updateProposal } from './steps.ts'
+import { updateProposal, updateProposalNow } from './steps.ts'
+import { writeV5Now } from '../tick/v5-seams.ts'
 
 /**
  * The fact check (spec v5 3.3, decided 3.2, 3.4). Two halves:
@@ -282,9 +283,9 @@ async function settle(t: Tick, p: Proposal, pages: PageResult): Promise<void> {
   clearTry(t, retryKey(p.id))
   endRound(t, reviewKey(p.id))
   const check = ProposalCheck.parse({ proposal: p.id, checkedAt: t.nowIso, facts: pages.facts, review, hash: proposalHash(p) })
-  t.v5Writes.push({ path: V5_PATHS.proposalCheck(p.id), text: `${JSON.stringify(check, null, 2)}\n` })
+  writeV5Now(t, { path: V5_PATHS.proposalCheck(p.id), text: `${JSON.stringify(check, null, 2)}\n` })
   const next = { ...withState(p, t.nowIso, outcome.state as ProposalState, outcome.reason), checks: outcome.usesCheck ? Math.min(PROPOSAL_LIMITS.checks, p.checks + 1) : p.checks }
-  updateProposal(t, next)
+  updateProposalNow(t, next)
   const title = clampText(p.title, 60)
   if (next.state === 'checked') tell(t, `My proposal "${title}" passed its check.${review && review.unsupported.length > 0 ? ` The second reader listed ${review.unsupported.length} statement(s) no page supports.` : ''}`)
   else if (next.state === 'failed') tell(t, `My proposal "${title}" ${outcome.usesCheck ? 'failed its third check, so it is closed' : 'is closed'}: ${outcome.reason}.`)
