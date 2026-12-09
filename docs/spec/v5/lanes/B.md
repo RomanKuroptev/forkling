@@ -139,23 +139,24 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - `readIssue` replays `labeled` and `unlabeled` in order over every page and must agree with the issue's labels. A pull request throws.
 - `pinned` searches `state=all` and adopts only an issue the owner opened with a marked body. It reopens a closed one (`PATCH state: open`), locks an unlocked one, and never opens a second.
 - The queue polls every 5 minutes of the loop's clock, and the time of the last poll is kept in `MindState.quest.polls`. It also polls when the clock went back, and when a 7-day limit is due, so the limit never falls on a label it has not read. It runs before the 7-day clock.
-- **After the review of #542:**
-  - Every piece of model-written text goes through `markedBody` (`defangPosted`: `<`, `>`, `@`, `owner/repo#n`).
+- **After the reviews of #542:**
+  - The body is built by `bodyOf`: code's own lines are text parts, and everything a model wrote (the title, the four parts, each claim with its page and quote, the second reader's remarks, read errors) is a code part, shown raw in a fence.
+  - Line 3 of every post of a proposal (the issue body or a revision's comment) is code's hash line: "The proposal text has the sha256 `<hash>`." It is worded unlike lane C's act line on purpose.
   - The body says first, and again in the answer line, what a yes does: "A `yes` starts a 30-day trial and grants: <needs> (or: no powers)."
   - `no` beats `later` beats `yes`, and `dropped` beats `kept`, whatever the order.
-  - A proposal is sent only with a check file whose `hash` is the proposal's current hash, whose main fact was found and whose verdict is `send`. It is never sent after a `no`, nor within 14 local days of a `later`.
+  - **Sending** needs a check file whose `hash` is the proposal's current hash and code's own outcome of it (`checkOutcome`) to pass. The second reader's `verdict` field is never read. The outcome fails when the main quote was not found or its page not read, when the main claim is not `yes` with `mainClaimChecked`, or when a rule closed for good is broken. A proposal is never sent after a `no`, nor within 14 local days of a `later`.
   - **The issue:**
     - The body carries the hidden marker `proposal:<id>:<first 16 of the hash>`.
-    - An open owner-opened issue with that marker is adopted before a new one is opened.
-    - The proposal file is written with `issue`, `state: waiting` and `sentHash` the moment the issue exists, before the lock. A failed lock is retried at the next poll when the issue reads unlocked.
+    - `findByMarker` adopts an issue with exactly that marker, open or closed, over every page, that the owner opened (login and `OWNER` association), before a new one is opened.
+    - The proposal file is written with `issue`, `state: waiting` and `sentHash` the moment the issue exists, before the lock. A failed lock is retried at the next poll.
   - **An answer** is applied only when:
-    - the issue carries the `proposal` label and a marked post of this proposal;
-    - the proposal's hash equals `sentHash`;
-    - the newest marker on the issue is that hash.
-    A yes records `grantedNeeds` (the needs Roman saw) for lane C.
+    - the owner opened the issue (`readIssue`'s `authorIsOwner`: the owner's login and GitHub's `OWNER`), and it carries the `proposal` label;
+    - the newest post of this proposal (the body, or a marked comment of the owner's account with its marker) has on line 3 exactly the hash line of `sentHash`;
+    - the proposal's current hash equals `sentHash`.
+    A stranger's issue is never read, whatever it carries.
+  - **A yes** writes `granted` (lane C's field) from the needs of the version Roman saw, once, in the same write that starts the trial; a later answer never changes it, and nothing parsed from a model ever sets it.
   - **A failure:** one issue that cannot be read is a note, and the rest are read. On that tick the 7-day clock waits (`QuestState.answersUnread`) and nothing is sent.
   - Roman's comments are kept with the time they were made.
-  - **Open question for the coordinator:** a checked proposal whose second reader said `return` stays `checked` and is not sent (the review of #542, item 5). Decided 3.2.2 lets only code's three reasons send one back, so such a proposal waits until Merge revises it. Merge is not told yet; say whether it should be.
 - A label counts only when the owner set it after the proposal was sent (or, for `kept` and `dropped`, after the review). A revision of a proposal Roman has already seen goes onto its issue as a comment, not as a new issue.
 - The issue body opens with what Roman needs to see first: a rule it asks to open, statements no page supports, more than one setup, what it leaves out about his part, a measure that cannot be counted, and facts that could not be checked. Then come the proposal, a mark for each fact, and the second reader's verdict.
 

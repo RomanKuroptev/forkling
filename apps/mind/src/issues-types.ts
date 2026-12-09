@@ -47,6 +47,8 @@ export interface IssueState {
   locked: boolean
   /** The login of whoever opened the issue, exactly as GitHub gives it; absent when GitHub gives none. */
   author?: string
+  /** Whether the repo's owner opened it: `author` is the owner's login (case-insensitively) and GitHub says `OWNER`. */
+  authorIsOwner?: boolean
   /** The issue's body exactly as the API returns it now, read fresh on every call; absent when it is null. */
   body?: string
   labels: IssueLabel[]
@@ -76,4 +78,10 @@ export interface IssueClient {
    * is reopened and an unlocked one locked again; a second is never opened while one exists. Opened and locked once when none exists.
    */
   pinned(which: 'ledger' | 'hints'): Promise<{ number: number }>
+  /**
+   * The issue of a kind, open or closed, over every page, that the owner opened (login and association) with a marked body whose hidden
+   * marker (`bodyOf`'s second argument) is exactly `marker`; the oldest when there are several, null when there is none. The queue
+   * adopts it before opening another (the review of #542). Optional for fakes.
+   */
+  findByMarker?(kind: IssueKind, marker: string): Promise<{ number: number; open: boolean } | null>
 }
