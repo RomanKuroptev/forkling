@@ -127,6 +127,18 @@ describe('field notes (spec v5 3.7, decided 4.2)', () => {
     }
   })
 
+  it('books its try on disk before the call; after nothing usable, no new call within the hour', async () => {
+    const seen: LlmRequest<unknown>[] = []
+    const refused: LlmClient = { ...noBatch, complete: async (req) => (seen.push(req as LlmRequest<unknown>), { parsed: null, stopReason: 'refusal', usage: { input: 1, cacheRead: 0, cacheWrite: 0, output: 1 } }) as never }
+    await fieldNoteStep(tick(refused), step('ways'))
+    // No tick write: the try is on disk already.
+    expect(JSON.parse(readFileSync(join(dir, 'mind/state.json'), 'utf8')).quest.tries.fieldnote).toMatchObject({ total: 1 })
+    const later = createTick(dir, { now: new Date('2026-12-16T13:40:00Z'), llm: refused, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona })
+    await fieldNoteStep(later, step('ways'))
+    expect(seen).toHaveLength(1)
+    expect(later.justNow.join(' ')).toMatch(/wait a while/)
+  })
+
   it('makes no call at all when the check cannot be paid for', async () => {
     const seen: LlmRequest<unknown>[] = []
     const t = tick(answering([note, pass], seen))

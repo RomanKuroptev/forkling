@@ -174,6 +174,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - Any one quote that is not held drops the note before the paid check.
   - The title is checked for a human claim too.
   - The reason a note was dropped is in code's words.
+  - The note's two calls book their tries on disk before they are made (`recordQuestTry`) and clear them on disk after a usable answer (`clearQuestTry`, also used by propose and scout). After a call with nothing usable: an hour's wait, at most 3 a day.
 
 ## Schema additions
 

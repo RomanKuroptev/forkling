@@ -86,6 +86,13 @@ export function recordQuestTry(t: Pick<Tick, 'mind' | 'today' | 'nowMs' | 'nowIs
   return tr
 }
 
+/** `clearTry`, written to disk at once like `recordQuestTry`, so a usable answer is never followed by a wait after a crash. */
+export function clearQuestTry(t: Pick<Tick, 'mind' | 'dir' | 'deps'>, key: string): void {
+  if (!questMind(t).tries[key]) return
+  clearTry(t, key)
+  if (!t.deps.dryRun) writeJson(t.dir, 'mind/state.json', t.mind)
+}
+
 /** Ends a round of tries under `key`: its total starts again, but the day's count and the wait stay, so a revision buys no extra try. */
 export function endRound(t: Pick<Tick, 'mind'>, key: string): void {
   const tr = questMind(t).tries[key]
