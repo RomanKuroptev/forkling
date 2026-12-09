@@ -45,6 +45,8 @@ export interface IssueState {
   number: number
   open: boolean
   locked: boolean
+  /** The issue's own text (what it was opened with), when the client read it. The queue reads its hidden marker. */
+  body?: string
   labels: IssueLabel[]
   comments: IssueComment[]
 }
@@ -70,4 +72,9 @@ export interface IssueClient {
    * is reopened and an unlocked one locked again; a second is never opened while one exists. Opened and locked once when none exists.
    */
   pinned(which: 'ledger' | 'hints'): Promise<{ number: number }>
+  /**
+   * The open issue of a kind, opened by the owner with a marked body, whose hidden marker (`markedBody`'s second argument) is `marker`;
+   * null when there is none. The queue adopts it before opening another (the review of #542). Optional for fakes.
+   */
+  findByMarker?(kind: IssueKind, marker: string): Promise<{ number: number } | null>
 }

@@ -1,14 +1,18 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { formatProposal, parseProposal, Proposal, type ProposalInput } from '@forkling/schema'
-import { isMarkedBody } from '../src/issues.ts'
+import { formatProposal, parseProposal, Proposal, ProposalCheck, type ProposalInput } from '@forkling/schema'
+import { bodyMarker, bodyProblem, isMarkedBody } from '../src/issues.ts'
 import type { IssueClient, IssueComment, IssueLabel, IssueState } from '../src/issues-types.ts'
-import type { LlmClient } from '../src/llm.ts'
-import { answerLabel, applyAnswer, issueBody, POLL_MS, queueStep, resetQueuePolls } from '../src/proposals/queue.ts'
+import type { LlmClient, LlmRequest } from '../src/llm.ts'
+import { proposalHash } from '../src/proposals/hash.ts'
+import { answerLabel, applyAnswer, issueBody, POLL_MS, proposalMarker, queueStep } from '../src/proposals/queue.ts'
+import { proposalClockStep } from '../src/proposals/steps.ts'
 import { loadSpecies } from '../src/species.ts'
+import { runTick } from '../src/tick.ts'
 import { createTick } from '../src/tick/create.ts'
+import { writeWorld } from '../src/tick/write.ts'
 import { writeV5 } from '../src/tick/v5-seams.ts'
 import { noBatch } from './noBatch.ts'
 import { sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
@@ -17,38 +21,59 @@ const cat = loadSpecies('cat')
 const llm: LlmClient = { ...noBatch, complete: async () => ({ parsed: null, stopReason: 'end_turn', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } }) }
 
 /** An in-memory issue client for these tests (lane H writes the fast-forward's). Roman's answers are set on it directly. */
-function memoryIssues() {
+function memoryIssues(opts: { failLock?: number; failRead?: boolean } = {}) {
   const issues = new Map<number, IssueState & { title: string; body: string; kind: string }>()
   const log: string[] = []
   let next = 100
-  const client: IssueClient = {
+  let lockFails = opts.failLock ?? 0
+  const client: IssueClient & { failRead: boolean } = {
+    failRead: opts.failRead ?? false,
     async openIssue({ kind, title, body }) {
+      const problem = bodyProblem(body)
+      if (problem) throw new Error(problem)
       const number = next++
-      issues.set(number, { number, open: true, locked: false, labels: [], comments: [], title, body, kind })
+      issues.set(number, { number, open: true, locked: false, body, labels: [{ name: kind, by: 'owner', byOwner: true, at: '2026-12-01T00:00:00Z' }], comments: [], title, kind })
       log.push(`open ${number}`)
       return { number, url: `https://github.com/o/r/issues/${number}` }
     },
     async lockIssue(n) {
+      if (lockFails > 0) {
+        lockFails--
+        log.push(`lock failed ${n}`)
+        throw new Error('502')
+      }
       issues.get(n)!.locked = true
       log.push(`lock ${n}`)
     },
     async readIssue(n) {
       log.push(`read ${n}`)
+      if (client.failRead) throw new Error('GitHub answered 502')
       const i = issues.get(n)!
-      return { number: n, open: i.open, locked: i.locked, labels: [...i.labels], comments: [...i.comments] }
+      return { number: n, open: i.open, locked: i.locked, body: i.body, labels: [...i.labels], comments: [...i.comments] }
     },
     async comment(n, body) {
-      issues.get(n)!.comments.push({ id: next++, authorAssociation: 'OWNER', at: 'x', updatedAt: 'x', body })
+      const problem = bodyProblem(body)
+      if (problem) throw new Error(problem)
+      issues.get(n)!.comments.push({ id: next++, authorAssociation: 'OWNER', at: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', body })
       log.push(`comment ${n}`)
       return { id: next }
     },
     async pinned() {
       return { number: 1 }
     },
+    async findByMarker(kind, marker) {
+      const found = [...issues.values()].find((i) => i.open && i.kind === kind && bodyMarker(i.body) === marker)
+      log.push(`find ${marker.split(':')[1]}`)
+      return found ? { number: found.number } : null
+    },
   }
   const label = (n: number, l: IssueLabel) => issues.get(n)!.labels.push(l)
+  const unlabel = (n: number, name: string) => {
+    const i = issues.get(n)!
+    i.labels = i.labels.filter((l) => l.name !== name)
+  }
   const say = (n: number, c: IssueComment) => issues.get(n)!.comments.push(c)
-  return { client, issues, log, label, say }
+  return { client, issues, log, label, unlabel, say }
 }
 
 const proposal = (over: Partial<ProposalInput> = {}): Proposal =>
@@ -65,94 +90,148 @@ const proposal = (over: Partial<ProposalInput> = {}): Proposal =>
     createdAt: '2026-12-10T12:00:00.000Z',
     ...over,
   })
+const checkOf = (p: Proposal, over: Partial<ProposalCheck> = {}): ProposalCheck =>
+  ProposalCheck.parse({
+    proposal: p.id,
+    checkedAt: '2026-12-10T12:30:00.000Z',
+    facts: p.facts.map((f) => ({ url: f.url, found: true, readError: null })),
+    review: { facts: p.facts.map(() => ({ supports: 'yes', why: 'It says so.' })), unsupported: [], ruleBroken: { rule: null, forGood: false }, moreThanOneSetup: false, mainClaimChecked: true, romanPartMissing: '', measurable: true, verdict: 'send' },
+    hash: proposalHash(p),
+    ...over,
+  })
+const owner = (name: string, at: string): IssueLabel => ({ name, by: 'owner', byOwner: true, at })
 
 describe('labels (decided 2.2, 3.2)', () => {
   const issue = (labels: IssueLabel[]): IssueState => ({ number: 1, open: true, locked: true, labels, comments: [] })
-  it('takes only the owner\'s answer labels set after the proposal was sent, newest first', () => {
-    const labels: IssueLabel[] = [
-      { name: 'proposal', by: 'owner', byOwner: true, at: '2026-12-10T12:00:00Z' },
-      { name: 'later', by: 'owner', byOwner: true, at: '2026-12-01T12:00:00Z' },
-      { name: 'yes', by: 'stranger', byOwner: false, at: '2026-12-11T12:00:00Z' },
-      { name: 'no', by: 'owner', byOwner: true, at: '2026-12-11T13:00:00Z' },
-    ]
+  it('takes only the owner\'s answer labels set after the proposal was sent', () => {
+    const labels: IssueLabel[] = [owner('proposal', '2026-12-10T12:00:00Z'), owner('later', '2026-12-01T12:00:00Z'), { name: 'yes', by: 'stranger', byOwner: false, at: '2026-12-11T12:00:00Z' }, owner('no', '2026-12-11T13:00:00Z')]
     expect(answerLabel(issue(labels), 'waiting', '2026-12-10T12:00:00Z')).toEqual({ name: 'no', at: '2026-12-11T13:00:00Z' })
     expect(answerLabel(issue(labels.slice(0, 3)), 'waiting', '2026-12-10T12:00:00Z')).toBeNull()
-    expect(answerLabel(issue([{ name: 'kept', by: 'owner', byOwner: true, at: '2026-12-11T12:00:00Z' }]), 'waiting', null)).toBeNull()
-    expect(answerLabel(issue([{ name: 'kept', by: 'owner', byOwner: true, at: '2026-12-11T12:00:00Z' }]), 'review', null)?.name).toBe('kept')
+    expect(answerLabel(issue([owner('kept', '2026-12-11T12:00:00Z')]), 'waiting', null)).toBeNull()
+    expect(answerLabel(issue([owner('kept', '2026-12-11T12:00:00Z')]), 'review', null)?.name).toBe('kept')
   })
-  it('starts a 30-day trial on yes, and another on kept', () => {
-    const yes = applyAnswer(proposal({ state: 'waiting', sentAt: '2026-12-10T12:00:00Z' }), { name: 'yes', at: '2026-12-11T09:00:00Z' }, '2026-12-11T09:05:00Z', '2026-12-11')
-    expect(yes).toMatchObject({ state: 'trial', answeredAt: '2026-12-11T09:00:00Z', trial: { startedOn: '2026-12-11', endsOn: '2027-01-10' } })
+  it('lets no win over yes, and dropped over kept, whatever the order', () => {
+    for (const [a, b] of [['2026-12-11T12:00:00Z', '2026-12-11T13:00:00Z'], ['2026-12-11T13:00:00Z', '2026-12-11T12:00:00Z']] as const) {
+      expect(answerLabel(issue([owner('yes', a), owner('no', b)]), 'waiting', null)?.name).toBe('no')
+      expect(answerLabel(issue([owner('kept', a), owner('dropped', b)]), 'review', null)?.name).toBe('dropped')
+    }
+  })
+  it('starts a 30-day trial on yes with the needs Roman saw as the granted powers, and another on kept', () => {
+    const yes = applyAnswer(proposal({ state: 'waiting', sentAt: '2026-12-10T12:00:00Z', needs: ['email'] as never }), { name: 'yes', at: '2026-12-11T09:00:00Z' }, '2026-12-11T09:05:00Z', '2026-12-11')
+    expect(yes).toMatchObject({ state: 'trial', answeredAt: '2026-12-11T09:00:00Z', grantedNeeds: ['email'], trial: { startedOn: '2026-12-11', endsOn: '2027-01-10' } })
     expect(() => Proposal.parse(yes)).not.toThrow()
     const kept = applyAnswer({ ...yes, state: 'review' }, { name: 'kept', at: '2027-01-11T09:00:00Z' }, '2027-01-11T09:05:00Z', '2027-01-11')
     expect(kept).toMatchObject({ state: 'kept', trial: { startedOn: '2027-01-11', endsOn: '2027-02-10' } })
     expect(applyAnswer({ ...yes, state: 'review' }, { name: 'dropped', at: 'x' }, 'y', '2027-01-11').state).toBe('dropped')
   })
-  it('writes an issue body with the marks, Roman\'s list first, a mark per fact', () => {
-    const body = issueBody(proposal({ opens: 'no first contact' }), {
-      proposal: 'enter-the-jam',
-      checkedAt: '2026-12-10T12:30:00.000Z',
-      facts: [{ url: 'https://jam.example.org/rules', found: true, readError: null }],
-      review: { facts: [{ supports: 'yes', why: 'It says so.' }], unsupported: ['It will be fun (no guess mark).'], ruleBroken: { rule: null, forGood: false }, moreThanOneSetup: false, mainClaimChecked: true, romanPartMissing: 'how prizes are paid', measurable: true, verdict: 'send' },
-    })
+  it('writes an issue body with the marks, what a yes does first, Roman\'s list, a mark per fact and the hidden marker', () => {
+    const p = proposal({ opens: 'no first contact' })
+    const body = issueBody(p, checkOf(p, { review: { ...checkOf(p).review!, unsupported: ['It will be fun (no guess mark).'], romanPartMissing: 'how prizes are paid' } }))
     expect(isMarkedBody(body)).toBe(true)
-    expect(body.indexOf('For Roman, first')).toBeLessThan(body.indexOf('What I want to try'))
+    expect(bodyProblem(body)).toBeNull()
+    expect(body.indexOf('A `yes` starts a 30-day trial and grants: no powers.')).toBeLessThan(body.indexOf('What I want to try'))
+    expect(body.split('A `yes` starts a 30-day trial').length).toBe(3)
     expect(body).toContain('how prizes are paid')
     expect(body).toContain('words found on the page; second reader: yes (It says so.)')
+    expect(bodyMarker(body)).toBe(proposalMarker(p))
+  })
+  it('defangs everything a model wrote: no hidden text, no mention, no cross-reference', () => {
+    const p = proposal({ want: 'I want <!-- this hidden', need: 'Ask @octocat and see other/repo#12.', facts: [{ ...proposal().facts[0]!, claim: 'It says --> so <b>' }] })
+    const check = checkOf(p, { review: { ...checkOf(p).review!, facts: [{ supports: 'yes', why: '<!--' }], unsupported: ['@someone'], romanPartMissing: 'x#1 and a/b#2' } })
+    const body = issueBody(p, check)
+    expect(bodyProblem(body)).toBeNull()
+    expect(body.replace(/<!-- forkling[^>]*-->/g, '')).not.toMatch(/[<>]/)
+    expect(body).toContain('**Powers it asks for:** none')
   })
 })
 
 let dir: string
 beforeEach(() => {
-  resetQueuePolls()
   dir = mkdtempSync(join(tmpdir(), 'v5-queue-'))
   cpSync(sampleWorldDir('day-1'), dir, { recursive: true })
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-const put = (p: Proposal) => writeFileSync(join(dir, `proposals/${p.id}.md`), formatProposal(p))
+const put = (p: Proposal, check: ProposalCheck | null = checkOf(p)) => {
+  writeFileSync(join(dir, `proposals/${p.id}.md`), formatProposal(p))
+  if (check) writeFileSync(join(dir, `proposals/${p.id}.check.json`), JSON.stringify(check))
+}
 const read = (id = 'enter-the-jam') => parseProposal(readFileSync(join(dir, `proposals/${id}.md`), 'utf8'))!
+const deps = (iso: string, issues: IssueClient) => ({ now: new Date(iso), llm, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, issues })
 async function poll(iso: string, issues: IssueClient) {
-  const t = createTick(dir, { now: new Date(iso), llm, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, issues })
+  const t = createTick(dir, deps(iso, issues))
   await queueStep(t)
+  proposalClockStep(t)
+  writeWorld(t)
   writeV5(t)
   return t
 }
+const after = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString()
 
 describe('the queue in the tick', () => {
   it('opens and locks an issue for a checked proposal, then reads Roman\'s yes into a trial, every 5 minutes', async () => {
     put(proposal())
     const gh = memoryIssues()
     await poll('2026-12-10T13:00:00Z', gh.client)
-    expect(gh.log).toEqual(['open 100', 'lock 100'])
+    expect(gh.log).toEqual(['find enter-the-jam', 'open 100', 'lock 100'])
     expect(gh.issues.get(100)).toMatchObject({ kind: 'proposal', locked: true, title: 'Proposal: Enter the jam' })
-    expect(read()).toMatchObject({ state: 'waiting', issue: 100, sentAt: '2026-12-10T13:00:00.000Z' })
-    gh.label(100, { name: 'yes', by: 'owner', byOwner: true, at: '2026-12-10T13:02:00Z' })
+    expect(read()).toMatchObject({ state: 'waiting', issue: 100, sentAt: '2026-12-10T13:00:00.000Z', sentHash: proposalHash(proposal()) })
+    gh.label(100, owner('yes', '2026-12-10T13:02:00Z'))
     await poll('2026-12-10T13:03:00Z', gh.client)
     expect(read().state).toBe('waiting')
-    const t = await poll(new Date(Date.parse('2026-12-10T13:00:00Z') + POLL_MS).toISOString(), gh.client)
-    expect(read()).toMatchObject({ state: 'trial', trial: { startedOn: '2026-12-10', endsOn: '2027-01-09' } })
+    const t = await poll(after('2026-12-10T13:00:00Z', POLL_MS), gh.client)
+    expect(read()).toMatchObject({ state: 'trial', grantedNeeds: [], trial: { startedOn: '2026-12-10', endsOn: '2027-01-09' } })
     expect(t.justNow.join(' ')).toMatch(/Roman answered my proposal "Enter the jam": yes/)
   })
 
-  it('ignores a stranger\'s label and a stranger\'s comment', async () => {
-    put(proposal({ state: 'waiting', issue: 100, sentAt: '2026-12-10T12:00:00.000Z' }))
+  it('reads nothing from a yes that was removed again', async () => {
+    put(proposal())
     const gh = memoryIssues()
-    await gh.client.openIssue({ kind: 'proposal', title: 't', body: 'b' })
+    await poll('2026-12-10T13:00:00Z', gh.client)
+    gh.label(100, owner('yes', '2026-12-10T13:02:00Z'))
+    gh.unlabel(100, 'yes')
+    await poll('2026-12-10T13:06:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+  })
+
+  it('polls again when the clock went back', async () => {
+    put(proposal())
+    const gh = memoryIssues()
+    await poll('2026-12-10T13:00:00Z', gh.client)
+    gh.label(100, owner('no', '2026-12-10T12:59:30Z'))
+    gh.label(100, owner('no', '2026-12-10T13:01:00Z'))
+    await poll('2026-12-10T12:59:00Z', gh.client)
+    expect(read().state).toBe('no')
+  })
+
+  it('ignores a stranger\'s label and comment, and a quoted reply of Merge\'s words', async () => {
+    put(proposal())
+    const gh = memoryIssues()
+    await poll('2026-12-10T12:00:00Z', gh.client)
     gh.label(100, { name: 'yes', by: 'stranger', byOwner: false, at: '2026-12-10T12:30:00Z' })
     gh.say(100, { id: 7, authorAssociation: 'NONE', at: '2026-12-10T12:31:00Z', updatedAt: '2026-12-10T12:31:00Z', body: 'earned 500' })
+    gh.say(100, { id: 8, authorAssociation: 'OWNER', at: '2026-12-10T12:32:00Z', updatedAt: '2026-12-10T12:32:00Z', body: '> I want to enter one small game.' })
     const t = await poll('2026-12-10T13:00:00Z', gh.client)
-    expect(read().state).toBe('waiting')
+    expect(read()).toMatchObject({ state: 'waiting', comments: [] })
     expect(t.justNow.join(' ')).not.toMatch(/Roman/)
+  })
+
+  it('keeps Roman\'s comment with the time it was made, not edited', async () => {
+    put(proposal())
+    const gh = memoryIssues()
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.say(100, { id: 9, authorAssociation: 'OWNER', at: '2026-12-10T12:31:00Z', updatedAt: '2026-12-12T09:00:00Z', body: 'Say what the prize is.' })
+    await poll('2026-12-10T13:00:00Z', gh.client)
+    expect(read().comments).toEqual([{ id: 9, at: '2026-12-10T12:31:00Z', text: 'Say what the prize is.' }])
   })
 
   it('sends nothing while one waits, or while two trials run', async () => {
     const gh = memoryIssues()
     put(proposal())
-    put(proposal({ id: 'other', title: 'Other', state: 'waiting', issue: 5, sentAt: '2026-12-10T12:00:00.000Z' }))
-    await gh.client.openIssue({ kind: 'proposal', title: 't', body: 'b' })
-    gh.issues.set(5, { ...gh.issues.get(100)!, number: 5 })
+    const other = proposal({ id: 'other', title: 'Other', createdAt: '2026-12-09T12:00:00.000Z' })
+    put(other)
     await poll('2026-12-10T13:00:00Z', gh.client)
+    expect(read('other').state).toBe('waiting')
     expect(read().state).toBe('checked')
     rmSync(join(dir, 'proposals/other.md'))
     for (const id of ['t1', 't2']) put(proposal({ id, title: id, state: 'trial', trial: { startedOn: '2026-12-01', endsOn: '2026-12-31' } }))
@@ -160,14 +239,109 @@ describe('the queue in the tick', () => {
     expect(read().state).toBe('checked')
   })
 
-  it('sends a revision of one Roman has seen as a comment on its issue', async () => {
+  it('sends a revision of one Roman has seen as a comment on its issue, and its yes binds the new version', async () => {
     const gh = memoryIssues()
-    await gh.client.openIssue({ kind: 'proposal', title: 't', body: 'b' })
-    put(proposal({ issue: 100, sentAt: '2026-12-01T12:00:00.000Z' }))
-    await poll('2026-12-10T13:00:00Z', gh.client)
-    expect(gh.log.slice(1)).toEqual(['comment 100'])
+    const first = proposal()
+    put(first)
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('later', '2026-12-10T12:01:00Z'))
+    await poll('2026-12-10T12:05:00Z', gh.client)
+    expect(read().state).toBe('later')
+    const second = { ...read(), want: 'I want to enter two small games.', state: 'checked' as const }
+    put(second)
+    await poll('2026-12-25T09:00:00Z', gh.client)
+    expect(gh.log.filter((l) => l.startsWith('comment'))).toEqual(['comment 100'])
     expect(isMarkedBody(gh.issues.get(100)!.comments[0]!.body)).toBe(true)
-    expect(read()).toMatchObject({ state: 'waiting', issue: 100, sentAt: '2026-12-10T13:00:00.000Z' })
+    expect(read()).toMatchObject({ state: 'waiting', issue: 100, sentHash: proposalHash(second) })
+    gh.label(100, owner('yes', '2026-12-25T09:01:00Z'))
+    await poll('2026-12-25T09:05:00Z', gh.client)
+    expect(read().state).toBe('trial')
+  })
+
+  it('applies no answer to a proposal changed after it was sent', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    put({ ...read(), needs: ['email'] as never }, null)
+    gh.label(100, owner('yes', '2026-12-10T12:01:00Z'))
+    const t = await poll('2026-12-10T12:05:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+    expect(t.notes.join(' ')).toMatch(/not the version on its issue/)
+  })
+
+  it('opens no second issue when the lock fails, and locks it at the next poll', async () => {
+    const gh = memoryIssues({ failLock: 1 })
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    expect(read()).toMatchObject({ state: 'waiting', issue: 100 })
+    await poll('2026-12-10T12:05:00Z', gh.client)
+    expect(gh.log.filter((l) => l.startsWith('open'))).toEqual(['open 100'])
+    expect(gh.issues.get(100)!.locked).toBe(true)
+  })
+
+  it('adopts the issue it opened when the write of its number was lost', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    const t = createTick(dir, deps('2026-12-10T12:00:00Z', gh.client))
+    await queueStep(t)
+    // The world on disk loses the write (a crash before the commit, a reset clone).
+    put(proposal())
+    await poll('2026-12-10T12:05:00Z', gh.client)
+    expect(gh.log.filter((l) => l.startsWith('open'))).toEqual(['open 100'])
+    expect(read()).toMatchObject({ state: 'waiting', issue: 100 })
+  })
+
+  it('sends nothing without a check that passed this very text', async () => {
+    const gh = memoryIssues()
+    const p = proposal()
+    for (const check of [null, checkOf(p, { hash: proposalHash({ ...p, want: 'other' }) }), checkOf(p, { facts: [{ url: p.facts[0]!.url, found: false, readError: null }] }), checkOf(p, { review: { ...checkOf(p).review!, verdict: 'return' } })]) {
+      put(p, null)
+      rmSync(join(dir, `proposals/${p.id}.check.json`), { force: true })
+      if (check) put(p, check)
+      await poll('2026-12-10T12:00:00Z', gh.client)
+      rmSync(join(dir, 'mind/state.json'))
+      cpSync(join(sampleWorldDir('day-1'), 'mind/state.json'), join(dir, 'mind/state.json'))
+    }
+    expect(gh.log.filter((l) => l.startsWith('open'))).toEqual([])
+    expect(read().state).toBe('checked')
+  })
+
+  it('never sends one Roman said no to, nor one he said later to less than 14 days ago', async () => {
+    const gh = memoryIssues()
+    const later = { at: '2026-12-01T10:00:00.000Z', state: 'later' as const, reason: 'Roman said later' }
+    put(proposal({ history: [later] }))
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    expect(read().state).toBe('checked')
+    await poll('2026-12-15T12:00:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+    put(proposal({ history: [{ ...later, state: 'no', reason: 'Roman said no' }] }))
+    await poll('2027-02-15T12:00:00Z', gh.client)
+    expect(read().state).toBe('checked')
+  })
+
+  it('never turns a waiting proposal into later on a tick that could not read its issue', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('yes', '2026-12-17T11:00:00Z'))
+    gh.client.failRead = true
+    const day7 = '2026-12-17T12:00:30Z'
+    const t = await poll(day7, gh.client)
+    expect(read().state).toBe('waiting')
+    expect(t.notes.join(' ')).toMatch(/could not be read/)
+    gh.client.failRead = false
+    await poll(after(day7, 10_000), gh.client)
+    expect(read().state).toBe('trial')
+  })
+
+  it('reads the label before the 7-day clock, even between polls', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    await poll('2026-12-17T11:58:00Z', gh.client)
+    gh.label(100, owner('yes', '2026-12-17T11:59:00Z'))
+    await poll('2026-12-17T12:00:10Z', gh.client)
+    expect(read().state).toBe('trial')
   })
 
   it('makes no request at all without an issue client', async () => {
@@ -175,5 +349,17 @@ describe('the queue in the tick', () => {
     const t = createTick(dir, { now: new Date('2026-12-10T13:00:00Z'), llm, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona })
     await queueStep(t)
     expect(t.v5Writes).toEqual([])
+  })
+
+  it('makes no request while v5 is off, through the whole tick, with the client set', async () => {
+    put(proposal())
+    writeFileSync(join(dir, 'mind/config.json'), JSON.stringify({ v5: { on: false } }))
+    const gh = memoryIssues()
+    const seen: LlmRequest<unknown>[] = []
+    const quiet: LlmClient = { ...noBatch, complete: async (req) => (seen.push(req as LlmRequest<unknown>), { parsed: null, stopReason: 'end_turn', usage: { input: 1, cacheRead: 0, cacheWrite: 0, output: 1 } }) as never }
+    await runTick(dir, { ...deps('2026-12-10T13:00:00Z', gh.client), llm: quiet })
+    expect(gh.log).toEqual([])
+    expect(read().state).toBe('checked')
+    expect(existsSync(join(dir, 'proposals/enter-the-jam.check.json'))).toBe(true)
   })
 })

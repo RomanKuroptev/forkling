@@ -325,7 +325,23 @@ describe('the ledger and hints issues (decided 2.6)', () => {
 describe('Roman alone answers (decided 2.2)', () => {
   it('has no function that sets a label', () => {
     const { client: c } = client({})
-    expect(Object.keys(c).sort()).toEqual(['comment', 'lockIssue', 'openIssue', 'pinned', 'readIssue'])
+    expect(Object.keys(c).sort()).toEqual(['comment', 'findByMarker', 'lockIssue', 'openIssue', 'pinned', 'readIssue'])
+  })
+
+  it('finds an open issue by its hidden marker, only one the owner opened with a marked body', async () => {
+    const marker = 'proposal:enter-the-jam:abc123'
+    const issues = [
+      ghIssue(3, { author_association: 'NONE', body: markedBody('copy', marker) }),
+      ghIssue(4, { author_association: 'OWNER', body: markedBody('other', 'proposal:other:abc123') }),
+      ghIssue(5, { author_association: 'OWNER', body: markedBody('it', marker), pull_request: {} }),
+      ghIssue(6, { author_association: 'OWNER', body: markedBody('it', marker) }),
+    ]
+    const { gh, client: c } = client({ [`GET ${base}/issues`]: () => ({ json: issues }) })
+    expect(await c.findByMarker!('proposal', marker)).toEqual({ number: 6 })
+    expect(gh.calls[0]!.url).toContain('state=open')
+    expect(gh.calls[0]!.url).toContain('labels=proposal')
+    expect(await c.findByMarker!('proposal', 'proposal:none:1')).toBeNull()
+    await expect(c.findByMarker!('ledger' as never, marker)).rejects.toThrow(/not an issue kind/)
   })
 
   it('never sends an answer label, and never calls a label endpoint, whatever it is asked to do', async () => {

@@ -313,7 +313,7 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
         return { name, by, byOwner: by !== '' && by.toLowerCase() === owner, at: set?.at ?? '' }
       })
       const comments = ghComments.map((c): IssueComment => ({ id: c.id, authorAssociation: association(c.author_association), at: c.created_at, updatedAt: c.updated_at, body: c.body ?? '' }))
-      return { number: issue.number, open: issue.state === 'open', locked: issue.locked, labels, comments }
+      return { number: issue.number, open: issue.state === 'open', locked: issue.locked, body: issue.body ?? '', labels, comments }
     },
     async comment(n, body) {
       checkNumber(n)
@@ -321,6 +321,13 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
       spend('comments')
       const made = await api('POST', `/issues/${n}/comments`, GhMade, { body })
       return { id: made.id }
+    },
+    async findByMarker(kind, marker) {
+      if (kind !== 'proposal' && kind !== 'act') throw new Error(`"${String(kind)}" is not an issue kind`)
+      const found = (await all(`/issues?state=open&labels=${encodeURIComponent(kind)}&sort=created&direction=asc`, GhIssue)).find(
+        (i: GhIssue) => i.pull_request === undefined && i.author_association === 'OWNER' && isMarkedBody(i.body ?? '') && bodyMarker(i.body ?? '') === marker,
+      )
+      return found ? { number: found.number } : null
     },
     async pinned(which) {
       if (which !== 'ledger' && which !== 'hints') throw new Error(`"${String(which)}" is not a pinned issue`)

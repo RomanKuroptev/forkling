@@ -88,7 +88,25 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The fact check reads the pages in a job in this process, outside the tick, and keeps the result in memory until a tick takes it. A restart starts the job again. The day's 15 check fetches are counted in the process too, until `MindState.quest` exists. The second reader then runs in a tick, through the budget guard, only while Merge is awake. If Sonnet cannot be afforded, it waits without a call or a note.
 - An unreadable main page is tried again 3 hours later. A second failure sends the proposal back without using a check. Only the three reasons of decided 3.2.2 send a proposal back. The second reader's `verdict` itself is shown to Roman, not acted on.
 - `checks` goes up when a check reaches a verdict. A proposal that comes back on its third check is `failed`.
-- The queue polls every 5 minutes of the loop's clock, and the time of the last poll is kept in the process. A restart polls at once. It runs before the 7-day clock, so a label set in time is never lost.
+- The queue polls every 5 minutes of the loop's clock, and the time of the last poll is kept in `MindState.quest.polls`. It also polls when the clock went back, and when a 7-day limit is due, so the limit never falls on a label it has not read. It runs before the 7-day clock.
+- **After the review of #542:**
+  - Every piece of model-written text goes through `markedBody` (`defangPosted`: `<`, `>`, `@`, `owner/repo#n`).
+  - The body says first, and again in the answer line, what a yes does: "A `yes` starts a 30-day trial and grants: <needs> (or: no powers)."
+  - `no` beats `later` beats `yes`, and `dropped` beats `kept`, whatever the order.
+  - A proposal is sent only with a check file whose `hash` is the proposal's current hash, whose main fact was found and whose verdict is `send`. It is never sent after a `no`, nor within 14 local days of a `later`.
+  - **The issue:**
+    - The body carries the hidden marker `proposal:<id>:<first 16 of the hash>`.
+    - An open owner-opened issue with that marker is adopted before a new one is opened.
+    - The proposal file is written with `issue`, `state: waiting` and `sentHash` the moment the issue exists, before the lock. A failed lock is retried at the next poll when the issue reads unlocked.
+  - **An answer** is applied only when:
+    - the issue carries the `proposal` label and a marked post of this proposal;
+    - the proposal's hash equals `sentHash`;
+    - the newest marker on the issue is that hash.
+
+    A yes records `grantedNeeds` (the needs Roman saw) for lane C.
+  - **A failure:** one issue that cannot be read is a note, and the rest are read. On that tick the 7-day clock waits (`QuestState.answersUnread`) and nothing is sent.
+  - Roman's comments are kept with the time they were made.
+  - **Open question for the coordinator:** a checked proposal whose second reader said `return` stays `checked` and is not sent (the review of #542, item 5). Decided 3.2.2 lets only code's three reasons send one back, so such a proposal waits until Merge revises it. Merge is not told yet; say whether it should be.
 - A label counts only when the owner set it after the proposal was sent (or, for `kept` and `dropped`, after the review). A revision of a proposal Roman has already seen goes onto its issue as a comment, not as a new issue.
 - The issue body opens with what Roman needs to see first: a rule it asks to open, statements no page supports, more than one setup, what it leaves out about his part, a measure that cannot be counted, and facts that could not be checked. Then come the proposal, a mark for each fact, and the second reader's verdict.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
