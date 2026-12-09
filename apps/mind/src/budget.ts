@@ -1,5 +1,9 @@
-import { BudgetLedger, creditKind, earnedCapRaiseUsd, monthMoney, RENT_USD, type BudgetCall, type Credit, type QuestSummary } from '@forkling/schema'
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, truncateSync, writeFileSync, writeSync } from 'node:fs'
+import { join } from 'node:path'
+import { z } from 'zod'
+import { BudgetCall as BudgetCallSchema, BudgetLedger, creditKind, earnedCapRaiseUsd, monthMoney, RENT_USD, type BudgetCall, type Credit, type QuestSummary } from '@forkling/schema'
 import { localDate } from '@forkling/sim'
+import { v5OnIn } from './acts/adapter.ts'
 import type { V5_CALL_KINDS } from './llm.ts'
 
 export type ModelId = 'claude-haiku-5-5' | 'claude-sonnet-5-5' | 'claude-opus-5-5'
@@ -157,7 +161,30 @@ export function modelFor(kind: V5CallKind, ledger: Pick<BudgetLedger, 'capUsd' |
 }
 
 export function canSpend(ledger: BudgetLedger, estimateUsd: number, money: Money = []): boolean {
+  // Under v5: a budget journal that cannot be trusted means the month's spend is not known, so it counts as at the cap.
+  if (ledger.journalProblem) return false
   return ledger.spentUsd + estimateUsd <= effectiveCapUsd(ledger, money) + 1e-9
+}
+
+/** Where a v5 engine appends each paid call the moment it is booked (lane C's budget journal). */
+export type BudgetJournal = { dir: string }
+
+/**
+ * Books one call as `recordCall` does. With a journal (v5 only), the call is also appended to `brain/budget-journal.jsonl` as
+ * line `journalN + 1` and synced to disk before this returns, so a tick that throws afterwards loses nothing: the next tick
+ * folds it back in. A line that cannot be written still books the call, and marks the ledger so the guard allows no further
+ * call. A separate name from `recordCall` on purpose: `calls.reduce(recordCall, …)` passes an index as a third argument.
+ */
+export function recordJournaled(ledger: BudgetLedger, call: BudgetCall, journal: BudgetJournal | null): BudgetLedger {
+  const booked = recordCall(ledger, call)
+  if (!journal) return booked
+  const n = (ledger.journalN ?? 0) + 1
+  try {
+    appendJournalLine(journal.dir, JSON.stringify({ n, call }))
+    return { ...booked, journalN: n }
+  } catch {
+    return { ...booked, journalN: n, journalProblem: 'unwritable' }
+  }
 }
 
 export function recordCall(ledger: BudgetLedger, call: BudgetCall): BudgetLedger {
@@ -195,7 +222,139 @@ export function rollLedger(ledger: BudgetLedger, month: string): BudgetLedger {
     calls: [],
     byKind: {},
     history: unused ? ledger.history : [...ledger.history, { month: ledger.month, spentUsd: ledger.spentUsd, calls: ledger.calls.length }],
+    // The journal's numbering runs across months; a ledger that never had one (v5 off) gets none.
+    ...(ledger.journalN !== undefined ? { journalN: ledger.journalN } : {}),
+    ...(ledger.journalProblem !== undefined ? { journalProblem: ledger.journalProblem } : {}),
   }
+}
+
+/** The budget journal (v5 only): one line `{n, call}` per paid call, appended as it is booked, pruned after budget.json is written. */
+export const BUDGET_JOURNAL = 'brain/budget-journal.jsonl'
+/** More lines than this means ticks have stopped finishing cleanly, and the guard stops all calls until someone looks. */
+export const JOURNAL_MAX_LINES = 1000
+
+const JournalEntry = z.object({ n: z.number().int().positive(), call: BudgetCallSchema }).strict()
+type JournalEntry = z.infer<typeof JournalEntry>
+type JournalProblem = NonNullable<BudgetLedger['journalProblem']>
+
+/** Appends one line, after cutting off a torn tail a crash mid-append left, then syncs it to disk. Only the mind process calls it. */
+function appendJournalLine(dir: string, text: string): void {
+  const full = join(dir, BUDGET_JOURNAL)
+  if (existsSync(full)) {
+    const old = readFileSync(full, 'utf8')
+    if (old.length > 0 && !old.endsWith('\n')) truncateSync(full, Buffer.byteLength(old.slice(0, old.lastIndexOf('\n') + 1)))
+  }
+  const fd = openSync(full, 'a')
+  try {
+    writeSync(fd, text + '\n')
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/**
+ * The journal's entries, in file order. A last piece with no newline is a torn append (the process died mid-write) and is
+ * skipped. Any complete line that is not an entry makes the journal `unreadable`; more than JOURNAL_MAX_LINES lines make it
+ * `too long`. A missing journal is empty.
+ */
+export function readBudgetJournal(dir: string): { entries: JournalEntry[]; problem?: JournalProblem } {
+  const full = join(dir, BUDGET_JOURNAL)
+  if (!existsSync(full)) return { entries: [] }
+  let text: string
+  try {
+    text = readFileSync(full, 'utf8')
+  } catch {
+    return { entries: [], problem: 'unreadable' }
+  }
+  const lines = text.split('\n').slice(0, -1) // the last piece is '' or a torn tail
+  const entries: JournalEntry[] = []
+  let unreadable = false
+  for (const l of lines) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(l)
+    } catch {
+      unreadable = true
+      continue
+    }
+    const entry = JournalEntry.safeParse(parsed)
+    if (entry.success) entries.push(entry.data)
+    else unreadable = true
+  }
+  if (unreadable) return { entries, problem: 'unreadable' }
+  if (lines.length > JOURNAL_MAX_LINES) return { entries, problem: 'too long' }
+  return { entries }
+}
+
+/**
+ * Folds the journal's entries above `ledger.journalN` into the ledger, in order, each once. The month rule: an entry of a
+ * later month than the ledger rolls the ledger forward to that month first (the old month goes to history); an entry of an
+ * earlier month is dropped, since that month is closed and cannot move the cap the guard reads now, but it still counts as
+ * seen. A journal that cannot be trusted folds what it can and sets `journalProblem`, which makes `canSpend` say no. Reads
+ * only; never writes.
+ */
+export function foldBudgetJournal(dir: string, ledger: BudgetLedger, timezone: string): BudgetLedger {
+  const { journalProblem: _old, ...rest } = ledger
+  let out: BudgetLedger = rest
+  if (!existsSync(join(dir, BUDGET_JOURNAL))) return ledger.journalProblem === undefined ? ledger : out
+  const { entries, problem } = readBudgetJournal(dir)
+  for (const { n, call } of entries) {
+    if (n <= (out.journalN ?? 0)) continue
+    const month = monthOf(timezone, Date.parse(call.at))
+    if (month > out.month) out = rollLedger(out, month)
+    out = month < out.month ? { ...out, journalN: n } : { ...recordCall(out, call), journalN: n }
+  }
+  if (out.journalN === undefined) out = { ...out, journalN: 0 }
+  return problem ? { ...out, journalProblem: problem } : out
+}
+
+/**
+ * After the tick has written budget.json: drops the journal lines that file already counts, by the journalN on disk (never the
+ * one in memory), and deletes the journal when nothing is left. A budget.json without journalN (v5 off) or an untrusted
+ * journal leaves the file as it is.
+ */
+export function pruneBudgetJournal(dir: string): void {
+  const full = join(dir, BUDGET_JOURNAL)
+  if (!existsSync(full)) return
+  let journalN: number | undefined
+  try {
+    const parsed = BudgetLedger.safeParse(JSON.parse(readFileSync(join(dir, 'brain/budget.json'), 'utf8')))
+    journalN = parsed.success ? parsed.data.journalN : undefined
+  } catch {
+    return
+  }
+  if (journalN === undefined) return
+  const { entries, problem } = readBudgetJournal(dir)
+  if (problem === 'unreadable') return
+  const keep = entries.filter((e) => e.n > journalN)
+  if (keep.length === 0) {
+    rmSync(full, { force: true })
+    return
+  }
+  const tmp = `${full}.tmp`
+  try {
+    writeFileSync(tmp, keep.map((e) => JSON.stringify(e) + '\n').join(''))
+    renameSync(tmp, full)
+  } finally {
+    rmSync(tmp, { force: true })
+  }
+}
+
+/**
+ * The month's ledger for a guard that runs outside a tick (the server's routes, a build session, a job): budget.json, with the
+ * journal folded in when v5 is on, rolled to `month`. Read-only. With v5 off it is exactly what those guards read before.
+ */
+export function readBudgetNow(dir: string, month: string, timezone: string): BudgetLedger {
+  let stored: unknown = null
+  try {
+    stored = JSON.parse(readFileSync(join(dir, 'brain/budget.json'), 'utf8'))
+  } catch {
+    // no ledger yet: an empty month
+  }
+  const parsed = BudgetLedger.safeParse(stored)
+  const ledger = parsed.success ? parsed.data : BudgetLedger.parse({ month })
+  return rollLedger(v5OnIn(dir) ? foldBudgetJournal(dir, ledger, timezone) : ledger, month)
 }
 
 /** A build session is metered (spec-v4 3.3, 5.1): 1 point per $0.001 it really spends, taken as it runs. */

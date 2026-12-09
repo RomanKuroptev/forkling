@@ -282,6 +282,13 @@ export const BudgetLedger = z.object({
   byKind: z.record(z.string(), KindTotals).default({}),
   /** Totals of earlier months, kept after the call list is reset. */
   history: z.array(z.object({ month: z.string(), spentUsd: z.number().nonnegative(), calls: z.number().int().nonnegative() })).default([]),
+  /**
+   * Under v5 only (lane C): the last entry of `brain/budget-journal.jsonl` folded into this ledger. Every paid call is appended to the
+   * journal the moment it is booked, so a tick that throws after a call loses nothing. Never present while v5 is off.
+   */
+  journalN: z.number().int().nonnegative().optional(),
+  /** Under v5 only: why the journal could not be read (`unreadable`, `unwritable`, `too long`). While set, the guard allows no call. */
+  journalProblem: z.enum(['unreadable', 'unwritable', 'too long']).optional(),
 }).refine((l) => l.capUsd + l.serverUsd <= TOTAL_CAP_USD + 1e-9, { message: 'the model cap plus the server price must stay within $23', path: ['capUsd'] })
 export type BudgetLedger = z.infer<typeof BudgetLedger>
 
