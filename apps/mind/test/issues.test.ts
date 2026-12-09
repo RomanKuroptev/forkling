@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bodyMarker, bodyProblem, createIssueClient, defangPosted, isMarkedBody, markedBody, MAX_ISSUE_BODY, ownerComments, ownerLabels, POST_LIMITS } from '../src/issues.ts'
+import { bodyMarker, bodyOf, bodyProblem, createIssueClient, defangPosted, isMarkedBody, localMidnight, markedBody, MAX_ISSUE_BODY, ownerComments, ownerLabels, POST_LIMITS, PostingLimitReached, showInvisible } from '../src/issues.ts'
 import { FORKLING_MARK, MERGE_WRITES, type IssueState } from '../src/issues-types.ts'
 
 const TOKEN = 'ghp_secret123'
@@ -11,6 +11,7 @@ interface Call {
   body: string | undefined
   auth: string | undefined
   redirect: string | undefined
+  signal: boolean
 }
 type Route = (url: URL, body: unknown) => { status?: number; json?: unknown; headers?: Record<string, string> }
 
@@ -21,8 +22,10 @@ function fakeGithub(routes: Record<string, Route>) {
     const url = new URL(String(input))
     const method = init?.method ?? 'GET'
     const raw = typeof init?.body === 'string' ? init.body : undefined
-    calls.push({ method, url: url.toString(), body: raw, auth: (init?.headers as Record<string, string> | undefined)?.Authorization, redirect: init?.redirect })
-    const route = routes[`${method} ${url.pathname}`]
+    calls.push({ method, url: url.toString(), body: raw, auth: (init?.headers as Record<string, string> | undefined)?.Authorization, redirect: init?.redirect, signal: init?.signal instanceof AbortSignal })
+    // The day's first post reads today's posts; with no route given, there are none.
+    const lists: Record<string, Route> = { [`GET /repos/Owner/merge/issues`]: () => ({ json: [] }), [`GET /repos/Owner/merge/issues/comments`]: () => ({ json: [] }) }
+    const route = routes[`${method} ${url.pathname}`] ?? lists[`${method} ${url.pathname}`]
     if (!route) return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 })
     const out = route(url, raw ? JSON.parse(raw) : undefined)
     return new Response(out.json === undefined ? null : JSON.stringify(out.json), { status: out.status ?? 200, headers: out.headers ?? {} })
@@ -34,7 +37,7 @@ const base = '/repos/Owner/merge'
 const body = markedBody('I would like to try something.')
 /** An issue as GitHub returns it. */
 const ghIssue = (number: number, extra: Record<string, unknown> = {}) => ({ number, html_url: `https://github.com/Owner/merge/issues/${number}`, state: 'open', locked: true, labels: [], ...extra })
-const ownerPinned = (number: number, extra: Record<string, unknown> = {}) => ghIssue(number, { author_association: 'OWNER', body: markedBody('pinned'), ...extra })
+const ownerPinned = (number: number, extra: Record<string, unknown> = {}) => ghIssue(number, { author_association: 'OWNER', user: { login: 'Owner' }, body: markedBody('pinned'), ...extra })
 const event = (event: string, login: string | null, label: string, at: string) => ({ event, actor: login === null ? null : { login }, label: { name: label }, created_at: at })
 const client = (routes: Record<string, Route>, clock?: () => number) => {
   const gh = fakeGithub(routes)
@@ -86,13 +89,16 @@ describe('the issue client', () => {
   it('opens an issue with its kind label, the token only in the header, and never follows a redirect', async () => {
     const { gh, client: c } = client({ [`POST ${base}/issues`]: () => ({ status: 201, json: ghIssue(7) }) })
     expect(await c.openIssue({ kind: 'proposal', title: 'Try a small thing @octocat', body })).toEqual({ number: 7, url: 'https://github.com/Owner/merge/issues/7' })
-    expect(gh.calls).toHaveLength(1)
-    const sent = JSON.parse(gh.calls[0]!.body!) as { title: string; body: string; labels: string[] }
+    const posts = gh.calls.filter((x) => x.method === 'POST')
+    expect(posts).toHaveLength(1)
+    const sent = JSON.parse(posts[0]!.body!) as { title: string; body: string; labels: string[] }
     expect(sent).toMatchObject({ body, labels: ['proposal'] })
     expect(sent.title).not.toMatch(/@[a-z]/)
-    expect(gh.calls[0]!.auth).toBe(`Bearer ${TOKEN}`)
-    expect(gh.calls[0]!.redirect).toBe('error')
-    expect(gh.calls[0]!.url).not.toContain(TOKEN)
+    for (const call of gh.calls) {
+      expect(call.auth).toBe(`Bearer ${TOKEN}`)
+      expect(call.redirect).toBe('error')
+      expect(call.url).not.toContain(TOKEN)
+    }
   })
 
   it('refuses a body without the marks, and one that is too long, before any request', async () => {
@@ -219,10 +225,12 @@ describe('the issue client', () => {
     let now = Date.parse('2026-12-08T22:00:00Z') // 23:00 in Stockholm
     const { gh, client: c } = client({ [`POST ${base}/issues/7/comments`]: () => ({ status: 201, json: { id: 1 } }), [`POST ${base}/issues`]: () => ({ status: 201, json: ghIssue(8) }) }, () => now)
     for (let i = 0; i < POST_LIMITS.comments; i++) await c.comment(7, body)
-    await expect(c.comment(7, body)).rejects.toThrow(/limit/)
+    await expect(c.comment(7, body)).rejects.toThrow(PostingLimitReached)
     for (let i = 0; i < POST_LIMITS.issues; i++) await c.openIssue({ kind: 'act', title: 't', body })
-    await expect(c.openIssue({ kind: 'act', title: 't', body })).rejects.toThrow(/limit/)
-    expect(gh.calls).toHaveLength(POST_LIMITS.comments + POST_LIMITS.issues)
+    await expect(c.openIssue({ kind: 'act', title: 't', body })).rejects.toThrow(PostingLimitReached)
+    expect(gh.calls.filter((x) => x.method === 'POST')).toHaveLength(POST_LIMITS.comments + POST_LIMITS.issues)
+    // The day's posts were read from GitHub once, on the first post.
+    expect(gh.calls.filter((x) => x.method === 'GET')).toHaveLength(2)
     now += 60 * 60_000 // 00:00 the next local day
     await expect(c.comment(7, body)).resolves.toEqual({ id: 1 })
   })
@@ -235,7 +243,7 @@ describe('the issue client', () => {
     limited = null
     now += 60_000
     await expect(c.comment(7, body)).rejects.toThrow(/wait/)
-    expect(gh.calls).toHaveLength(1)
+    expect(gh.calls.filter((x) => x.method === 'POST')).toHaveLength(1)
     now += 61_000
     await expect(c.comment(7, body)).resolves.toEqual({ id: 1 })
     limited = { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(now / 1000) + 600) } }
@@ -307,11 +315,11 @@ describe('the ledger and hints issues (decided 2.6)', () => {
       [`PUT ${base}/issues/11/lock`]: () => ({ status: 204 }),
     })
     expect(await c.pinned('ledger')).toEqual({ number: 11 })
-    const opened = JSON.parse(gh.calls[1]!.body!) as { labels: string[]; body: string }
+    const opened = JSON.parse(gh.calls.find((x) => x.method === 'POST')!.body!) as { labels: string[]; body: string }
     expect(opened.labels).toEqual(['ledger'])
     expect(bodyProblem(opened.body)).toBeNull()
     expect(opened.body).toContain('earned 3.50')
-    expect(gh.calls[2]).toMatchObject({ method: 'PUT' })
+    expect(gh.calls.at(-1)).toMatchObject({ method: 'PUT' })
   })
 
   it('throws for anything but ledger or hints', async () => {
@@ -353,3 +361,115 @@ describe('Roman alone answers (decided 2.2)', () => {
     }
   })
 })
+
+describe('the safety review of #554', () => {
+  it('breaks GitHub links that would leave a cross-reference elsewhere, and refuses them built by hand', () => {
+    const safe = markedBody('See https://github.com/torvalds/linux/issues/12 and github.com/a/b/pull/3 and github.com/a/b/commit/abc1234.')
+    expect(bodyProblem(safe)).toBeNull()
+    expect(safe).not.toMatch(/github\.com\/[a-z]/)
+    expect(bodyProblem(`${MERGE_WRITES}\n\nhttps://github.com/torvalds/linux/issues/12\n\n${FORKLING_MARK}`)).toMatch(/notify|point/)
+  })
+
+  it('escapes every & first, so a character reference cannot bring a mention back', () => {
+    const safe = markedBody('Hi &#x40;octocat and torvalds/linux&#x23;12 and &#64;x.')
+    expect(bodyProblem(safe)).toBeNull()
+    expect(safe).toContain('&amp;#x40;octocat')
+    expect(safe).toContain('linux&amp;#x23;12')
+    expect(bodyProblem(`${MERGE_WRITES}\n\nHi &#x40;octocat\n\n${FORKLING_MARK}`)).toMatch(/reference/)
+  })
+
+  it('shows invisible characters as <U+XXXX>, escaped, and refuses them built by hand', () => {
+    expect(showInvisible('a\u202eb\u200bc')).toBe('a<U+202E>b<U+200B>c')
+    const safe = markedBody('right\u202eleft')
+    expect(safe).toContain('right&lt;U+202E&gt;left')
+    expect(bodyProblem(safe)).toBeNull()
+    expect(bodyProblem(`${MERGE_WRITES}\n\nright\u202eleft\n\n${FORKLING_MARK}`)).toMatch(/invisible/)
+  })
+
+  it('builds bodies from parts: text defanged, code raw inside a fence it cannot close, nothing after it hidden', () => {
+    const code = 'a ``` run and ```` four\n</details>\n<!-- hide\n@octocat https://github.com/a/b/issues/1 me@example.org'
+    const built = bodyOf([{ text: 'What would be sent has the sha256 `abc123`.' }, { text: '' }, { code }, { text: 'After the code. @someone' }])
+    const lines = built.split('\n')
+    expect(lines.slice(0, 3)).toEqual([MERGE_WRITES, '', 'What would be sent has the sha256 `abc123`.'])
+    expect(built).toContain(`\`\`\`\`\`text\n${code}\n\`\`\`\`\``)
+    expect(bodyProblem(built)).toBeNull()
+    expect(built.trimEnd().endsWith(FORKLING_MARK)).toBe(true)
+    expect(built).toContain('After the code. @\u200dsomeone')
+    // A text part can never open a fence of its own.
+    expect(bodyOf([{ text: '```\nnot code' }])).toContain('\\```')
+    expect(bodyProblem(`${MERGE_WRITES}\n\n\`\`\`\nopen\n\n${FORKLING_MARK}`)).toMatch(/never closed/)
+  })
+
+  it('accepts the ledger reply key re:<comment id>-<epoch ms>', () => {
+    const marked = markedBody('Booked earned $3.50.', 're:123-1765188000000')
+    expect(bodyProblem(marked)).toBeNull()
+    expect(bodyMarker(marked)).toBe('re:123-1765188000000')
+  })
+
+  it("passes lane C's real ledger replies (once lane C exports replyText)", async () => {
+    const mod = (await import('../src/credits.ts')) as { replyText?: (c: { id: number; updatedAt: string }, entry: unknown) => string }
+    if (!mod.replyText) return
+    const c = { id: 123, updatedAt: '2026-12-08T10:00:00Z' }
+    expect(bodyProblem(mod.replyText(c, null))).toBeNull()
+    expect(bodyProblem(mod.replyText(c, { kind: 'earned', usd: 3.5, source: 'jam', note: 'x' }))).toBeNull()
+  })
+
+  it("rebuilds the day's count from GitHub on the first post, and throws PostingLimitReached without posting", async () => {
+    const now = Date.parse('2026-12-08T10:00:00Z')
+    const today = '2026-12-08T08:00:00Z'
+    const mine = (i: number) => ({ ...ghIssue(100 + i), user: { login: 'Owner' }, body, created_at: today })
+    const issues = [
+      ...Array.from({ length: POST_LIMITS.issues }, (_, i) => mine(i)),
+      { ...mine(50), user: { login: 'stranger' } },
+      { ...mine(51), created_at: '2026-12-07T20:00:00Z' },
+    ]
+    const { gh, client: c } = client({ [`GET ${base}/issues`]: () => ({ json: issues }), [`POST ${base}/issues`]: () => ({ status: 201, json: ghIssue(8) }) }, () => now)
+    await expect(c.openIssue({ kind: 'act', title: 't', body })).rejects.toThrow(PostingLimitReached)
+    expect(gh.calls.filter((x) => x.method === 'POST')).toHaveLength(0)
+    expect(localMidnight(now)).toBe(Date.parse('2026-12-07T23:00:00Z'))
+    expect(localMidnight(Date.parse('2026-07-01T12:00:00Z'))).toBe(Date.parse('2026-06-30T22:00:00Z'))
+  })
+
+  it('gives every request a timeout, and throws rather than read a list in part', async () => {
+    const full = () => ({ json: Array.from({ length: 100 }, () => ({ event: 'commented', actor: null, created_at: '2026-12-08T00:00:00Z' })) })
+    const { gh, client: c } = client({ [`GET ${base}/issues/9`]: () => ({ json: ghIssue(9) }), [`GET ${base}/issues/9/events`]: full })
+    await expect(c.readIssue(9)).rejects.toThrow(/not read in part/)
+    expect(gh.calls.every((x) => x.signal)).toBe(true)
+  })
+
+  it('reads the author and the body as GitHub has them, and only answer labels must agree', async () => {
+    const { client: c } = client({
+      [`GET ${base}/issues/7`]: () => ({ json: ghIssue(7, { user: { login: 'Owner' }, body: '  raw body\r\n', labels: [] }) }),
+      [`GET ${base}/issues/7/events`]: () => ({ json: [event('labeled', 'Owner', 'proposal', '2026-12-08T09:00:00Z')] }),
+      [`GET ${base}/issues/7/comments`]: () => ({ json: [] }),
+    })
+    expect(await c.readIssue(7)).toMatchObject({ author: 'Owner', body: '  raw body\r\n' })
+    const none = client({
+      [`GET ${base}/issues/7`]: () => ({ json: ghIssue(7, { user: null, body: null }) }),
+      [`GET ${base}/issues/7/events`]: () => ({ json: [] }),
+      [`GET ${base}/issues/7/comments`]: () => ({ json: [] }),
+    })
+    const read = await none.client.readIssue(7)
+    expect(read).not.toHaveProperty('author')
+    expect(read).not.toHaveProperty('body')
+  })
+
+  it('adopts a pinned issue only when its author is the owner, and opens one at a time', async () => {
+    let posts = 0
+    const { client: c } = client({
+      [`GET ${base}/issues`]: (url) => ({ json: url.searchParams.get('labels') ? [ownerPinned(3, { user: { login: 'someone' } })] : [] }),
+      [`POST ${base}/issues`]: () => (posts++, { status: 201, json: ghIssue(12) }),
+      [`PUT ${base}/issues/12/lock`]: () => ({ status: 204 }),
+    })
+    const [a, b] = await Promise.all([c.pinned('hints'), c.pinned('hints')])
+    expect(a).toEqual({ number: 12 })
+    expect(b).toEqual({ number: 12 })
+    expect(posts).toBe(1)
+  })
+
+  it('drops quotes inside list items from the owner\'s words', () => {
+    const c = (b: string) => ({ id: 1, authorAssociation: 'OWNER' as const, at: 'x', updatedAt: 'x', body: b })
+    expect(ownerComments({ comments: [c('- > Merge said this\n1. > and this\n2) > and this\nMine.')] })[0]!.body).toBe('Mine.')
+  })
+})
+

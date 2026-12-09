@@ -8,7 +8,7 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 |---|---|---|---|
 | 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | #516 | merged |
 | 1. The issue client | `claude/v5-B-issues` | #521 | merged before its safety review |
-| 1b. The issue client: safety review fixes | `claude/v5-B-issues-safety` | | open, safety review |
+| 1b. The issue client: safety review fixes | `claude/v5-B-issues-safety` | #554 | open, safety review |
 | 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
 | 3. The propose step and the map | `claude/v5-B-propose` | #543 | blocked by review, fixing |
 | 4. The fact check and the second reader | `claude/v5-B-check` | #545 | blocked by review, fixing |
@@ -44,7 +44,26 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 
 ## Chosen by lane B
 
-- **The issue client after its safety review.** Everything it posts goes through `defangPosted`: `<` and `>` become entities, and `@login`, `owner/repo#n` and `GH-n` get a zero-width joiner. `markedBody` applies it, and `bodyProblem` refuses a body built any other way. A hidden marker `<!-- forkling proposal:<id> -->` is allowed.
+- **The issue client after its safety reviews (#554).**
+  - **Bodies are built from parts by `bodyOf`:**
+    - The parts are `{ text }`, which is defanged, and `{ code }`, which is shown raw in a fenced block whose fence is longer than any backtick run inside.
+    - The first line is `MERGE_WRITES`, then a blank line, then the parts from line 3 on. The mark comes last, with an optional hidden marker (`[a-z]+:[a-z0-9:-]{1,80}`, such as `proposal:<id>:<hash>` or `re:<comment id>-<epoch ms>`).
+    - `markedBody(text)` is `bodyOf([{ text }])`.
+  - **The defang (`defangPosted`):**
+    - invisible characters are shown as `<U+XXXX>` (`showInvisible`, the one helper);
+    - every `&` is escaped, then `<` and `>`;
+    - `@login`, `owner/repo#n`, `GH-n` and GitHub issue, pull, commit and discussion URLs get a zero-width joiner;
+    - a line that would open a fence gets a backslash.
+    - Letters, digits, spaces, `.` and backticks are left byte for byte.
+  - **`bodyProblem`** checks the body as CommonMark reads fences. Outside the fences: no `<` or `>` except the hidden markers, no `&` reference, no live mention or GitHub reference URL, and no invisible character except the defang's own joiners. Every fence must be closed.
+  - **Posting limit:** the day's count is rebuilt from GitHub on the first post of each Stockholm day, from the owner's marked issues and comments made since local midnight. Past the limit the client throws `PostingLimitReached` and posts nothing. A rate-limit wait is checked before the count.
+  - **Reading:**
+    - Every request has a 30-second timeout.
+    - A list longer than 100 pages throws instead of being read in part.
+    - `readIssue` also gives `author` (`user.login`) and `body`, exactly as GitHub has them now.
+    - Only answer labels must agree between the events and the list.
+  - **`pinned`** adopts only an issue whose author's login is the repo owner's. It runs one lookup at a time per pinned issue.
+  - **`ownerComments`** also drops quotes inside list items.
 - `ownerComments` drops quoted lines (`>`), comments carrying `MERGE_WRITES` or the mark, and comments left empty. GitHub's page on quoting does not say whether "Quote reply" copies the hidden mark, so both rules hold.
 - At most 10 issues and 40 comments a local day (Europe/Stockholm) on the injected clock. The count is in the client, and the callers keep their own limits on disk.
 - On 403 or 429 it waits for `retry-after` (seconds), or until `x-ratelimit-reset` (epoch seconds) when `x-ratelimit-remaining` is 0. Otherwise it waits a minute, doubling to an hour. It never follows a redirect.

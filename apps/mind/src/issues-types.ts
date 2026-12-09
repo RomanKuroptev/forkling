@@ -45,6 +45,10 @@ export interface IssueState {
   number: number
   open: boolean
   locked: boolean
+  /** The login of whoever opened the issue, exactly as GitHub gives it; absent when GitHub gives none. */
+  author?: string
+  /** The issue's body exactly as the API returns it now, read fresh on every call; absent when it is null. */
+  body?: string
   labels: IssueLabel[]
   comments: IssueComment[]
 }
@@ -57,12 +61,14 @@ export interface IssueClient {
   /**
    * One issue: its labels, with who set each and when (from ALL its events, every page, replayed in order: `labeled` then
    * `unlabeled`), whether it is open and locked, and ALL its comments, every page. Throws for a pull request, for an answer that does
-   * not fit, and when the events do not yet agree with the issue's labels: a throw means "no answer yet", never a change of state.
+   * not fit, and when the events do not yet agree with the issue's answer labels: a throw means "no answer yet", never a change of state.
+   * It also gives the author's login and the body exactly as GitHub has them now.
    */
   readIssue(number: number): Promise<IssueState>
   /**
-   * Adds a comment; the body must start with `MERGE_WRITES`, carry `FORKLING_MARK` and be built by `markedBody` (no live mention, no
-   * `<` or `>` outside the marks). At most 40 comments and 10 issues a local day. Returns the comment id.
+   * Adds a comment; the body must be built by `bodyOf` (or `markedBody`): `MERGE_WRITES` first, the mark last, text defanged, code fenced.
+   * At most 40 comments and 10 issues a local day, rebuilt from GitHub on the day's first post; past it the client throws
+   * `PostingLimitReached` and posts nothing. Returns the comment id.
    */
   comment(number: number, body: string): Promise<{ id: number }>
   /**
