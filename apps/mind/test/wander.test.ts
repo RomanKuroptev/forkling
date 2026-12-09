@@ -846,15 +846,16 @@ describe('a wander step on the open web (v5)', () => {
     it("never sends a known visitor's name or a key-like word to the search engine", async () => {
       let called = 0
       const { t } = ready(async () => (called++, { results, searches: 1, usage }), () => null)
-      t.visitors = { visitors: { ada: { name: 'Ada', firstSeen: `${DAY}T08:00:00.000Z`, lastSeen: `${DAY}T08:00:00.000Z`, notes: 1, about: '', made: [] } } }
-      t.pendingTrip = { step: { ...queryStep, query: 'what ada likes about moths' } as never, index: 0 }
+      t.visitors = { visitors: { adele: { name: 'Adele', firstSeen: `${DAY}T08:00:00.000Z`, lastSeen: `${DAY}T08:00:00.000Z`, notes: 1, about: '', made: [] } } }
+      t.pendingTrip = { step: { ...queryStep, query: 'what adele likes about moths' } as never, index: 0 }
       await tripStep(t)
       t.pendingTrip = { step: { ...queryStep, query: 'moths AbCdEfGhIjKlMnOpQrStUvWxYz0123456789' } as never, index: 0 }
       await tripStep(t)
       expect(called).toBe(0)
       expect(t.calls).toEqual([])
-      expect(t.justNow.join(' ')).toContain("did not search: the query had a visitor's name or something like a key in it")
-      expect(t.justNow.join(' ')).not.toMatch(/ada likes|AbCdEf/)
+      expect(t.justNow.join(' ')).toContain('did not search: the query had the name of a visitor I know in it')
+      expect(t.justNow.join(' ')).toContain('did not search: the query had something like a key in it')
+      expect(t.justNow.join(' ')).not.toMatch(/adele likes|AbCdEf/)
       expect(existsSync(file(`mind/searches/${DAY}.json`))).toBe(false)
     })
 
