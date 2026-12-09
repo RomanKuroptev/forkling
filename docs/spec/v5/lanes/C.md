@@ -9,9 +9,10 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 1. Models and the cap: the Opus price, searches in the cost, `modelFor`, the v5 effective cap, `readMoney` | `claude/v5-C-models` | #513 | merged |
 | 2. The ledger issue and the money in health | `claude/v5-C-ledger` | #522 | merged |
 | 2b. The ledger follow-up: credits remember their issue, the temporary file, the quote reply | `claude/v5-C-ledger2` | #544 | merged |
+| 2c. The ledger answers pass the issue client's body check | `claude/v5-C-ledger3` | #559 | merged |
 | 3. The act frame and powers, the tools check | `claude/v5-C-acts` | #527 | merged (second review passed) |
 | 3b. The act frame follow-up: hard links, the file read, granted at draft, the honesty read | `claude/v5-C-acts2` | #558 | merged |
-| 4. The act queue and the send | `claude/v5-C-send` | #530 | fourth check passed |
+| 4. The act queue and the send | `claude/v5-C-send` | #530 | merged (fourth check passed) |
 
 ## The Opus price (decided 9.2)
 
@@ -57,6 +58,7 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
   - A failed rename removes `credits.json.tmp`.
   - A quote reply of Merge's own answer ("> Booked earned $12.00 from jam …") books nothing.
   - **Only the server's own answers carry a reply key that counts.** They must be `OWNER` and carry the mark.
+  - **Slice 2c (for lane B's body check, #554):** the reply key is `<!-- forkling re:<comment id>-<epoch ms> -->` (no `@`, capitals or dots); the first form `re:<id>@<updatedAt>` is still read, so an answer posted with it is not posted again. `replyText` (exported) is built through the client's `markedBody`, and the "could not read" answer names the parts as `WHERE NOTE` with no angle brackets. Roman's comments are read through the client's `ownerComments`. `syncLedger` gates on `v5.on` itself (`v5OnIn`), not on the money's shape; the two agree, since `readMoney` gives the v5 shape exactly when the same config parses with `v5.on`.
   - **A second ledger line anywhere** (quoted, fenced or in a list) makes the whole comment unreadable, and it is answered as such. A quoted or fenced first line is refused. An `earned` line's where must start with a letter or a digit.
   - `questMoney(money, month)` takes the budget's month, which is also the cap's month. A test checks it against `questSummary`'s numbers in every sample world, and that each sample world's time zone is Europe/Stockholm.
 - Health: under v5, `spend.quest` holds `{earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd}`. These come from `questMoney`, which uses the same `monthMoney` and formulas as `questSummary`. A test pins that they equal each sample world's `now.json`. With v5 off the field is absent.
