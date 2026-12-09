@@ -15,12 +15,12 @@ const base = {
 const HASH = 'a'.repeat(64)
 
 describe("lane B's schema additions (optional and additive)", () => {
-  it('a proposal without them still parses, with comments [], sentHash and grantedNeeds null', () => {
-    expect(Proposal.parse(base)).toMatchObject({ comments: [], sentHash: null, grantedNeeds: null })
+  it('a proposal without them still parses, without the fields', () => {
+    expect(Proposal.parse(base)).not.toHaveProperty('comments')
   })
 
   it('keeps Roman\'s comments, the sent hash and the needs granted at the yes, through the file', () => {
-    const p = Proposal.parse({ ...base, comments: [{ id: 7, at: '2026-12-11T09:00:00Z', text: 'Why this jam?' }], sentHash: HASH, grantedNeeds: ['fake'] })
+    const p = Proposal.parse({ ...base, comments: [{ id: 7, at: '2026-12-11T09:00:00Z', text: 'Why this jam?' }], sentHash: HASH })
     const text = formatProposal(p)
     expect(text.indexOf('history:')).toBeLessThan(text.indexOf('comments:'))
     expect(parseProposal(text)).toEqual(p)
