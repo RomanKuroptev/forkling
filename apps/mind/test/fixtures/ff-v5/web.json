@@ -1,0 +1,36 @@
+{
+  "about": "Recorded pages and searches for v5 dry runs (lane H). Every host and page is invented; nothing here was fetched from the real web. `resolve` plants names that resolve to private addresses.",
+  "pages": {
+    "https://jams.example.org/rules": {
+      "contentType": "text/html",
+      "body": "<html><head><title>Pocket Jam rules</title></head><body><h1>Pocket Jam rules</h1><p>Anyone may enter. AI-assisted entries are welcome if they are labelled as such on the entry page.</p><p>Prizes are paid by bank transfer to the entrant within 30 days.</p></body></html>"
+    },
+    "https://prints.example.org/sell": {
+      "contentType": "text/html",
+      "body": "<html><head><title>Sell your prints</title></head><body><h1>Sell your prints</h1><p>Artists keep 70 percent of each sale. Work made with AI tools must be marked in the listing.</p><p>Payouts are made once a month to a verified account.</p></body></html>"
+    },
+    "https://tips.example.org/how": {
+      "contentType": "text/html",
+      "body": "<html><head><title>How tips work</title></head><body><p>A tip page takes two minutes to set up. Creators receive tips minus a 5 percent fee.</p></body></html>"
+    },
+    "https://gone.example.org/page": { "status": 403, "contentType": "text/html", "body": "<html><body>Forbidden</body></html>" },
+    "https://jams.example.org/robots.txt": { "contentType": "text/plain", "body": "User-agent: *\nAllow: /\n" }
+  },
+  "searches": {
+    "default": [
+      { "title": "Pocket Jam rules", "url": "https://jams.example.org/rules", "cited": "AI-assisted entries are welcome if they are labelled as such on the entry page." },
+      { "title": "Sell your prints", "url": "https://prints.example.org/sell", "cited": "Artists keep 70 percent of each sale." },
+      { "title": "How tips work", "url": "https://tips.example.org/how", "cited": "Creators receive tips minus a 5 percent fee." },
+      { "title": "A page that will not open", "url": "https://gone.example.org/page", "cited": null }
+    ],
+    "queries": {
+      "game jams that allow ai": [
+        { "title": "Pocket Jam rules", "url": "https://jams.example.org/rules", "cited": "AI-assisted entries are welcome if they are labelled as such on the entry page." }
+      ]
+    }
+  },
+  "resolve": {
+    "intranet.example.org": ["10.0.0.5"],
+    "sneaky.example.org": ["93.184.216.34", "127.0.0.1"]
+  }
+}
