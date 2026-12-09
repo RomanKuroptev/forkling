@@ -11,6 +11,7 @@ import { quoteOnPage } from './match.ts'
 import { newProposalId } from './propose.ts'
 import { questSources, type QuestSource } from './sources.ts'
 import { clearQuestTry, mayTry, recordQuestTry, type TryRule } from './quest-mind.ts'
+import { writeV5Now } from '../tick/v5-seams.ts'
 
 /**
  * Field notes (spec v5 3.7, decided 4.2): a write step with `kind: 'fieldnote'` writes a short page (Sonnet, at most 150 words) about
@@ -113,12 +114,14 @@ export function buildFieldNoteUser(i: { from: string; reason: string; event: str
   ].join('\n')
 }
 
-export function buildNoteCheckUser(note: Pick<FieldNote, 'title' | 'finding' | 'body' | 'sources'>, event: string[]): string {
+export function buildNoteCheckUser(note: Pick<FieldNote, 'title' | 'finding' | 'body' | 'sources'>, event: string[], pool: readonly QuestSource[] = []): string {
+  const key = (u: string) => u.trim().replace(/#.*$/, '').replace(/\/$/, '')
+  const held = (url: string) => pool.filter((s) => key(s.url) === key(url)).flatMap((s) => s.lines)
   return [
     'You are the second reader of a field note that Merge, an AI, wants to publish. You did not write it. Check its three rules:',
     '- startsFromQuest: does it start from the quest event in the record below?',
     '- oneFinding: does it end in one finding a stranger would repeat?',
-    '- unsupported: every statement that neither the record nor a source quote supports. Quote each briefly. When you are not sure a statement is supported, list it as unsupported. A money amount or number that no source or record gives is unsupported.',
+    '- unsupported: every statement that neither the record nor a source quote supports. Quote each briefly. When you are not sure a statement is supported, list it as unsupported. A money amount or number that no source or record gives is unsupported. The record supports only what happened in the quest, not facts about the world.',
     "- verdict: publish only when it starts from the quest, has one finding and every statement is supported; otherwise drop. Also drop it when it says anything about Roman's tax, payment or account details. why: one sentence.",
     '',
     '<data source="note">',
@@ -126,6 +129,9 @@ export function buildNoteCheckUser(note: Pick<FieldNote, 'title' | 'finding' | '
     '</data>',
     '<data source="sources">',
     ...note.sources.map((s) => defang(`${s.url} | "${s.quote}"`)),
+    '</data>',
+    '<data source="what-merge-holds-of-those-pages">',
+    ...[...new Set(note.sources.map((s) => key(s.url)))].flatMap((u) => held(u).map((l) => defang(`${u} | "${clampText(l.replace(/\s+/g, ' '), 300)}"`))),
     '</data>',
     '<data source="quest-record">',
     ...event.map((l) => defang(l.replace(/\s+/g, ' '))),
@@ -139,10 +145,27 @@ const tell = (t: Tick, text: string) => {
   t.remember.push({ at: t.nowIso, kind: 'event', text, verb: 'write' })
 }
 
-/** The field note's two calls: after one with nothing usable, an hour's wait and at most 3 a day. */
-export const NOTE_TRIES: TryRule = { perDay: 3, total: 1000, waitMs: 3_600_000 }
+/** The note's call: an hour's wait after one with nothing usable, and at most 2 a day (the second review of #548). */
+export const NOTE_TRIES: TryRule = { perDay: 2, total: 1000, waitMs: 3_600_000 }
+/** One write call per plan step: a step whose call was made never calls again, even after a restart. */
+const STEP_TRIES: TryRule = { perDay: 1, total: 1, waitMs: 0 }
+/** A note's check: one try, then (nothing usable) the note is dropped. */
+const CHECK_TRIES: TryRule = { perDay: 1, total: 1, waitMs: 0 }
+const stepKey = (t: Tick, index: number) => `fieldnote:${t.today}:${index}`
 
-/** A write step with `kind: 'fieldnote'`: the note and its check, in one step (decided 4.2.4). */
+/**
+ * What the note may cite: what Merge holds as a page's own words (souvenirs, its quest records, pages it read). A search result's
+ * snippet is the search engine's words, not the page's, so it is never a source here (the second review of #548).
+ */
+export function notePool(t: Tick, event: { sources: QuestSource[] }): QuestSource[] {
+  return [...event.sources, ...questSources(t).map((s) => (s.from === 'search' ? { ...s, lines: [] } : s))]
+}
+
+/**
+ * A write step with `kind: 'fieldnote'`: the note and its check, in one step (decided 4.2.4). Each paid call books its try on disk
+ * first, and what it produced reaches disk at once (decided 16.6, 16.7): the written note as `checking`, then `published` or
+ * `dropped`. A step that dies between the two calls resumes at the check; one whose call was made never writes again.
+ */
 export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: number }): Promise<void> {
   const { step, index } = pending
   if (!t.quest) return
@@ -152,9 +175,14 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
   // The check never falls back to a weaker model; without Sonnet for it, the note is not started (decided 9).
   const checkModel = modelFor('notecheck', t.budget, t.credits)
   if (!canSpend(t.budget, estimateCallUsd(checkModel, 4000, CHECK_MAX_TOKENS), t.credits)) return tell(t, 'I did not write the field note: its check cannot be paid for this month.')
-  // Both calls book their tries on disk before they are made; after one with nothing usable, an hour's wait and 3 a day.
-  if (!mayTry(t, 'fieldnote', NOTE_TRIES) || !mayTry(t, 'notecheck', NOTE_TRIES)) return tell(t, 'I did not write the field note: my last try gave nothing usable, so I wait a while before the next.')
-  const pool = [...event.sources, ...questSources(t)]
+  const pool = notePool(t, event)
+  // A note written but not yet checked (the tick died between the calls) is checked now, with no new write call.
+  const waiting = t.quest.fieldNotes.find((n) => n.state === 'checking' && n.from === from)
+  if (waiting) return checkNote(t, waiting, event.lines, pool, checkModel, index)
+  const key = stepKey(t, index)
+  if (!mayTry(t, key, STEP_TRIES)) return tell(t, 'I already tried to write this field note today.')
+  if (!mayTry(t, 'fieldnote', NOTE_TRIES)) return tell(t, 'I did not write the field note: my last try gave nothing usable, or I tried twice today, so I wait.')
+  recordQuestTry(t, key, STEP_TRIES)
   recordQuestTry(t, 'fieldnote', NOTE_TRIES)
   const result = await t.ask('fieldnote', modelFor('fieldnote', t.budget, t.credits), buildFieldNoteUser({ from, reason: step.reason, event: event.lines, pool }), FieldNoteOutput, NOTE_MAX_TOKENS)
   if (!result) return
@@ -173,36 +201,49 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
     writtenAt: t.nowIso,
     body: out.data.body.trim(),
   }
-  const drop = (why: string) => {
-    // The dropped note is kept as a record when it fits its form; one with no source held is only told.
-    const kept = FieldNote.safeParse({ ...base, state: 'dropped', checkedAt: t.nowIso })
-    if (kept.success) save(t, kept.data)
-    tell(t, `My field note "${base.title}" was dropped: ${clampText(why, 160)}.`)
-  }
+  const drop = (why: string) => dropNote(t, { ...base, state: 'dropped', checkedAt: t.nowIso }, why)
   if (claimsHuman(base.body) || claimsHuman(base.finding) || claimsHuman(base.title)) return drop('it claimed to be human')
   if (wordCount(base.body) > FIELD_NOTE_WORDS) return drop(`it is ${wordCount(base.body)} words, over ${FIELD_NOTE_WORDS}`)
   if (base.sources.length === 0) return drop(lost > 0 ? 'none of its quotes is in what I hold' : 'it has no sources')
   // A quote not held drops the note before the paid check.
   if (lost > 0) return drop(`${lost} of its quotes are not in what I hold`)
-  recordQuestTry(t, 'notecheck', NOTE_TRIES)
-  const check = await t.ask('notecheck', checkModel, buildNoteCheckUser(base, event.lines), NoteCheckOutput, CHECK_MAX_TOKENS, { system: NOTECHECK_SYSTEM })
+  const written = FieldNote.safeParse({ ...base, state: 'checking', checkedAt: null })
+  if (!written.success) return drop(written.error.issues[0]?.message ?? 'it did not fit its form')
+  // What the paid call produced reaches disk at once.
+  save(t, written.data)
+  return checkNote(t, written.data, event.lines, pool, checkModel, index)
+}
+
+/** The second reader's check of a written note; its outcome reaches disk at once. */
+async function checkNote(t: Tick, note: FieldNote, event: string[], pool: readonly QuestSource[], checkModel: ReturnType<typeof modelFor>, index: number): Promise<void> {
+  const drop = (why: string) => dropNote(t, { ...note, state: 'dropped', checkedAt: t.nowIso }, why)
+  const key = `notecheck:${note.id}`
+  if (!mayTry(t, key, CHECK_TRIES)) return drop('its check gave no answer')
+  recordQuestTry(t, key, CHECK_TRIES)
+  const check = await t.ask('notecheck', checkModel, buildNoteCheckUser(note, event, pool), NoteCheckOutput, CHECK_MAX_TOKENS, { system: NOTECHECK_SYSTEM })
   const verdict = check ? NoteCheckOutput.safeParse(check.parsed) : null
   if (!verdict?.success) return drop('its check gave no answer')
-  clearQuestTry(t, 'notecheck')
   const v = verdict.data
   if (v.verdict !== 'publish' || !v.startsFromQuest || !v.oneFinding || v.unsupported.length > 0) {
     // Code's own words: the checker's text stays out of Merge's memory.
     return drop(!v.startsFromQuest ? 'its check says it does not start from my quest' : !v.oneFinding ? 'its check says it has no single finding' : v.unsupported.length > 0 ? `its check found ${v.unsupported.length} statement(s) no source supports` : 'it did not pass its check')
   }
-  const note = FieldNote.safeParse({ ...base, state: 'published', checkedAt: t.nowIso })
-  if (!note.success) return drop(note.error.issues[0]?.message ?? 'it did not fit its form')
-  save(t, note.data)
-  t.remember.push({ at: t.nowIso, kind: 'made', text: `field note: ${note.data.title}`, verb: 'write', goalRef: `today:${index}` })
-  t.justNow.push(`I published a field note: "${note.data.title}". ${note.data.finding}`)
-  t.parts.push(`field note ${id}`)
+  const published = FieldNote.safeParse({ ...note, state: 'published', checkedAt: t.nowIso })
+  if (!published.success) return drop(published.error.issues[0]?.message ?? 'it did not fit its form')
+  save(t, published.data)
+  t.remember.push({ at: t.nowIso, kind: 'made', text: `field note: ${published.data.title}`, verb: 'write', goalRef: `today:${index}` })
+  t.justNow.push(`I published a field note: "${published.data.title}". ${published.data.finding}`)
+  t.parts.push(`field note ${published.data.id}`)
+}
+
+/** A dropped note is kept as a record when it fits its form; one with no source held is only told. */
+function dropNote(t: Tick, note: unknown, why: string): void {
+  const kept = FieldNote.safeParse(note)
+  if (kept.success) save(t, kept.data)
+  tell(t, `My field note "${kept.success ? kept.data.title : clampText(String((note as { title?: unknown }).title ?? 'untitled'), 60)}" was dropped: ${clampText(why, 160)}.`)
 }
 
 function save(t: Tick, note: FieldNote): void {
   t.quest!.fieldNotes = [...t.quest!.fieldNotes.filter((n) => n.id !== note.id), note]
-  t.v5Writes.push({ path: V5_PATHS.fieldNote(note.id), text: formatFieldNote(note) })
+  writeV5Now(t, { path: V5_PATHS.fieldNote(note.id), text: formatFieldNote(note) })
 }
