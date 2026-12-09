@@ -168,13 +168,13 @@ export function credentialIn(url: string): string | null {
   return null
 }
 
+/** The longest address read on the open web. */
+export const MAX_URL_CHARS = 8 * 1024
+
 /**
  * Why Merge may not read a URL on the open web, or null when it may: https, no port, no login in the address, a host that is
  * not blocked, and no credential in the query. The address check (`address.ts`) comes after this, at every hop.
  */
-/** The longest address read on the open web. */
-export const MAX_URL_CHARS = 8 * 1024
-
 export function openUrlProblem(url: string, extra: readonly string[] = []): string | null {
   let u: URL
   try {

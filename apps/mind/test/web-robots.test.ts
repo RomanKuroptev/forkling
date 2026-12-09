@@ -67,11 +67,15 @@ describe('the robots.txt kept in the process', () => {
     }
   })
 
-  it('reads at most 500 KiB of a robots.txt', () => {
-    const big = `User-agent: *\nDisallow: /a\n${'#'.repeat(MAX_ROBOTS_CHARS)}\nDisallow: /b\n`
-    const slim = slimRobots(big)
-    expect(robotsAllows(slim, '/a')).toBe(false)
-    expect(robotsAllows(slim, '/b')).toBe(true)
+  it('refuses everything for a robots.txt over 500 KiB, never reading a cut part of it', () => {
+    const big = `User-agent: *
+Disallow: /a
+${'#'.repeat(MAX_ROBOTS_CHARS)}
+Disallow: /b
+`
+    expect(robotsAllows(big, '/a')).toBe(false)
+    expect(robotsAllows(big, '/b')).toBe(false)
+    expect(robotsAllows(big, '/c')).toBe(false)
   })
 })
 

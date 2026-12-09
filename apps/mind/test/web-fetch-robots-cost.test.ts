@@ -19,15 +19,24 @@ describe('a hostile robots.txt through the fetcher', () => {
     const fetcher = open({ 'https://example.com/robots.txt': () => new Response(huge, { status: 200 }) })
     const error = await fetcher.text('https://example.com/a').catch((e: unknown) => e)
     expect(error).toBeInstanceOf(WebError)
-    expect((error as WebError).message).toContain('its robots file is too big to read safely')
+    expect((error as WebError).message).toContain('the robots file of example.com is too big to read safely')
     expect(fetcher.log.at(-1)?.outcome).toBe('robots-too-big')
     const t0 = performance.now()
     await fetcher.text('https://example.com/b').catch(() => null)
     expect(performance.now() - t0).toBeLessThan(100)
   })
 
+  it('a robots.txt over the 2 MB body cap is never parsed, cut or whole: the host is refused as too big', async () => {
+    const huge = `User-agent: *\nAllow: /\n${'#'.repeat(3 * 1024 * 1024)}`
+    const fetcher = open({ 'https://example.com/robots.txt': () => new Response(huge, { status: 200 }) })
+    const error = await fetcher.text('https://example.com/a').catch((e: unknown) => e)
+    expect((error as WebError).message).toContain('the robots file of example.com is too big to read safely')
+    expect(fetcher.log.at(-1)?.outcome).toBe('robots-too-big')
+  })
+
   it('a large robots.txt within the caps costs under 100 ms a check, redirects included', async () => {
-    const rules = Array.from({ length: 4_000 }, (_, i) => `Disallow: /private/${i}/*.php$`).join('\n')
+    // 4,000 rules: 400 with a `*` (the most allowed is 500), the rest prefixes.
+    const rules = Array.from({ length: 4_000 }, (_, i) => (i < 400 ? `Disallow: /private/${i}/*.php$` : `Disallow: /private/${i}/`)).join('\n')
     const answers: Record<string, () => Response> = { 'https://example.com/robots.txt': () => new Response(`User-agent: *\n${rules}\n`, { status: 200 }) }
     for (let i = 0; i < 5; i++) answers[`https://example.com/r${i}`] = () => new Response(null, { status: 302, headers: { location: `https://example.com/r${i + 1}` } })
     answers['https://example.com/r5'] = () => new Response('done', { status: 200, headers: { 'content-type': 'text/plain' } })

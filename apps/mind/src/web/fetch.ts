@@ -244,7 +244,10 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
     if (!pending) {
       pending = get(`https://${host}/robots.txt`, 'text/plain')
         .then(() => robots.get(host)?.parsed ?? null)
-        .catch((error) => (error instanceof WebError && noRobots(error.status) ? parseRobots('') : null))
+        .catch((error): ParsedRobots | null => {
+          if (error instanceof WebError && noRobots(error.status)) return parseRobots('')
+          return error instanceof WebError && error.code === 'too-big' ? { overflow: true } : null
+        })
         .finally(() => reading.delete(host))
       reading.set(host, pending)
     }
@@ -260,6 +263,11 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
       return got
     } catch (error) {
       if (robotsHost && error instanceof WebError && noRobots(error.status)) keepRobots(robotsHost, '')
+      // A robots.txt over the 2 MB body cap is never parsed, cut or whole: it is over a cap, so the host is not read.
+      if (robotsHost && error instanceof WebError && error.code === 'too-big') {
+        robots.delete(robotsHost)
+        robots.set(robotsHost, { parsed: { overflow: true }, at: now() })
+      }
       throw error
     }
   }
@@ -314,7 +322,7 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
         }
         if (parsed.overflow) {
           note(url, 'robots-too-big')
-          throw new WebError('robots', `its robots file is too big to read safely, so ${url} is not read`)
+          throw new WebError('robots', `the robots file of ${host} is too big to read safely, so ${url} is not read`)
         }
         const u = new URL(url)
         if (!(open ? parsedAllowsOpen : parsedAllows)(parsed, `${u.pathname}${u.search}`)) {

@@ -58,19 +58,20 @@ export function normalPath(s: string): string {
     const c = String.fromCharCode(parseInt(hex, 16))
     return /[A-Za-z0-9\-._~]/.test(c) ? c : `%${hex.toUpperCase()}`
   })
-  let out = ''
+  // Pieces joined once: a string built with `+=` a character at a time is kept as a long rope until it is first read.
+  const out: string[] = []
   for (const ch of decoded) {
-    if (ch.charCodeAt(0) < 0x80) out += ch
+    if (ch.charCodeAt(0) < 0x80) out.push(ch)
     else {
       try {
-        out += encodeURIComponent(ch)
+        out.push(encodeURIComponent(ch))
       } catch {
         // A lone surrogate cannot be encoded; it can match nothing real, so it is kept as it is.
-        out += ch
+        out.push(ch)
       }
     }
   }
-  return out
+  return out.join('')
 }
 
 /** The longest rule pattern, after normalising: 2 KiB. A longer one, Allow or Disallow, makes the robots.txt too big. */
@@ -81,6 +82,10 @@ export const MAX_RULES = 5_000
 export const MAX_RULE_CHARS = 128 * 1024
 /** The most groups kept for one host (only groups that name `forkling`, `*` or one of `AI_AGENTS` are kept). */
 export const MAX_GROUPS = 100
+/** The longest piece of a pattern after a `*`. */
+export const MAX_STAR_PIECE_CHARS = 250
+/** The most rules with a `*` kept for one host: each searches the whole path, so they are the slow ones. Real files have few. */
+export const MAX_STAR_RULES = 500
 
 /**
  * A robots.txt parsed once, as it is kept per host: only the groups that can matter (`forkling`, `*` and `AI_AGENTS`), each
@@ -103,7 +108,10 @@ export function parseRobots(robots: string): ParsedRobots {
   let last: 'agent' | 'rule' | null = null
   let rules = 0
   let chars = 0
-  for (const raw of robots.slice(0, MAX_ROBOTS_CHARS).split(LINE_END)) {
+  let starRules = 0
+  // Over 500 KiB is over a cap like any other: never cut, since a cut could split a rule or lose one at the end.
+  if (robots.length > MAX_ROBOTS_CHARS) return OVER
+  for (const raw of robots.split(LINE_END)) {
     const hash = raw.indexOf('#')
     const line = hash >= 0 ? raw.slice(0, hash) : raw
     const colon = line.indexOf(':')
@@ -131,6 +139,10 @@ export function parseRobots(robots: string): ParsedRobots {
       if (value.length > MAX_PATTERN_CHARS * 3) return OVER
       const pattern = normalPath(value)
       if (pattern.length > MAX_PATTERN_CHARS) return OVER
+      // A long piece after a `*` is searched for in every path checked: over 250 characters, the check could get slow.
+      const pieces = pattern.split('*')
+      if (pieces.some((piece, i) => i > 0 && piece.length > MAX_STAR_PIECE_CHARS)) return OVER
+      if (pieces.length > 1 && ++starRules > MAX_STAR_RULES) return OVER
       rules++
       chars += pattern.length
       if (rules > MAX_RULES || chars > MAX_RULE_CHARS) return OVER
@@ -223,6 +235,7 @@ export async function checkRobots(f: Pick<Fetcher, 'text'>, host: string, paths:
     if (error instanceof WebError && error.code === 'http' && error.status === 404) return { status: 'missing', detail: `${host} has no robots.txt` }
     return { status: 'unreachable', detail: `robots.txt could not be read: ${(error as Error).message}` }
   }
+  if (parseRobots(txt).overflow) return { status: 'disallowed', detail: `the robots.txt of ${host} is too big to read safely` }
   const blocked = paths.filter((p) => !robotsAllows(txt, p))
   return blocked.length > 0
     ? { status: 'disallowed', detail: `robots.txt disallows ${blocked.join(', ')}` }
