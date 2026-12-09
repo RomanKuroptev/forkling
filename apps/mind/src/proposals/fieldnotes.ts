@@ -10,6 +10,7 @@ import { proposalHash } from './hash.ts'
 import { quoteOnPage } from './match.ts'
 import { newProposalId } from './propose.ts'
 import { questSources, type QuestSource } from './sources.ts'
+import { clearQuestTry, mayTry, recordQuestTry, type TryRule } from './quest-mind.ts'
 
 /**
  * Field notes (spec v5 3.7, decided 4.2): a write step with `kind: 'fieldnote'` writes a short page (Sonnet, at most 150 words) about
@@ -138,6 +139,9 @@ const tell = (t: Tick, text: string) => {
   t.remember.push({ at: t.nowIso, kind: 'event', text, verb: 'write' })
 }
 
+/** The field note's two calls: after one with nothing usable, an hour's wait and at most 3 a day. */
+export const NOTE_TRIES: TryRule = { perDay: 3, total: 1000, waitMs: 3_600_000 }
+
 /** A write step with `kind: 'fieldnote'`: the note and its check, in one step (decided 4.2.4). */
 export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: number }): Promise<void> {
   const { step, index } = pending
@@ -148,11 +152,15 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
   // The check never falls back to a weaker model; without Sonnet for it, the note is not started (decided 9).
   const checkModel = modelFor('notecheck', t.budget, t.credits)
   if (!canSpend(t.budget, estimateCallUsd(checkModel, 4000, CHECK_MAX_TOKENS), t.credits)) return tell(t, 'I did not write the field note: its check cannot be paid for this month.')
+  // Both calls book their tries on disk before they are made; after one with nothing usable, an hour's wait and 3 a day.
+  if (!mayTry(t, 'fieldnote', NOTE_TRIES) || !mayTry(t, 'notecheck', NOTE_TRIES)) return tell(t, 'I did not write the field note: my last try gave nothing usable, so I wait a while before the next.')
   const pool = [...event.sources, ...questSources(t)]
+  recordQuestTry(t, 'fieldnote', NOTE_TRIES)
   const result = await t.ask('fieldnote', modelFor('fieldnote', t.budget, t.credits), buildFieldNoteUser({ from, reason: step.reason, event: event.lines, pool }), FieldNoteOutput, NOTE_MAX_TOKENS)
   if (!result) return
   const out = FieldNoteOutput.safeParse(result.parsed)
   if (!out.success) return void t.notes.push(`fieldnote: no usable answer (stopped: ${result.stopReason ?? 'unknown'})`)
+  clearQuestTry(t, 'fieldnote')
   const id = newProposalId(out.data.title || 'field note', t.quest.fieldNotes.map((n) => n.id))
   const sources = out.data.sources.filter((s) => sourceHeld(s, pool)).slice(0, 8)
   const lost = out.data.sources.length - sources.length
@@ -176,9 +184,11 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
   if (base.sources.length === 0) return drop(lost > 0 ? 'none of its quotes is in what I hold' : 'it has no sources')
   // A quote not held drops the note before the paid check.
   if (lost > 0) return drop(`${lost} of its quotes are not in what I hold`)
+  recordQuestTry(t, 'notecheck', NOTE_TRIES)
   const check = await t.ask('notecheck', checkModel, buildNoteCheckUser(base, event.lines), NoteCheckOutput, CHECK_MAX_TOKENS, { system: NOTECHECK_SYSTEM })
   const verdict = check ? NoteCheckOutput.safeParse(check.parsed) : null
   if (!verdict?.success) return drop('its check gave no answer')
+  clearQuestTry(t, 'notecheck')
   const v = verdict.data
   if (v.verdict !== 'publish' || !v.startsFromQuest || !v.oneFinding || v.unsupported.length > 0) {
     // Code's own words: the checker's text stays out of Merge's memory.

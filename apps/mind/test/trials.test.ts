@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { formatProposal, parseProposal, type Proposal } from '@forkling/schema'
-import { isMarkedBody } from '../src/issues.ts'
+import { bodyProblem, isMarkedBody } from '../src/issues.ts'
 import type { IssueClient } from '../src/issues-types.ts'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { applyAnswer } from '../src/proposals/queue.ts'
@@ -121,9 +121,11 @@ function refusing(seen: LlmRequest<unknown>[]): LlmClient {
 
 describe('the review, safely', () => {
   it('says what each label does to the powers, by name', () => {
-    expect(reviewQuestion({ ...read(), grantedNeeds: ['email'] } as Proposal)).toBe(
+    expect(reviewQuestion({ ...read(), granted: ['email'], needs: [] } as Proposal)).toBe(
       'Answer with a label. `kept`: the trial and its powers (email) go on 30 more days, then another review. `dropped`, or no label in 7 days: it ends and its powers (email) go.',
     )
+    // Only what the yes granted, never the needs as they stand now.
+    expect(reviewQuestion({ ...read(), granted: undefined, needs: ['email'] } as Proposal)).toContain('its powers (none)')
   })
 
   it('never repeats a failed call the same day; tries once a day, three in all, then writes the review from the evidence', async () => {
@@ -181,10 +183,12 @@ describe('the review, safely', () => {
     writeFileSync(join(dir, `proposals/${ID}.md`), formatProposal({ ...p, title: 'Jam <!-- hidden @someone' }))
     const evil: LlmClient = { ...noBatch, complete: async () => ({ parsed: { review: 'Fine. <!-- the question is hidden' }, stopReason: 'end_turn', usage: { input: 1, cacheRead: 0, cacheWrite: 0, output: 1 } }) as never }
     await step('2027-01-12T10:00:00Z', evil, gh.client)
-    const body = gh.posted[0]!.body.replace(/<!-- forkling[^>]*-->/g, '')
-    expect(body).not.toMatch(/[<>]/)
-    expect(body).not.toMatch(/@[a-z]/)
-    expect(body).toContain('`kept`')
+    const body = gh.posted[0]!.body
+    expect(bodyProblem(body)).toBeNull()
+    // The model's words are shown raw only inside fences; the question after them is still outside, and seen.
+    expect(body).toContain('```text\nJam <!-- hidden @someone\n```')
+    expect(body).toContain('Fine. <!-- the question is hidden')
+    expect(body.slice(body.lastIndexOf('```'))).toContain('`kept`')
   })
 
   it('counts nothing from before the local day the trial started', () => {

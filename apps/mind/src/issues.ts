@@ -59,52 +59,134 @@ export interface IssueClientOptions {
   clock?: () => number
 }
 
-const ZWJ = '‍'
+const ZWJ = '\u200d'
+
+/** Characters that change how text reads without being seen: bidi controls, zero-width characters, line and paragraph separators. */
+const isInvisible = (c: number) =>
+  (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0x2028 || c === 0x2029 || c === 0xfeff || c === 0x061c || c === 0x180e || c === 0x00ad
 
 /**
- * Makes text safe to post (the safety reviews of the issue client and the queue): `<` and `>` become entities, so nothing can open a
- * hidden comment or a tag; `@login` gets a zero-width joiner after the `@`, so nobody is notified; `owner/repo#n` and `GH-n` get one
- * after the `#` or `-`, so no cross-reference is left in another repo. The one helper for every piece of model-written text posted.
+ * Shows every invisible character as `<U+XXXX>`, so what Roman reads is what is there (the one helper, shared with lane C's act issues).
+ */
+export function showInvisible(text: string): string {
+  let out = ''
+  for (const ch of text) {
+    const c = ch.codePointAt(0)!
+    out += isInvisible(c) ? `<U+${c.toString(16).toUpperCase().padStart(4, '0')}>` : ch
+  }
+  return out
+}
+
+/** GitHub links that leave a cross-reference on the issue, pull request, commit or discussion they point at. */
+const GITHUB_REF_URL = /github\.com\/(?=[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull|pulls|commit|commits|discussions)\b)/gi
+
+/**
+ * Makes text safe to post (the safety reviews of the issue client and the queue):
+ * - invisible characters are shown as `<U+XXXX>`;
+ * - every `&` is escaped first, so no character reference (`&#x40;`) can bring a mention back;
+ * - `<` and `>` become entities, so nothing can open a hidden comment or a tag;
+ * - `@login` gets a zero-width joiner after the `@`, so nobody is notified;
+ * - `owner/repo#n`, `GH-n` and a GitHub issue, pull request, commit or discussion URL get one, so no cross-reference is left elsewhere;
+ * - a line that would open a code fence gets a backslash, so text can never fence what follows it.
+ * Letters, digits, spaces, `.`, `:` and backticks are left byte for byte.
  */
 export function defangPosted(text: string): string {
-  return text
-    .replace(/&(?=[a-z]+;|#\d+;)/gi, '&amp;')
+  return showInvisible(text)
+    .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/@(?=[A-Za-z0-9])/g, `@${ZWJ}`)
     .replace(/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(?=\d)/g, `$1#${ZWJ}`)
     .replace(/\bGH-(?=\d)/gi, (m) => `${m}${ZWJ}`)
+    .replace(GITHUB_REF_URL, `github.com/${ZWJ}`)
+    .replace(/^( {0,3})(`{3,}|~{3,})/gm, '$1\\$2')
 }
 
-/** The hidden markers code may add: the mark, and `<!-- forkling <kind>:<id> -->` for adopting an issue again (queue). */
-const HIDDEN = /<!-- forkling(?: [a-z]+:[a-z0-9:-]{1,80})? -->/g
-/** Something that would notify a person or point into another repo. */
-const LIVE_MENTION = /@[A-Za-z0-9]|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d|\bGH-\d/i
+/** One piece of a body: `text` is defanged and shown as Markdown; `code` is shown raw in a fenced block it cannot close. */
+export type BodyPart = { text: string } | { code: string }
 
-/** True when `body` is fit to post for Merge: it starts with the visible line and carries the hidden mark (decided 2.4). */
-export const isMarkedBody = (body: string): boolean => body.startsWith(MERGE_WRITES) && body.includes(FORKLING_MARK)
+/** A fenced block its content cannot close: a fence longer than the longest backtick run inside, on its own lines. */
+function fenced(content: string): string {
+  const shown = showInvisible(content)
+  const longest = Math.max(0, ...(shown.match(/`+/g) ?? []).map((r) => r.length))
+  const fence = '`'.repeat(Math.max(3, longest + 1))
+  return `${fence}text\n${shown}\n${fence}`
+}
+
+const MARKER = /^[a-z]+:[a-z0-9:-]{1,80}$/
 
 /**
- * Builds a body Merge may post: the visible line, the text made safe (`defangPosted`), the hidden mark, and an optional hidden marker
- * (`proposal:<id>`) the queue finds its issue by. Markdown the caller wrote (`**`, backticks, lists) is kept.
+ * The one way to build a body Merge posts: the visible line, a blank line, the parts one after another (a `text` part's first line is
+ * line 3, changed only by the defang), a blank line, the hidden mark, and an optional hidden marker (`proposal:<id>:<hash>`,
+ * `re:<comment id>-<epoch ms>`).
  */
-export function markedBody(text: string, marker?: string): string {
-  const extra = marker && /^[a-z]+:[a-z0-9:-]{1,80}$/.test(marker) ? `\n<!-- forkling ${marker} -->` : ''
-  return `${MERGE_WRITES}\n\n${defangPosted(text.trim())}\n\n${FORKLING_MARK}${extra}`
+export function bodyOf(parts: readonly BodyPart[], marker?: string): string {
+  const shown = parts.map((p) => ('code' in p ? fenced(p.code) : defangPosted(p.text)))
+  const extra = marker && MARKER.test(marker) ? `\n<!-- forkling ${marker} -->` : ''
+  return `${MERGE_WRITES}\n\n${shown.join('\n')}\n\n${FORKLING_MARK}${extra}`
 }
 
-/** The hidden marker in a body (`proposal:<id>`), or null. */
+/** A body of one text: `bodyOf([{ text }])`. */
+export function markedBody(text: string, marker?: string): string {
+  return bodyOf([{ text: text.trim() }], marker)
+}
+
+/** The hidden markers code may add: the mark, and `<!-- forkling <kind>:<id> -->`. */
+const HIDDEN = /<!-- forkling(?: [a-z]+:[a-z0-9:-]{1,80})? -->/g
+/** Something that would notify a person or point into another repo. */
+const LIVE_MENTION = /@[A-Za-z0-9]|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d|\bGH-\d|github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull|pulls|commit|commits|discussions)\b/i
+
+/** True when `body` starts with the visible line and carries the hidden mark (decided 2.4). */
+export const isMarkedBody = (body: string): boolean => body.startsWith(MERGE_WRITES) && body.includes(FORKLING_MARK)
+
+/** The hidden marker in a body, or null. */
 export function bodyMarker(body: string): string | null {
   return /<!-- forkling ([a-z]+:[a-z0-9:-]{1,80}) -->/.exec(body)?.[1] ?? null
 }
 
-/** Why a body may not be posted, or null when it may. */
+/**
+ * The text of a body outside its fenced blocks, as CommonMark reads fences: an opening line of 3 or more backticks or tildes (up to 3
+ * spaces in), closed by a line of at least as many of the same character. What is inside a fence is inert on GitHub. An unclosed fence
+ * is a problem: it would swallow the mark.
+ */
+function outsideFences(body: string): { text: string; unclosed: boolean } {
+  const out: string[] = []
+  let fence: { ch: string; n: number } | null = null
+  for (const line of body.split('\n')) {
+    if (fence) {
+      const close = new RegExp(`^ {0,3}${fence.ch}{${fence.n},}[ \\t]*$`)
+      if (close.test(line)) fence = null
+      continue
+    }
+    const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+    if (open && !(open[1]![0] === '`' && open[2]!.includes('`'))) {
+      fence = { ch: open[1]![0]!, n: open[1]!.length }
+      continue
+    }
+    out.push(line)
+  }
+  return { text: out.join('\n'), unclosed: fence !== null }
+}
+
+/** A zero-width joiner the defang put in (after `@`, `#`, `GH-` or `github.com/`); any other invisible character is a problem. */
+const ALLOWED_ZWJ = /(?<=@|#|GH-|github\.com\/)\u200d/gi
+
+/**
+ * Why a body may not be posted, or null when it may. It checks the body as `bodyOf` builds it: the visible line first and the mark
+ * last; outside fenced blocks, nothing that could hide text (`<`, `>` other than the hidden markers), refer to anyone or anything
+ * elsewhere, or bring a character back by reference (`&` other than `&amp;`, `&lt;`, `&gt;`), and no invisible character except the
+ * defang's own joiners; fenced blocks closed.
+ */
 export function bodyProblem(body: string): string | null {
   if (!isMarkedBody(body)) return `a body Merge posts starts with "${MERGE_WRITES}" and carries the mark`
   if (body.length > MAX_ISSUE_BODY) return `the body is ${body.length} characters, over ${MAX_ISSUE_BODY}`
-  const visible = body.replace(HIDDEN, '')
-  if (/[<>]/.test(visible)) return 'the body has "<" or ">" outside the marks (build it with markedBody)'
-  if (LIVE_MENTION.test(visible)) return 'the body would notify someone or point into another repo (build it with markedBody)'
+  const { text, unclosed } = outsideFences(body)
+  if (unclosed) return 'the body has a fenced block that is never closed (build it with bodyOf)'
+  const visible = text.replace(HIDDEN, '')
+  if (/[<>]/.test(visible)) return 'the body has "<" or ">" outside the marks and fences (build it with bodyOf)'
+  if (/&(?!amp;|lt;|gt;)/.test(visible)) return 'the body has a character reference (build it with bodyOf)'
+  if (LIVE_MENTION.test(visible)) return 'the body would notify someone or point into another repo (build it with bodyOf)'
+  for (const ch of visible.replace(ALLOWED_ZWJ, '')) if (isInvisible(ch.codePointAt(0)!)) return 'the body has an invisible character (build it with bodyOf)'
   return null
 }
 
@@ -124,7 +206,8 @@ export const unquoted = (body: string): string =>
   body
     .replace(/\r\n/g, '\n')
     .split('\n')
-    .filter((l) => !/^\s*>/.test(l))
+    // A quote, also one inside a list item (`- > text`, `1. > text`).
+    .filter((l) => !/^\s*(?:(?:[-*+]|\d+[.)])\s+)*>/.test(l))
     .join('\n')
     .trim()
 
@@ -149,8 +232,10 @@ const GhIssue = z
     locked: z.boolean(),
     labels: z.array(GhLabel),
     author_association: z.string().optional(),
+    user: z.object({ login: z.string() }).passthrough().nullable().optional(),
     body: z.string().nullable().optional(),
     pull_request: z.unknown().optional(),
+    created_at: z.string().optional(),
   })
   .passthrough()
 type GhIssue = z.infer<typeof GhIssue>
@@ -165,6 +250,7 @@ const GhEvent = z
 const GhComment = z
   .object({
     id: z.number().int().positive(),
+    user: z.object({ login: z.string() }).passthrough().nullable().optional(),
     author_association: z.string().optional(),
     created_at: z.string(),
     updated_at: z.string(),
@@ -174,6 +260,29 @@ const GhComment = z
 const GhMade = z.object({ id: z.number().int().positive() }).passthrough()
 
 const localDay = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: LIMIT_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms))
+
+/** The start of the local day (Europe/Stockholm) that holds `ms`, in epoch milliseconds. */
+export function localMidnight(ms: number): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', { timeZone: LIMIT_TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      .formatToParts(new Date(ms))
+      .map((x) => [x.type, x.value]),
+  )
+  const wall = Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!, +parts.hour!, +parts.minute!, +parts.second!)
+  const offset = wall - Math.floor(ms / 1000) * 1000
+  return Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!) - offset
+}
+
+/** The day's posting limit is reached: the post was not made. A caller treats it as "not posted yet", never as an answer. */
+export class PostingLimitReached extends Error {
+  constructor(what: 'issues' | 'comments') {
+    super(`the day's limit of ${POST_LIMITS[what]} ${what} is reached`)
+    this.name = 'PostingLimitReached'
+  }
+}
+
+/** Every request gives up after this long, so a hung connection cannot hold the loop. */
+const REQUEST_TIMEOUT_MS = 30_000
 
 export function createIssueClient(opts: IssueClientOptions): IssueClient {
   if (!validRepo(opts.repo)) throw new Error(`"${opts.repo}" is not OWNER/NAME`)
@@ -186,14 +295,28 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
   /** Rate limits in a row with no time given: the wait doubles from a minute, up to an hour (GitHub's REST docs). */
   let strikes = 0
   /**
-   * The day's posts. Kept in the client, so a restart of the server starts the count again; the queue and the ledger also hold their
-   * own limits on disk, so this is the last guard, not the only one.
+   * The day's posts. On the first post of each local day the count is rebuilt from GitHub (the owner's marked issues and comments
+   * made since local midnight), so a restart forgets nothing; after that each post is counted before its request.
    */
   const posted = { day: '', issues: 0, comments: 0 }
-  const spend = (what: 'issues' | 'comments') => {
-    const day = localDay(clock())
-    if (posted.day !== day) Object.assign(posted, { day, issues: 0, comments: 0 })
-    if (posted[what] >= POST_LIMITS[what]) throw new Error(`the day's limit of ${POST_LIMITS[what]} ${what} is reached`)
+  const isOwner = (login: string | undefined | null) => !!login && login.toLowerCase() === owner
+  async function spend(what: 'issues' | 'comments'): Promise<void> {
+    const now = clock()
+    if (now < waitUntil) throw new Error(`GitHub asked to wait until ${new Date(waitUntil).toISOString()}`)
+    const day = localDay(now)
+    if (posted.day !== day) {
+      const since = localMidnight(now)
+      const sinceIso = new Date(since).toISOString()
+      const made = (at: string | undefined) => !!at && Date.parse(at) >= since
+      const issues = (await all(`/issues?state=all&sort=created&direction=desc&since=${encodeURIComponent(sinceIso)}`, GhIssue)).filter(
+        (i) => i.pull_request === undefined && made(i.created_at) && isOwner(i.user?.login) && isMarkedBody(i.body ?? ''),
+      ).length
+      const comments = (await all(`/issues/comments?since=${encodeURIComponent(sinceIso)}`, GhComment)).filter(
+        (c) => made(c.created_at) && isOwner(c.user?.login) && isMarkedBody(c.body ?? ''),
+      ).length
+      Object.assign(posted, { day, issues, comments })
+    }
+    if (posted[what] >= POST_LIMITS[what]) throw new PostingLimitReached(what)
     posted[what]++
   }
 
@@ -205,6 +328,7 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
       res = await fetchImpl(`${API}/repos/${opts.repo}${path}`, {
         method,
         redirect: 'error',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${opts.token}`,
           Accept: 'application/vnd.github+json',
@@ -248,16 +372,16 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
     return parsed.data
   }
 
-  /** Every item of a list, page by page, up to `MAX_PAGES`. */
+  /** Every item of a list, page by page. Past `MAX_PAGES` it throws: a list read in part is never taken as the whole. */
   async function all<T>(path: string, item: z.ZodType<T>): Promise<T[]> {
     const out: T[] = []
     const sep = path.includes('?') ? '&' : '?'
     for (let page = 1; page <= MAX_PAGES; page++) {
       const items = await api('GET', `${path}${sep}per_page=${PAGE}&page=${page}`, z.array(item))
       out.push(...items)
-      if (items.length < PAGE) break
+      if (items.length < PAGE) return out
     }
-    return out
+    throw new Error(`${path.split('?')[0]} has more than ${MAX_PAGES * PAGE} items; it is not read in part`)
   }
 
   const checkNumber = (n: number) => {
@@ -271,10 +395,12 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
   async function open(label: OpenLabel, title: string, body: string) {
     checkBody(body)
     const safeTitle = clampText(defangPosted(title.trim()) || 'Untitled', MAX_TITLE)
-    spend('issues')
+    await spend('issues')
     const issue = await api('POST', '/issues', GhIssue, { title: safeTitle, body, labels: [label] })
     return { number: issue.number, url: issue.html_url }
   }
+
+  const pinning = new Map<'ledger' | 'hints', Promise<{ number: number }>>()
 
   async function lock(n: number) {
     checkNumber(n)
@@ -305,7 +431,7 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
       }
       // The replay must agree with the issue's own list: every replayed label is on it, and every answer label on it was replayed.
       // Otherwise the events are not complete yet, and nothing is read as an answer.
-      for (const name of replay.keys()) if (!names.includes(name)) throw new Error(`#${n}: the label "${name}" is in the events but not on the issue`)
+      for (const name of replay.keys()) if (ANSWER_LABELS.includes(name as AnswerLabel) && !names.includes(name)) throw new Error(`#${n}: the label "${name}" is in the events but not on the issue`)
       for (const name of names) if (ANSWER_LABELS.includes(name as AnswerLabel) && !replay.has(name)) throw new Error(`#${n}: the label "${name}" has no event yet`)
       const labels = names.map((name): IssueLabel => {
         const set = replay.get(name)
@@ -313,28 +439,50 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
         return { name, by, byOwner: by !== '' && by.toLowerCase() === owner, at: set?.at ?? '' }
       })
       const comments = ghComments.map((c): IssueComment => ({ id: c.id, authorAssociation: association(c.author_association), at: c.created_at, updatedAt: c.updated_at, body: c.body ?? '' }))
-      return { number: issue.number, open: issue.state === 'open', locked: issue.locked, body: issue.body ?? '', labels, comments }
+      // The author's login and the body exactly as GitHub gives them now (undefined when missing): lane C's acts and the queue check both.
+      return {
+        number: issue.number,
+        open: issue.state === 'open',
+        locked: issue.locked,
+        ...(issue.user?.login ? { author: issue.user.login } : {}),
+        authorIsOwner: isOwner(issue.user?.login) && issue.author_association === 'OWNER',
+        ...(typeof issue.body === 'string' ? { body: issue.body } : {}),
+        labels,
+        comments,
+      }
     },
     async comment(n, body) {
       checkNumber(n)
       checkBody(body)
-      spend('comments')
+      await spend('comments')
       const made = await api('POST', `/issues/${n}/comments`, GhMade, { body })
       return { id: made.id }
     },
     async findByMarker(kind, marker) {
       if (kind !== 'proposal' && kind !== 'act') throw new Error(`"${String(kind)}" is not an issue kind`)
-      const found = (await all(`/issues?state=open&labels=${encodeURIComponent(kind)}&sort=created&direction=asc`, GhIssue)).find(
-        (i: GhIssue) => i.pull_request === undefined && i.author_association === 'OWNER' && isMarkedBody(i.body ?? '') && bodyMarker(i.body ?? '') === marker,
+      const found = (await all(`/issues?state=all&labels=${encodeURIComponent(kind)}&sort=created&direction=asc`, GhIssue)).find(
+        (i: GhIssue) =>
+          i.pull_request === undefined && i.author_association === 'OWNER' && isOwner(i.user?.login) && isMarkedBody(i.body ?? '') && bodyMarker(i.body ?? '') === marker,
       )
-      return found ? { number: found.number } : null
+      return found ? { number: found.number, open: found.state === 'open' } : null
     },
-    async pinned(which) {
-      if (which !== 'ledger' && which !== 'hints') throw new Error(`"${String(which)}" is not a pinned issue`)
+    pinned(which) {
+      if (which !== 'ledger' && which !== 'hints') return Promise.reject(new Error(`"${String(which)}" is not a pinned issue`))
+      // One lookup at a time per pinned issue, so two callers can never both open one.
+      const running = pinning.get(which)
+      if (running) return running
+      const p = findPinned(which).finally(() => pinning.delete(which))
+      pinning.set(which, p)
+      return p
+    },
+  }
+
+  async function findPinned(which: 'ledger' | 'hints'): Promise<{ number: number }> {
+    {
       // Every issue with the label, open or closed, oldest first (decided 2.6). Adopted only when the owner opened it and its body is
       // marked: a closed ledger read as "no ledger" would zero the booked money, so a second one is never opened while one exists.
       const found = (await all(`/issues?state=all&labels=${encodeURIComponent(which)}&sort=created&direction=asc`, GhIssue)).filter(
-        (i: GhIssue) => i.pull_request === undefined && i.author_association === 'OWNER' && isMarkedBody(i.body ?? ''),
+        (i: GhIssue) => i.pull_request === undefined && i.author_association === 'OWNER' && isOwner(i.user?.login) && isMarkedBody(i.body ?? ''),
       )
       const issue = found[0]
       if (issue) {
@@ -345,6 +493,6 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
       const made = await open(which, PINNED_TITLE[which], markedBody(PINNED_BODY[which]))
       await lock(made.number)
       return { number: made.number }
-    },
+    }
   }
 }

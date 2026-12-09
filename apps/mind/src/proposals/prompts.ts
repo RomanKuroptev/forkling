@@ -1,7 +1,7 @@
 import { MAX_WAYS, PROPOSAL_LIMITS, type Proposal, type WaysMap } from '@forkling/schema'
 import { clampText } from '../decision.ts'
 import { defang } from '../prompts/shared.ts'
-import { CLOSED_FOR_GOOD, CLOSED_FOR_NOW, ROMAN_PART } from './rules.ts'
+import { CLOSED_FOR_GOOD, CLOSED_FOR_NOW_FOR_MERGE, ROMAN_PART } from './rules.ts'
 import type { QuestSource } from './sources.ts'
 
 /**
@@ -57,7 +57,7 @@ export function buildProposeUser(i: ProposeInput): string {
     `- title: at most 60 characters.`,
     `- want: what you want to try and why. need: what you need, Roman's whole part included (the steps, the accounts, the keys, and what you know about tax and how money would be paid to him). risk: what could go wrong, and for whom. measure: how you and Roman will know after 30 days. The four parts are at most ${PROPOSAL_LIMITS.words} words together, in your own voice.`,
     `- The measure must be countable: by the engine (files, sessions, acts, credits) or by a number Roman reports. Visitors to your own site are not counted yet, so they cannot be the measure.`,
-    `- facts: 1 to ${PROPOSAL_LIMITS.facts}. Each is a claim in your words, the address of the page it rests on, and the exact words on that page (12 to 300 characters, copied character for character). Exactly one fact is the main claim: the one the proposal stands on.`,
+    `- facts: 1 to ${PROPOSAL_LIMITS.facts}. Each is a claim in your words, the address of the page it rests on, and the exact words on that page (12 to 300 characters and at least 3 words, copied character for character). Exactly one fact is the main claim: the one the proposal stands on.`,
     '- Use only addresses from the pages below. Code fetches each one and looks for your words on it. If the main claim\'s words are not there, the proposal comes back to you.',
     '- A sentence that is your own estimate, not something a page says, ends with "(my guess)". Any amount of money that is not on a page ends with "(my guess)".',
     '- If you do not know something (tax, how money would reach Roman), say so.',
@@ -67,7 +67,7 @@ export function buildProposeUser(i: ProposeInput): string {
     '## The limits',
     `- Closed for good: ${CLOSED_FOR_GOOD}`,
     "- Closed for now, each openable only by a written decision of Roman's:",
-    ...CLOSED_FOR_NOW.map((rule, n) => `  ${n + 1}. ${rule}`),
+    ...CLOSED_FOR_NOW_FOR_MERGE.map((rule, n) => `  ${n + 1}. ${rule}`),
     `- ${ROMAN_PART}`,
     ...(i.powers.length > 0 ? ['', 'Powers that exist:', ...i.powers.map((p) => `- ${p.id}: ${p.what}`)] : []),
     ...(r
@@ -117,7 +117,7 @@ export function buildScoutUser(i: ScoutInput): string {
     '## The limits',
     `- Closed for good: ${CLOSED_FOR_GOOD}`,
     "- Closed for now, each openable only by a written decision of Roman's:",
-    ...CLOSED_FOR_NOW.map((rule, n) => `  ${n + 1}. ${rule}`),
+    ...CLOSED_FOR_NOW_FOR_MERGE.map((rule, n) => `  ${n + 1}. ${rule}`),
     `- ${ROMAN_PART}`,
     '',
     `At most ${MAX_WAYS} rows. Keep the rows of your old map that still hold, change those you know more about now, and keep a way you rejected, with verdict no and its reason. A row whose address is not among the pages below is left out.`,

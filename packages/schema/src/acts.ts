@@ -72,9 +72,25 @@ export const Act = z
     state: ActState,
     issue: z.number().int().positive().nullable().default(null),
     results: z.array(ActResult).max(10).default([]),
+    /** Why the act was returned or failed, in plain words (lane C): the second reader's reason, a changed outbox, a send error. */
+    reason: z.string().max(140).optional(),
+    /** When it was set to `sending` (lane C): the adapter's daily limit counts sends by this, whatever became of them. */
+    sendingAt: Timestamp.optional(),
+    /**
+     * The hash the second reader passed (lane C): set before the act issue is opened, so a paid verdict is not thrown away when opening
+     * fails, and so an act with an issue but no passed check is known and never sent.
+     */
+    checkedSha: z.string().regex(/^[a-f0-9]{64}$/, '64 hex characters').optional(),
+    /** The second reader's tries (lane C, decided 16.6): written before each paid call, so a call that dies is not retried the same day. */
+    checkTries: z.array(Timestamp).max(3).optional(),
   })
   .strict()
 export type Act = z.infer<typeof Act>
+
+/** What an adapter is given and what the outbox hash covers: every field of an act except its state and bookkeeping. */
+export const SENDABLE_KEYS = ['id', 'proposal', 'adapter', 'targets', 'files', 'link'] as const
+export type SendableAct = Pick<Act, (typeof SENDABLE_KEYS)[number]>
+export const sendableOf = (a: SendableAct): SendableAct => ({ id: a.id, proposal: a.proposal, adapter: a.adapter, targets: a.targets.map((t) => ({ place: t.place, text: t.text })), files: [...a.files], link: a.link })
 
 export const PowerState = z.enum(['trial', 'kept', 'revoked'])
 export type PowerState = z.infer<typeof PowerState>

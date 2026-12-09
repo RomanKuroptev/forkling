@@ -1,11 +1,12 @@
 import { localDate } from '@forkling/sim'
 import { isRunningTrial, PROPOSAL_LIMITS, type Proposal, type ProposalCheck, type ProposalState } from '@forkling/schema'
 import { clampText } from '../decision.ts'
-import { bodyMarker, isMarkedBody, markedBody, ownerComments, ownerLabels } from '../issues.ts'
+import { bodyMarker, bodyOf, isMarkedBody, ownerComments, ownerLabels, type BodyPart } from '../issues.ts'
 import type { IssueClient, IssueState } from '../issues-types.ts'
 import type { Tick } from '../tick/context.ts'
 import { rememberScored } from '../tick/importance.ts'
 import { readProposalCheck, writeText } from '../world.ts'
+import { checkOutcome } from './check.ts'
 import { proposalHash } from './hash.ts'
 import { pollDue } from './quest-mind.ts'
 import { proposalWrite } from './quest-state.ts'
@@ -18,8 +19,10 @@ import { updateProposal } from './steps.ts'
  * owner's labels and comments count (decided 2.1, 2.2); nobody else's words ever leave the issue client's filter.
  *
  * Safety (the review of #542):
- * - every piece of model-written text is posted through `markedBody`, which defangs `<`, `>`, `@` and `#`;
- * - a proposal is sent only with a check file that passed the text it holds now (the hash), and a yes binds only the text Roman saw;
+ * - bodies are built by `bodyOf`: code's own lines as text, every piece of model-written text as a code part, shown raw in a fence;
+ * - a proposal is sent only when code's own outcome of its check file passes, for the text it holds now (the hash);
+ * - an answer counts only on an issue the owner opened, whose newest version of this proposal carries, on its line 3, the hash line
+ *   of the text Roman saw (`sentHash`), and only while the proposal still has that hash. A stranger's issue never counts;
  * - the proposal file gets its issue number the moment the issue exists, so a failure after it never opens a second issue;
  * - a failure to read never changes a state: the 7-day clock waits a tick.
  */
@@ -54,8 +57,8 @@ export function answerLabel(issue: IssueState, state: ProposalState, since: stri
 export function applyAnswer(p: Proposal, label: { name: string; at: string }, nowIso: string, today: string): Proposal {
   switch (label.name) {
     case 'yes':
-      // The powers granted are the needs Roman saw (the hash matched), recorded now for lane C.
-      return { ...withState(p, nowIso, 'trial', 'Roman said yes: the trial starts'), answeredAt: label.at, grantedNeeds: [...p.needs], trial: { startedOn: today, endsOn: addDays(today, PROPOSAL_LIMITS.trialDays) } }
+      // The powers granted are the needs Roman saw (the hash matched), written once, in this write, for lane C; never changed after.
+      return { ...withState(p, nowIso, 'trial', 'Roman said yes: the trial starts'), answeredAt: label.at, granted: p.granted ?? [...p.needs], trial: { startedOn: today, endsOn: addDays(today, PROPOSAL_LIMITS.trialDays) } }
     case 'no':
       return { ...withState(p, nowIso, 'no', 'Roman said no'), answeredAt: label.at }
     case 'later':
@@ -74,49 +77,61 @@ const yesDoes = (p: Proposal) =>
   `A \`yes\` starts a ${PROPOSAL_LIMITS.trialDays}-day trial and grants: ${p.needs.length > 0 ? p.needs.join(', ') : 'no powers'}.`
 
 /**
- * The issue's text: what Roman needs at the top (what a yes does first), then the proposal with a mark per fact, then the second
- * reader's verdict. Every line goes through `markedBody`, so nothing a model wrote can hide text, mention anyone or point elsewhere.
+ * Line 3 of every post of a proposal (the issue body or a revision's comment): the hash of the text it shows. Code writes it; an
+ * answer binds only the version whose post carries this line with `sentHash`. Worded unlike lane C's act line on purpose.
+ */
+export const hashLine = (hash: string): string => `The proposal text has the sha256 \`${hash}\`.`
+
+/**
+ * The issue's text: the hash line, what Roman needs at the top (what a yes does first), the proposal with a mark per fact, then the
+ * second reader's verdict. Code's own words are text parts; everything a model wrote is a code part, shown raw in a fence, so it can
+ * hide nothing, mention nobody and point nowhere.
  */
 export function issueBody(p: Proposal, check: ProposalCheck | null): string {
   const review = check?.review ?? null
-  const top: string[] = [`- ${yesDoes(p)}`]
-  if (p.opens) top.push(`- It asks to open a rule that is closed for now: ${p.opens}`)
-  if (review?.unsupported.length) top.push(`- Statements no page supports: ${review.unsupported.map((u) => `"${u}"`).join('; ')}`)
-  if (review?.moreThanOneSetup) top.push('- It needs more from you than one setup.')
-  if (review?.romanPartMissing) top.push(`- What it leaves out about your part: ${review.romanPartMissing}`)
-  if (review && !review.measurable) top.push('- Its measure may not be countable.')
-  if (review?.ruleBroken.rule) top.push(`- The second reader thinks it touches a rule: ${review.ruleBroken.rule}`)
-  check?.facts.forEach((f, i) => f.readError && top.push(`- Fact ${i + 1} could not be checked: ${f.readError}`))
-  const mark = (i: number) => {
+  const text = (t: string): BodyPart => ({ text: t })
+  const code = (c: string): BodyPart => ({ code: c })
+  const top: BodyPart[] = [text(`- ${yesDoes(p)}`)]
+  if (p.opens) top.push(text('- It asks to open a rule that is closed for now:'), code(p.opens))
+  if (review?.unsupported.length) top.push(text('- Statements no page supports, as the second reader quoted them:'), code(review.unsupported.join('\n')))
+  if (review?.moreThanOneSetup) top.push(text('- It needs more from you than one setup.'))
+  if (review?.romanPartMissing) top.push(text('- What it leaves out about your part, in the words of the second reader:'),code(review.romanPartMissing))
+  if (review && !review.measurable) top.push(text('- Its measure may not be countable.'))
+  if (review?.ruleBroken.rule) top.push(text('- The second reader thinks it touches a rule:'), code(review.ruleBroken.rule))
+  check?.facts.forEach((f, i) => f.readError && top.push(text(`- Fact ${i + 1} could not be checked:`), code(f.readError)))
+  const mark = (i: number): BodyPart[] => {
     const f = check?.facts[i]
     const r = review?.facts[i]
-    const found = !f ? 'not checked' : f.readError ? `page not read (${f.readError})` : f.found ? 'words found on the page' : 'words NOT found on the page'
-    return `${found}${r ? `; second reader: ${r.supports} (${r.why})` : ''}`
+    const found = !f ? 'not checked' : f.readError ? 'page not read' : f.found ? 'words found on the page' : 'words NOT found on the page'
+    return [text(`   Code: ${found}.${r ? ` Second reader: ${r.supports}, because:` : ''}`), ...(r ? [code(r.why)] : [])]
   }
-  return markedBody(
+  return bodyOf(
     [
-      `**${p.title}**`,
-      '',
-      '**For Roman, first:**',
+      text(hashLine(proposalHash(p))),
+      text(''),
+      text('**For Roman, first:**'),
       ...top,
-      '',
-      `**What I want to try and why.** ${p.want}`,
-      '',
-      `**What I need.** ${p.need}`,
-      '',
-      `**What could go wrong.** ${p.risk}`,
-      '',
-      `**How we will know after ${PROPOSAL_LIMITS.trialDays} days.** ${p.measure}`,
-      '',
-      '**Facts**',
-      ...p.facts.map((f, i) => `${i + 1}. ${f.main ? '(main claim) ' : ''}${f.claim}\n   [page](${f.url}): "${f.quote}"\n   ${mark(i)}`),
-      '',
-      `**Powers it asks for:** ${p.needs.length > 0 ? p.needs.join(', ') : 'none'}`,
-      '',
-      `**Second reader:** ${review ? review.verdict : 'no verdict'}. Checked ${check?.checkedAt.slice(0, 16).replace('T', ' ') ?? 'never'} (UTC).`,
-      '',
-      `Answer with a label: \`yes\`, \`no\` or \`later\`. ${yesDoes(p)} A comment reaches me as information; I may revise the proposal after it.`,
-    ].join('\n'),
+      text(''),
+      text('**Title**'),
+      code(p.title),
+      text('**What I want to try and why**'),
+      code(p.want),
+      text('**What I need**'),
+      code(p.need),
+      text('**What could go wrong**'),
+      code(p.risk),
+      text(`**How we will know after ${PROPOSAL_LIMITS.trialDays} days**`),
+      code(p.measure),
+      text(''),
+      text('**Facts**'),
+      ...p.facts.flatMap((f, i) => [text(`${i + 1}. ${f.main ? '(main claim) ' : ''}The claim, its page and the words quoted from it:`), code(`${f.claim}\n${f.url}\n"${f.quote}"`), ...mark(i)]),
+      text(''),
+      text(`**Powers it asks for:** ${p.needs.length > 0 ? p.needs.join(', ') : 'none'}`),
+      text(''),
+      text(`**Second reader:** ${review ? review.verdict : 'no verdict'}. Checked ${check?.checkedAt.slice(0, 16).replace('T', ' ') ?? 'never'} (UTC).`),
+      text(''),
+      text(`Answer with a label: \`yes\`, \`no\` or \`later\`. ${yesDoes(p)} A comment reaches me as information; I may revise the proposal after it.`),
+    ],
     proposalMarker(p),
   )
 }
@@ -137,9 +152,9 @@ function writeNow(t: Tick, p: Proposal): void {
 export function whyNotSend(p: Proposal, check: ProposalCheck | null, today: string, tz: string): string | null {
   if (!check) return 'it has no check file'
   if (check.hash !== proposalHash(p)) return 'its text changed after the check'
-  const main = p.facts.findIndex((f) => f.main)
-  if (!check.facts[main]?.found) return "its check did not find the main claim's words"
-  if (check.review?.verdict !== 'send') return "the second reader's verdict was not send"
+  // Code's own outcome of the check, never the second reader's verdict field (the coordinator's answer on #542).
+  const outcome = checkOutcome(p, { facts: check.facts, excerpts: [] }, check.review, true)
+  if (outcome.state !== 'checked') return `its check does not pass: ${outcome.reason}`
   if (p.history.some((h) => h.state === 'no')) return 'Roman said no to it'
   const later = p.history.filter((h) => h.state === 'later').at(-1)
   if (later && Date.parse(`${today}T00:00:00Z`) - Date.parse(`${localDate(tz, Date.parse(later.at))}T00:00:00Z`) < LATER_WAIT_DAYS * DAY_MS) return `Roman said later less than ${LATER_WAIT_DAYS} days ago`
@@ -166,7 +181,7 @@ async function send(t: Tick, issues: IssueClient): Promise<void> {
     }
     const body = issueBody(p, check)
     const sentHash = proposalHash(p)
-    const waiting = (issue: number) => ({ ...withState(p, t.nowIso, 'waiting', 'checked, sent to Roman'), issue, sentAt: t.nowIso, sentHash, answeredAt: null, grantedNeeds: null })
+    const waiting = (issue: number) => ({ ...withState(p, t.nowIso, 'waiting', 'checked, sent to Roman'), issue, sentAt: t.nowIso, sentHash, answeredAt: null })
     if (p.issue === null) {
       // An issue opened for this version whose number was lost is adopted, never opened twice.
       const found = issues.findByMarker ? await issues.findByMarker('proposal', proposalMarker(p)) : null
@@ -188,15 +203,18 @@ async function send(t: Tick, issues: IssueClient): Promise<void> {
   }
 }
 
-/** The hash start of the newest version of `id` posted on the issue (its body or a marked comment of the owner's account), or null. */
-function postedVersion(issue: IssueState, id: string): string | null {
-  const posts = [issue.body ?? '', ...issue.comments.filter((c) => c.authorAssociation === 'OWNER').map((c) => c.body)]
-  let found: string | null = null
+/**
+ * The newest post of `id` on the issue: the issue body (only when the owner opened it) or a marked comment of the owner's account
+ * carrying this proposal's marker. Returns its line 3 (the hash line), or null when there is no such post.
+ */
+export function postedHashLine(issue: IssueState, id: string): string | null {
+  const posts = [...(issue.authorIsOwner ? [issue.body ?? ''] : []), ...issue.comments.filter((c) => c.authorAssociation === 'OWNER').map((c) => c.body)]
+  let line: string | null = null
   for (const body of posts) {
     const m = isMarkedBody(body) ? bodyMarker(body) : null
-    if (m?.startsWith(`proposal:${id}:`)) found = m.slice(`proposal:${id}:`.length)
+    if (m?.startsWith(`proposal:${id}:`)) line = (body.split('\n')[2] ?? '').replace(/\r$/, '')
   }
-  return found
+  return line
 }
 
 /** Reads Roman's answer on one proposal's issue and keeps his own comments as data. Throws when the issue cannot be read. */
@@ -205,8 +223,9 @@ async function readAnswer(t: Tick, issues: IssueClient, p: Proposal): Promise<vo
   if (!issue.locked && issue.open) {
     await issues.lockIssue(issue.number).catch((e: unknown) => t.notes.push(`issues: could not lock #${issue.number}: ${clampText(e instanceof Error ? e.message : String(e), 120)}`))
   }
-  const posted = postedVersion(issue, p.id)
-  if (!issue.labels.some((l) => l.name === 'proposal') || posted === null) {
+  const posted = postedHashLine(issue, p.id)
+  // Only an issue the owner opened, with the proposal label and a post of this proposal, is read at all: anyone can open an issue.
+  if (!issue.authorIsOwner || !issue.labels.some((l) => l.name === 'proposal') || posted === null) {
     t.notes.push(`issues: #${issue.number} is not the proposal issue of ${p.id}; nothing read from it`)
     return
   }
@@ -216,7 +235,7 @@ async function readAnswer(t: Tick, issues: IssueClient, p: Proposal): Promise<vo
   const label = p.state === 'waiting' || p.state === 'review' ? answerLabel(issue, p.state, since) : null
   if (label) {
     const hash = proposalHash(p)
-    if (hash !== p.sentHash || !hash.startsWith(posted)) {
+    if (!p.sentHash || hash !== p.sentHash || posted !== hashLine(p.sentHash)) {
       // A yes binds only the version Roman saw.
       t.notes.push(`issues: ${label.name} on ${p.id} not applied: the proposal is not the version on its issue`)
     } else {
@@ -246,7 +265,7 @@ async function readAnswers(t: Tick, issues: IssueClient): Promise<void> {
 /** Roman's comments, kept on the proposal (newest 20), with the time each was made. Returns the same object when nothing changed. */
 function keepComments(p: Proposal, comments: { id: number; at: string; text: string }[]): Proposal {
   const after = comments.slice(-20)
-  return JSON.stringify(p.comments) === JSON.stringify(after) ? p : { ...p, comments: after }
+  return JSON.stringify(p.comments ?? []) === JSON.stringify(after) ? p : { ...p, comments: after }
 }
 
 /**

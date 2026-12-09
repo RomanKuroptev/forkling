@@ -7,7 +7,7 @@ import { bodyMarker, bodyProblem, isMarkedBody } from '../src/issues.ts'
 import type { IssueClient, IssueComment, IssueLabel, IssueState } from '../src/issues-types.ts'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { proposalHash } from '../src/proposals/hash.ts'
-import { answerLabel, applyAnswer, issueBody, POLL_MS, proposalMarker, queueStep } from '../src/proposals/queue.ts'
+import { answerLabel, applyAnswer, hashLine, issueBody, POLL_MS, proposalMarker, queueStep } from '../src/proposals/queue.ts'
 import { proposalClockStep } from '../src/proposals/steps.ts'
 import { loadSpecies } from '../src/species.ts'
 import { runTick } from '../src/tick.ts'
@@ -32,7 +32,7 @@ function memoryIssues(opts: { failLock?: number; failRead?: boolean } = {}) {
       const problem = bodyProblem(body)
       if (problem) throw new Error(problem)
       const number = next++
-      issues.set(number, { number, open: true, locked: false, body, labels: [{ name: kind, by: 'owner', byOwner: true, at: '2026-12-01T00:00:00Z' }], comments: [], title, kind })
+      issues.set(number, { number, open: true, locked: false, body, author: 'owner', authorIsOwner: true, labels: [{ name: kind, by: 'owner', byOwner: true, at: '2026-12-01T00:00:00Z' }], comments: [], title, kind })
       log.push(`open ${number}`)
       return { number, url: `https://github.com/o/r/issues/${number}` }
     },
@@ -49,7 +49,7 @@ function memoryIssues(opts: { failLock?: number; failRead?: boolean } = {}) {
       log.push(`read ${n}`)
       if (client.failRead) throw new Error('GitHub answered 502')
       const i = issues.get(n)!
-      return { number: n, open: i.open, locked: i.locked, body: i.body, labels: [...i.labels], comments: [...i.comments] }
+      return { number: n, open: i.open, locked: i.locked, author: i.author, authorIsOwner: i.authorIsOwner, body: i.body, labels: [...i.labels], comments: [...i.comments] }
     },
     async comment(n, body) {
       const problem = bodyProblem(body)
@@ -62,9 +62,9 @@ function memoryIssues(opts: { failLock?: number; failRead?: boolean } = {}) {
       return { number: 1 }
     },
     async findByMarker(kind, marker) {
-      const found = [...issues.values()].find((i) => i.open && i.kind === kind && bodyMarker(i.body) === marker)
+      const found = [...issues.values()].find((i) => i.authorIsOwner && i.kind === kind && bodyMarker(i.body) === marker)
       log.push(`find ${marker.split(':')[1]}`)
-      return found ? { number: found.number } : null
+      return found ? { number: found.number, open: found.open } : null
     },
   }
   const label = (n: number, l: IssueLabel) => issues.get(n)!.labels.push(l)
@@ -73,7 +73,13 @@ function memoryIssues(opts: { failLock?: number; failRead?: boolean } = {}) {
     i.labels = i.labels.filter((l) => l.name !== name)
   }
   const say = (n: number, c: IssueComment) => issues.get(n)!.comments.push(c)
-  return { client, issues, log, label, unlabel, say }
+  /** A stranger opens an issue: anyone can, with any body and (if they can label) any label. */
+  const strangerOpens = (body: string) => {
+    const number = next++
+    issues.set(number, { number, open: true, locked: false, body, author: 'stranger', authorIsOwner: false, labels: [{ name: 'proposal', by: 'owner', byOwner: true, at: '2026-12-01T00:00:00Z' }], comments: [], title: 'Proposal', kind: 'proposal' })
+    return number
+  }
+  return { client, issues, log, label, unlabel, say, strangerOpens }
 }
 
 const proposal = (over: Partial<ProposalInput> = {}): Proposal =>
@@ -118,10 +124,12 @@ describe('labels (decided 2.2, 3.2)', () => {
   })
   it('starts a 30-day trial on yes with the needs Roman saw as the granted powers, and another on kept', () => {
     const yes = applyAnswer(proposal({ state: 'waiting', sentAt: '2026-12-10T12:00:00Z', needs: ['email'] as never }), { name: 'yes', at: '2026-12-11T09:00:00Z' }, '2026-12-11T09:05:00Z', '2026-12-11')
-    expect(yes).toMatchObject({ state: 'trial', answeredAt: '2026-12-11T09:00:00Z', grantedNeeds: ['email'], trial: { startedOn: '2026-12-11', endsOn: '2027-01-10' } })
+    expect(yes).toMatchObject({ state: 'trial', answeredAt: '2026-12-11T09:00:00Z', granted: ['email'], trial: { startedOn: '2026-12-11', endsOn: '2027-01-10' } })
     expect(() => Proposal.parse(yes)).not.toThrow()
     const kept = applyAnswer({ ...yes, state: 'review' }, { name: 'kept', at: '2027-01-11T09:00:00Z' }, '2027-01-11T09:05:00Z', '2027-01-11')
-    expect(kept).toMatchObject({ state: 'kept', trial: { startedOn: '2027-01-11', endsOn: '2027-02-10' } })
+    expect(kept).toMatchObject({ state: 'kept', granted: ['email'], trial: { startedOn: '2027-01-11', endsOn: '2027-02-10' } })
+    // Written once: a later yes never changes what was granted.
+    expect(applyAnswer({ ...yes, needs: ['other'] as never, state: 'waiting' }, { name: 'yes', at: 'x' }, 'y', '2027-01-11').granted).toEqual(['email'])
     expect(applyAnswer({ ...yes, state: 'review' }, { name: 'dropped', at: 'x' }, 'y', '2027-01-11').state).toBe('dropped')
   })
   it('writes an issue body with the marks, what a yes does first, Roman\'s list, a mark per fact and the hidden marker', () => {
@@ -132,15 +140,20 @@ describe('labels (decided 2.2, 3.2)', () => {
     expect(body.indexOf('A `yes` starts a 30-day trial and grants: no powers.')).toBeLessThan(body.indexOf('What I want to try'))
     expect(body.split('A `yes` starts a 30-day trial').length).toBe(3)
     expect(body).toContain('how prizes are paid')
-    expect(body).toContain('words found on the page; second reader: yes (It says so.)')
+    expect(body).toContain('Code: words found on the page. Second reader: yes, because:')
     expect(bodyMarker(body)).toBe(proposalMarker(p))
+    // Line 3 is code's hash line for the text shown.
+    expect(body.split('\n')[2]).toBe(hashLine(proposalHash(p)))
+    expect(hashLine('x')).not.toMatch(/^What would be sent/)
   })
   it('defangs everything a model wrote: no hidden text, no mention, no cross-reference', () => {
     const p = proposal({ want: 'I want <!-- this hidden', need: 'Ask @octocat and see other/repo#12.', facts: [{ ...proposal().facts[0]!, claim: 'It says --> so <b>' }] })
     const check = checkOf(p, { review: { ...checkOf(p).review!, facts: [{ supports: 'yes', why: '<!--' }], unsupported: ['@someone'], romanPartMissing: 'x#1 and a/b#2' } })
     const body = issueBody(p, check)
     expect(bodyProblem(body)).toBeNull()
-    expect(body.replace(/<!-- forkling[^>]*-->/g, '')).not.toMatch(/[<>]/)
+    // What a model wrote is shown raw, but only inside fences, which bodyProblem checks are all closed.
+    expect(body).toContain('\n```text\nI want <!-- this hidden\n```')
+    expect(body).toContain('\n```text\nAsk @octocat and see other/repo#12.\n```')
     expect(body).toContain('**Powers it asks for:** none')
   })
 })
@@ -180,7 +193,7 @@ describe('the queue in the tick', () => {
     await poll('2026-12-10T13:03:00Z', gh.client)
     expect(read().state).toBe('waiting')
     const t = await poll(after('2026-12-10T13:00:00Z', POLL_MS), gh.client)
-    expect(read()).toMatchObject({ state: 'trial', grantedNeeds: [], trial: { startedOn: '2026-12-10', endsOn: '2027-01-09' } })
+    expect(read()).toMatchObject({ state: 'trial', granted: [], trial: { startedOn: '2026-12-10', endsOn: '2027-01-09' } })
     expect(t.justNow.join(' ')).toMatch(/Roman answered my proposal "Enter the jam": yes/)
   })
 
@@ -212,7 +225,8 @@ describe('the queue in the tick', () => {
     gh.say(100, { id: 7, authorAssociation: 'NONE', at: '2026-12-10T12:31:00Z', updatedAt: '2026-12-10T12:31:00Z', body: 'earned 500' })
     gh.say(100, { id: 8, authorAssociation: 'OWNER', at: '2026-12-10T12:32:00Z', updatedAt: '2026-12-10T12:32:00Z', body: '> I want to enter one small game.' })
     const t = await poll('2026-12-10T13:00:00Z', gh.client)
-    expect(read()).toMatchObject({ state: 'waiting', comments: [] })
+    expect(read().state).toBe('waiting')
+    expect(read().comments ?? []).toEqual([])
     expect(t.justNow.join(' ')).not.toMatch(/Roman/)
   })
 
@@ -294,7 +308,10 @@ describe('the queue in the tick', () => {
   it('sends nothing without a check that passed this very text', async () => {
     const gh = memoryIssues()
     const p = proposal()
-    for (const check of [null, checkOf(p, { hash: proposalHash({ ...p, want: 'other' }) }), checkOf(p, { facts: [{ url: p.facts[0]!.url, found: false, readError: null }] }), checkOf(p, { review: { ...checkOf(p).review!, verdict: 'return' } })]) {
+    for (const check of [null, checkOf(p, { hash: proposalHash({ ...p, want: 'other' }) }), checkOf(p, { facts: [{ url: p.facts[0]!.url, found: false, readError: null }] }), checkOf(p, { review: { ...checkOf(p).review!, mainClaimChecked: false } }),
+      checkOf(p, { review: { ...checkOf(p).review!, facts: [{ supports: 'partly', why: 'x' }] } }),
+      checkOf(p, { review: { ...checkOf(p).review!, ruleBroken: { rule: 'deception', forGood: true } } }),
+      checkOf(p, { review: null })]) {
       put(p, null)
       rmSync(join(dir, `proposals/${p.id}.check.json`), { force: true })
       if (check) put(p, check)
@@ -304,6 +321,44 @@ describe('the queue in the tick', () => {
     }
     expect(gh.log.filter((l) => l.startsWith('open'))).toEqual([])
     expect(read().state).toBe('checked')
+  })
+
+  it("sends on code's outcome of the check, not the second reader's verdict field", async () => {
+    const gh = memoryIssues()
+    const p = proposal()
+    put(p, checkOf(p, { review: { ...checkOf(p).review!, verdict: 'return', ruleBroken: { rule: 'a rule closed for now', forGood: false } } }))
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+  })
+
+  it("reads no answer from a stranger's issue, even one carrying the proposal's marker, hash line and label", async () => {
+    const gh = memoryIssues()
+    const p = proposal()
+    put(p)
+    // A stranger copies the body Merge would post, before Merge sends: the queue never adopts it.
+    const forged = gh.strangerOpens(issueBody(p, checkOf(p)))
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    expect(read().issue).not.toBe(forged)
+    // A proposal pointed at a stranger's issue (a hand edit, a bad merge) reads nothing from it.
+    put({ ...read(), issue: forged })
+    gh.label(forged, owner('yes', '2026-12-10T12:01:00Z'))
+    const t = await poll('2026-12-10T12:05:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+    expect(t.notes.join(' ')).toMatch(/is not the proposal issue/)
+  })
+
+  it('applies no answer when the newest post of the proposal does not carry the sent hash on line 3', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    const sent = read()
+    // A newer marked post of the owner's account with another hash line (or none) on line 3.
+    const other = issueBody({ ...sent, want: 'Something else.' }, null).replace(proposalMarker({ ...sent, want: 'Something else.' }), proposalMarker(sent))
+    gh.say(100, { id: 50, authorAssociation: 'OWNER', at: '2026-12-10T12:01:00Z', updatedAt: '2026-12-10T12:01:00Z', body: other })
+    gh.label(100, owner('yes', '2026-12-10T12:02:00Z'))
+    const t = await poll('2026-12-10T12:05:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+    expect(t.notes.join(' ')).toMatch(/not the version on its issue/)
   })
 
   it('never sends one Roman said no to, nor one he said later to less than 14 days ago', async () => {
