@@ -6,6 +6,7 @@ import { proposeStep } from '../proposals/propose.ts'
 import { checkStep } from '../proposals/check.ts'
 import { queueStep } from '../proposals/queue.ts'
 import { trialReviewStep } from '../proposals/trials.ts'
+import { hintReplyStep, hintsBlock, hintsStep } from '../proposals/hints.ts'
 import type { SystemBlock, UserBlock } from '../prompts.ts'
 import type { Tick, TickDeps } from './context.ts'
 
@@ -27,6 +28,8 @@ export const V5_INTAKE: V5Step[] = [
   // Lane B: the issue queue, every 5 minutes: Roman's labels and comments, then checked proposals sent (decided 2, 3.2). Before the
   // clock, so a label set in time is never lost to the 7 days.
   queueStep,
+  // Lane B: Roman's hints, read every 5 minutes and passed on while awake, at most 3 a week (decided 4.3).
+  hintsStep,
   // Lane B: what time alone does to proposals (decided 3.2.7, 3.2.9).
   proposalClockStep,
 ]
@@ -39,13 +42,18 @@ export const V5_WORK: V5Step[] = [
   checkStep,
   // Lane B: a trial's day-30 review (spec v5 3.5.2), while awake.
   trialReviewStep,
+  // Lane B: the answer to a hint (a reply step on `hint:<id>`).
+  hintReplyStep,
 ]
 
 /** Blocks for the cached system prompt. Built once per tick from what does not change from tick to tick. */
 export const V5_SYSTEM_BLOCKS: ((input: { deps: TickDeps; dir: string }) => SystemBlock | null)[] = []
 
 /** Blocks for the decide and morning prompts, after the cache breakpoint. */
-export const V5_USER_BLOCKS: ((t: Tick) => UserBlock | null)[] = []
+export const V5_USER_BLOCKS: ((t: Tick) => UserBlock | null)[] = [
+  // Lane B: the waiting hints, to the decide and morning calls only (decided 4.3.4).
+  hintsBlock,
+]
 
 export const v5On = (t: Pick<Tick, 'config'>): boolean => t.config.v5.on
 

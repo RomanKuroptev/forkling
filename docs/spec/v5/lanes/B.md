@@ -166,6 +166,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - A `kept` label clears the review and sets `trial` to today plus 30 days, so the next review comes 30 days later.
   - Merge cannot end a trial while it is in `review`.
   - After the merge with #542 and #545: the review's try is booked on disk at once (`recordQuestTry`); the question names only the powers in `granted` (none when absent), never `needs`; the post is built by `bodyOf`, with the title and the review as code parts; failed posts are retried under one poll entry, `trialpost`, for all trials.
+  - **After the second review of #549:** the hint's answer reaches `mind/hints.json` at once after its call, unposted (`answer` set, `answeredAt` null); only a post that went through sets `answeredAt`, written at once. A failed post keeps the answer and the hints poll retries only the post (no new call); with no issue client the answer waits, never saved as answered. The post's own lines are `fixed` parts. At the coordinator's request, `packages/sim/src/mind-plan.ts` (lines 97 and 441, a lane S file) says 72 hours from `HINT_LIMITS.dueHours`, with its test.
   - **After the second review of #548:** a plan step books `fieldnote:<date>:<index>` on disk before its write call and never calls again; the note call itself has at most 2 tries a day. The written note reaches disk at once as `checking`; a step that died before its check resumes at the check with no new write call, and the check (`notecheck:<id>`, one try) writes `published` or `dropped` at once. Search-result snippets are not in the note's pool (only words Merge holds of the page itself). The checker sees what Merge holds of each cited page (300 characters a line) and is told the record supports only what happened in the quest, not facts about the world. Tests: `1` is not held inside `1.5%`, `$1` not inside `$10`, `2` not inside `21`; with v5 off a fieldnote step is a plain write and the whole tick makes no note call.
   - **After the second review of #547:** the try is on disk before the call; the review is on the proposal on disk as soon as it is written (`updateProposalNow`), and the `review` state as soon as the post went through, so a later failure never calls or posts again. A review that cannot reach Roman (no issue, no client, a post that keeps failing) ends the trial, and its powers, once its end day plus `noAnswerDays` has passed. The owner's `dropped` on a trial's issue ends it at any poll, in `trial` and `kept` too (a `dropped` newer than the last `kept`), and needs no hash match: stopping is always Roman's. The evidence line reads "steps Merge marked for it". The post's own lines are `fixed` parts.
 - A field note's `targetId` is `ways` or a proposal id: the quest event it starts from. Its sources must be quotes Merge already holds of that address: the proposal's facts, the map's quotes, its souvenirs and search results. A source that is not held drops the note before the check call. The check (`notecheck`) never falls back: when it cannot be paid for, the note is not started. A dropped note that fits its form is kept with state `dropped`.
@@ -176,6 +177,17 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - The title is checked for a human claim too.
   - The reason a note was dropped is in code's words.
   - The note's two calls book their tries on disk before they are made (`recordQuestTry`) and clear them on disk after a usable answer (`clearQuestTry`, also used by propose and scout). After a call with nothing usable: an hour's wait, at most 3 a day.
+- Hints are the owner's comments on the issue labelled `hints`, one per comment id. A comment edited later is not read again. They are passed on only while Merge is awake, at most 3 in any 7 days. The answer is cut to its first 60 words. If it cannot be posted, it is not kept, so the plan check asks for it again. A `reply` on `hint:<id>` is routed in `landMindStep` to `t.pendingHint`, and `tick/notes.ts` is unchanged.
+
+- **Hints, after the review of #549:**
+  - The reply's try is booked on disk before the call (`hint:<id>`) and cleared only once the answer is posted and kept; after nothing usable or a failed post, an hour's wait, at most 3 a day. The post is built by `bodyOf`, with Roman's hint and the answer as code parts.
+  - The poll time is in `MindState.quest.polls.hints`.
+  - A hint not yet passed on whose comment is gone is dropped.
+  - The reply call is given Merge's own stream lines since the hint was passed on, as a data block. It may say what it checked only from those lines.
+  - The answer is cut to 60 words and 600 characters, and checked against `Hints`, before it is posted. A post that fails leaves the hint unanswered.
+  - Dates are local.
+  - `HINT_LIMITS.dueHours` is 72 (decided 15.11), and the new `answerChars` is 600.
+  - **Need from lane S's file:** `packages/sim/src/mind-plan.ts:441` still says "waited 48 hours"; it should say 72, or read `HINT_LIMITS.dueHours`. Flagged to the coordinator, not changed here.
 
 ## Schema additions
 

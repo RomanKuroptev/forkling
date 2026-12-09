@@ -88,7 +88,7 @@ export function fieldNotesContext(input: { notes: readonly FieldNote[]; proposal
   }
 }
 
-/** What the plan check needs about hints (decided 4.3.3): passed on and unanswered, and those waiting 48 hours or more. */
+/** What the plan check needs about hints (decided 4.3.3): passed on and unanswered, and those waiting `HINT_LIMITS.dueHours` (72) hours or more. */
 export function hintsContext(hints: Hints, nowMs: number): HintsContext {
   const waiting = hints.filter((h) => h.passedAt !== null && h.answer === null)
   const target = (id: number) => `hint:${id}`

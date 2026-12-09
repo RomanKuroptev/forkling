@@ -281,6 +281,8 @@ export interface Tick {
   pendingPropose: { step: PlanStep; index: number } | null
   /** Spec v5: files the v5 steps changed, written with the rest of the world (never in a dry run). */
   v5Writes: V5Write[]
+  /** Spec v5: a reply step on `hint:<id>` that landed (decided 4.3.3), answered by `hintReplyStep`. */
+  pendingHint: { step: PlanStep; index: number } | null
   /** Paths a v5 step already wrote to disk mid-tick (`writeV5Now`): `writeV5` still reports them as written. */
   v5Now?: Set<string>
 }
