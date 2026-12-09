@@ -51,6 +51,15 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - Its acts either wait for Roman's yes, or, for an adapter in `actsWithoutAsking`, "Roman lets its acts go without asking him each time; code sends them".
   - The propose verb's map line says "the ways you found that could pay you, where each is, what it allows and what it would need from Roman". It does not say "places", because places are Merge's rooms in this prompt.
   - The purpose paragraph is unchanged until Roman answers.
+- **Lane F's lines (slice 9):**
+  - `proposals/quest-day.ts`, in `V5_USER_BLOCKS`, for the decide and morning calls only:
+    - "It is day N." from `dayNumber(forkling.dayOne, today)`;
+    - when `goals.long.project` is set: "Your big work is <name> (id <id>). On a day when the rent has no next step, it is the next step." The name comes from the project, otherwise the id.
+  - In the morning, the newest note in `mind/reviews/` if it is at most 4 days old:
+    - a `## What you noted at your last review (<date>)` heading (`UserBlock.heading`, new);
+    - the note as a data block, cut to 150 words;
+    - "This is your own note to yourself, written hard on purpose."
+  - The system prompt's `plain` line is lane F's wording, followed by a line for `proposal`.
 
 - The registries live in `tick/v5-seams.ts` rather than inline in `tick.ts`. `tick.ts` calls `runV5(t, V5_INTAKE)` and `runV5(t, V5_WORK)`.
 - A user block's tag is lowercase letters and dashes, at most 40 characters. A block with any other tag, or with no lines, is left out.

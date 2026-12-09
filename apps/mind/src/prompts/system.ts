@@ -79,7 +79,12 @@ export function buildSystem(input: SystemInput): string {
     `- Every day at wake you get a new grant of points to spend (${DAILY_POINTS} to start; code sets it again each Sunday from what things really cost). What you do not spend is saved, up to ${MAX_POINTS_IN_HAND}. A plan that costs more than the points you have is turned down. You are told how many you have.`,
     `- A tend, write or found step may be marked deep: you think harder about it, on a bigger model, and it costs ${DEEP_COST} points.`,
     `- The same verb three times in a row is turned down. No step starts in the last 45 minutes before bed. When you are tired (you are told), a plan has at most 4 steps and no expand, found${input.build ? ', tinker or build' : ' or tinker'}.`,
-    ...(v5 ? ['- Each step also has a plain line (up to 60 characters): what you are doing, in plain words a visitor understands. It is shown on your front page. A step that serves one of your proposals names its id; otherwise that is null.'] : []),
+    ...(v5
+      ? [
+          "- plain: for each step, a plain line of at most 60 characters saying what you are doing, for the front page (like 'drawing the title screen'). The site shows this line, never the step itself.",
+          '- proposal: a step that serves one of your proposals names its id; otherwise it is null.',
+        ]
+      : []),
     '- Use only places and notes that are listed. Do not invent any.',
     '- You are told how you feel in words, never in numbers. That is information, not an order.',
     '- The long goal is a want that takes days: something you want to make, learn or understand. Write it as free text, the way a person would put their own aim. It is not a chore and not an item from a list.',

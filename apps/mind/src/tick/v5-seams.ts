@@ -3,6 +3,7 @@ import type { Usage } from '../budget.ts'
 import { writeText } from '../world.ts'
 import { proposalClockStep } from '../proposals/steps.ts'
 import { closedBlock, powersBlock } from '../proposals/purpose.ts'
+import { questDayBlock, reviewNoteBlock } from '../proposals/quest-day.ts'
 import type { SystemBlock, UserBlock } from '../prompts.ts'
 import type { Tick, TickDeps } from './context.ts'
 
@@ -36,7 +37,11 @@ export const V5_SYSTEM_BLOCKS: ((input: { deps: TickDeps; dir: string }) => Syst
 ]
 
 /** Blocks for the decide and morning prompts, after the cache breakpoint. */
-export const V5_USER_BLOCKS: ((t: Tick) => UserBlock | null)[] = []
+export const V5_USER_BLOCKS: ((t: Tick) => UserBlock | null)[] = [
+  // Lane F (handed to lane B's slice 9): the day of the quest and the big work; in the morning, the note of the last 3-day review.
+  questDayBlock,
+  reviewNoteBlock,
+]
 
 export const v5On = (t: Pick<Tick, 'config'>): boolean => t.config.v5.on
 
