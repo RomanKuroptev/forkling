@@ -180,7 +180,7 @@ export const isBroken = (r: SandboxRun | null) => !r || !!r.unavailable || r.cra
 // ---------------------------------------------------------------------------------------------------------------------------
 // The session.
 
-export type SessionStop = 'finish' | 'turns' | 'usd' | 'points' | 'time' | 'size' | 'budget' | 'model' | 'quiet'
+export type SessionStop = 'finish' | 'turns' | 'usd' | 'points' | 'time' | 'size' | 'budget' | 'model' | 'quiet' | 'asleep'
 
 export interface SessionDeps {
   world: string
@@ -199,6 +199,8 @@ export interface SessionDeps {
   book: (call: BudgetCall) => void
   pointsInHand: number
   now: () => number
+  /** Under v5: Merge is in bed, so no further model turn is made (decided 8.9). */
+  asleep?: () => boolean
   limits?: Partial<SessionLimits>
   /** The model of the turns: `SESSION_MODEL` when left out. Under v5 it is `config.builderModel`. */
   modelId?: ModelId
@@ -232,6 +234,7 @@ const STOPPED: Record<Exclude<SessionStop, 'finish'>, string> = {
   budget: "Stopped: the month's budget is spent.",
   model: 'Stopped: the model call failed.',
   quiet: 'Stopped without a caption.',
+  asleep: 'Stopped: it was bedtime.',
 }
 
 /** Spec v5: a 390 by 844 picture is about 440 tokens, not the 350 of `IMAGE_TOKENS` (which v5 off keeps). */
@@ -347,6 +350,8 @@ export async function runSession(d: SessionDeps): Promise<SessionOutcome> {
     let estimate = 0
     if (turns >= limits.turns) stop = 'turns'
     else if (d.now() - started >= limits.minutes * 60_000) stop = 'time'
+    // Under v5, at bedtime the session stops before its next model turn: the turn in flight has finished, and the files are put back as at any stop.
+    else if (d.v5 && d.asleep?.()) stop = 'asleep'
     else {
       tokens = tokensOf(system, messages, d.v5 ? PHONE_IMAGE_TOKENS : IMAGE_TOKENS)
       estimate = estimateCallUsd(modelId, tokens, TURN_MAX_TOKENS)

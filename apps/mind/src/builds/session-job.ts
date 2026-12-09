@@ -83,6 +83,16 @@ function asleepAt(world: string, ms: number): boolean {
   }
 }
 
+/** The points in hand now, from the mind's own state (the job was written with yesterday's count); the job's own count when that cannot be read. */
+function pointsAtPickup(world: string, fallback: number): number {
+  try {
+    const p = (JSON.parse(readText(world, 'mind/state.json')) as { allowance?: { points?: unknown } }).allowance?.points
+    return typeof p === 'number' && Number.isFinite(p) && p >= 0 ? p : fallback
+  } catch {
+    return fallback
+  }
+}
+
 /** The big work: `goals.long.project` (decided 8.4), or null. */
 function bigWorkOf(world: string): string | null {
   try {
@@ -99,6 +109,8 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
     if (!o.model) return { status: 'later', reason: 'no model key' }
     const req = parsed.data
     const world = ctx.dir
+    // Under v5 no session starts while Merge is in bed (decided 8.9); the job waits for the morning. With v5 off, nothing changes.
+    if (readMindConfig(world).config.v5.on && asleepAt(world, o.now())) return { status: 'later', reason: 'asleep' }
 
     // The project: one that is building, or a new one, made in the scratch copy beside the others' project.json.
     const { projects } = readProjects(world)
@@ -148,7 +160,9 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       const matters = v5 && mattersProject(project, bigWorkOf(world))
       // The night rule (decided 8.9): no plan or review call while Merge is in bed.
       const calling = { dir: projDir, model: o.model, ledger, money: readMoney(world), book: (call: BudgetCall) => calls.push(call), now: o.now, asleep: () => asleepAt(world, o.now()) }
-      let points = req.pointsInHand
+      // Under v5 the allowance is read now, at pickup: a job that waited for the morning has the day's count, not the one it was written with.
+      const startPoints = v5 ? pointsAtPickup(world, req.pointsInHand) : req.pointsInHand
+      let points = startPoints
       // The plan only where the session can start after it has been paid for: the points for the plan come on top of the session's own minimum.
       const canStart = (!o.requireSandbox || o.sandbox.sandboxed) && points >= SESSION_LIMITS_V5.startPoints + sessionPoints(BUILD_CALL_LIMIT_USD)
       if (matters && canStart && !existsSync(join(projDir, PLAN_FILE))) {
@@ -156,7 +170,7 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         planned = spent !== null
         // Whatever the plan call booked is taken off, whether it gave a plan, nothing or failed (a failed call is booked at its estimate).
         const booked = calls.filter((c) => c.kind === 'buildplan').reduce((sum, c) => sum + c.usd, 0)
-        points = Math.max(0, req.pointsInHand - sessionPoints(booked))
+        points = Math.max(0, startPoints - sessionPoints(booked))
       }
       const before = matters ? snapshotSrc(projDir) : null
       const earlierShot = [...project.sessions].reverse().find((s) => s.shot)?.shot ?? null
@@ -173,6 +187,7 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         book: (call) => calls.push(call),
         pointsInHand: points,
         now: o.now,
+        ...(v5 ? { asleep: () => asleepAt(world, o.now()) } : {}),
         ...(v5 ? { v5: true, modelId: config.builderModel } : {}),
         ...(matters ? { plan: readPlan(projDir), review: readReview(projDir) } : {}),
       })
@@ -180,6 +195,11 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         // A plan that was paid for is kept even when the session is then refused.
         keepPlan()
         return { status: 'failed', reason: clampText(r.refused, 300), extra: { projectId: project.id, title: project.name, ...(calls.length > 0 ? { calls } : {}) } }
+      }
+      // Bedtime before the first turn: nothing was done, so there is no empty session in the record. The job waits for the morning.
+      if (v5 && r.stop === 'asleep' && r.turns === 0) {
+        keepPlan()
+        return { status: 'later', reason: 'asleep' }
       }
       // One review after a session that changed files; its fixes are in the next session's prompt.
       if (matters && before && r.session) {

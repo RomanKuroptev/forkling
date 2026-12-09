@@ -1,5 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { SessionJob } from '@forkling/schema'
@@ -20,6 +21,8 @@ const PAGE = '<!doctype html><html><head><title>t</title></head><body><canvas></
 let world: string
 beforeEach(() => {
   world = mkdtempSync(join(tmpdir(), 'session-v5-'))
+  // The night rule reads forkling.json; without it Merge is treated as asleep.
+  copyFileSync(fileURLToPath(new URL('../../../templates/merge/forkling.json', import.meta.url)), join(world, 'forkling.json'))
 })
 afterEach(() => rmSync(world, { recursive: true, force: true }))
 
@@ -192,6 +195,7 @@ describe('the phone-sized look (spec 6.3)', () => {
     const sessionOf = async (turns: SessionBlock[][], v5: boolean) => {
       rmSync(world, { recursive: true, force: true })
       mkdirSync(world, { recursive: true })
+      copyFileSync(fileURLToPath(new URL('../../../templates/merge/forkling.json', import.meta.url)), join(world, 'forkling.json'))
       config({ v5: { on: v5 } })
       await run(recorder(turns).model)
       return readProject(world, 'tide-clock')!.sessions[0]!

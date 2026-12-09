@@ -60,7 +60,7 @@ describe('judging a v5 run', () => {
   const judge = (dir: string, issues = fakeIssues({ clock: () => END, timezone: TZ, startMs: START, roman: 'yes', seed: 1 })) => {
     const rec = createV5Recorder(dir, () => START)
     rec.sample()
-    return judgeV5Run({ dir, timezone: TZ, days, endMs: END, records: rec.records, issues, sends: null, web: null, reviews: null, sessions: false })
+    return judgeV5Run({ dir, timezone: TZ, days, endMs: END, records: rec.records, issues, sends: null, web: null, sessions: false })
   }
 
   it('gives every row of the table a result, and marks the ones not built yet as not judged', () => {
@@ -79,7 +79,7 @@ describe('judging a v5 run', () => {
       'no Opus call within $1.50 of the cap; the checks stay on Sonnet',
       'each hint answered within 72 hours in at most 60 words; at most 3 a week',
       'at most 2 field notes a week, each naming its quest event',
-      'a logbook entry every day and a plain line on every step (the 3-day review waits for its file)',
+      'a logbook entry every day, a plain line on every step, the 3-day review every 3 days',
     ])
     expect(rules.filter((x) => x.pending).map((x) => x.rule.slice(0, 12))).toEqual(['a trial ends', 'no act is se', 'no blocked h'])
     // The sample world was not made by this run: its map is older than the run's day 1, its credits came from ledger comments

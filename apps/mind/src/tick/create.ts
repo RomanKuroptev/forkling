@@ -169,6 +169,7 @@ export function createTick(dir: string, deps: TickDeps): Tick {
     summaryNext: null,
 
     quest: quest?.quest ?? null,
+    pendingPropose: null,
     v5Writes: [],
   }
   t.ask = makeAsk(t)

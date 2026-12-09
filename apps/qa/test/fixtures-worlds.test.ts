@@ -81,6 +81,19 @@ describe('making the fixtures', { timeout: 60_000 }, () => {
     expect(issues[0]).toContain('places/home.json')
   })
 
+  it('a broken v5 file is an issue that names the file, and a good one is not (planted)', () => {
+    const dir = materialize('day-0', join(temp('bad-v5'), 'world'))
+    writeFileSync(join(dir, 'mind/powers.json'), JSON.stringify([{ adapter: 'fake', proposal: 'p', grantedAt: '2027-01-04T09:00:00Z', state: 'trial', approvalsInARow: 0 }]))
+    writeFileSync(join(dir, 'mind/hints.json'), '[]')
+    expect(worldSchemaIssues(dir)).toEqual([])
+    writeFileSync(join(dir, 'mind/powers.json'), JSON.stringify([{ adapter: 'fake', state: 'forever' }]))
+    mkdirSync(join(dir, 'quest'), { recursive: true })
+    writeFileSync(join(dir, 'quest/ways.json'), '{"ways": "many"}')
+    const issues = worldSchemaIssues(dir)
+    expect(issues.some((i) => i.startsWith('mind/powers.json: '))).toBe(true)
+    expect(issues.some((i) => i.startsWith('quest/ways.json: '))).toBe(true)
+  })
+
   it('a missing forkling.json is an issue (planted)', () => {
     const dir = temp('empty')
     expect(worldSchemaIssues(dir).join('\n')).toContain('forkling.json')

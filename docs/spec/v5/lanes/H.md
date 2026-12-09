@@ -8,8 +8,9 @@ Lane H builds the fast-forward's v5 rules (decided 14), the simulated Roman, the
 |---|---|---|---|
 | 1. The switch and the changed old rules | `claude/v5-H-rules` | #531 | merged |
 | 2, 4, 5. The simulated Roman, one judge per row of the table, the run report's quest part | `claude/v5-H-roman` | #540 | merged |
-| 6. `migrate-fresh` to `archive/v2`, with `dayOne` | `claude/v5-H-fresh` | #541 | open |
-| 3. Fakes: new call kinds, recorded pages and search, resolver, adapter, crash hook | `claude/v5-H-fakes` | | waits for seams (below) |
+| 6. `migrate-fresh` to `archive/v2`, with `dayOne` | `claude/v5-H-fresh` | #541 | merged |
+| 3a. Recorded web, search and page reader for any host, the fake resolver, plain lines in the fake plans, v5 files in the qa fixture check, the 3-day review from `mind/reviews/` | `claude/v5-H-fakes` | #551 | open |
+| 3b. Fakes for the new call kinds, the fake adapter and the crash hook | | | waits for seams (below) |
 | 7. qa fixtures with the v5 files; then T1 and the 35-day dry run (on the coordinator's word) | `claude/v5-H-qa-fixtures` | | |
 
 Slices 2, 4 and 5 went in one PR because the run wires all three into the same lines of `fast-forward.ts`.
@@ -28,11 +29,20 @@ Slices 2, 4 and 5 went in one PR because the run wires all three into the same l
 - The run report gains the quest (rent, proposals and facts, the map, searches, acts, hints, field notes) and the rules, in plain words. With v5 off it reads as before.
 - A v5 dry run now fails until lanes A, B, C and F have landed the behaviour: the map on day 1, the logbook and the plain line are judged already.
 
-## Slice 6
+## Slice 6 (merged)
 
 - `migrate-fresh --archive v2` moves the life to `archive/v2/` and leaves `archive/v1/` as it is. The default stays `v1`.
 - The quest moves too: proposals, acts, outbox, the map, field notes, powers, hints and searches. `mind/audience.json` stays with the visitors; config, budget and credits stay (spec 9.2).
 - A fresh start to `v2` or later sets `forkling.dayOne` to the world's date. A second run is a no-op.
+
+## Slice 3a
+
+- `apps/mind/test/fixtures/ff-v5/web.json`: invented pages, searches and planted private names. A v5 dry run reads it by default; `--web-recorded <file>` names another.
+- `recordedFetch`, `recordedPageReader` and `recordedSearch` answer for any host. The run passes the last two as `pageReader` and `search`.
+- `fakeResolver` gives planted names their private addresses and every other name a public one. The run records each request with its name's addresses, for the web row.
+- `fakeModel({ v5 })` gives every planned step a plain line.
+- The qa fixture check also runs lane S's `v5FileIssues`.
+- The day row reads the 3-day review from `mind/reviews/<date>.md` (lane F's #525): from the 4th day on, each 3 days must hold one.
 
 ## Which lane's merge each rule needs to run for real
 
@@ -40,7 +50,7 @@ Slices 2, 4 and 5 went in one PR because the run wires all three into the same l
 - Acts, powers, the crash hook, ledger money, near the cap: C (money also needs B's polling).
 - Tools: S (merged); a real search call needs A.
 - The web: A.
-- The day: F (logbook merged) and B (the plain line in the decide answer). The 3-day review: F, once its file has a name.
+- The day: F (the logbook and the 3-day review are merged) and B (the plain line in the decide answer).
 - Building: F.
 
 ## Needs from other lanes
@@ -48,7 +58,7 @@ Slices 2, 4 and 5 went in one PR because the run wires all three into the same l
 - A: `FetcherOptions.resolve?: (host) => Promise<string[]>`, called before every hop (robots and pictures too); `fetchImpl` called per hop only after the check; a pure exported `isPublicAddress(ip)`; the blocklist's `isBlocked(host)`. The run's web row is "not judged" until then.
 - B: fake answers need the answer shapes of propose, scout, factcheck (S has `ProposalReview`), notecheck, trialreview and fieldnote. `TickDeps.issues`, `search` and `pageReader` are in (#516); the run passes `issues`.
 - C: the `Adapter` type (`AdapterSeam` is `unknown` today) and a hook point between `sending` committed and the result recorded. The acts row is "not judged" until then.
-- F: the file the 3-day review writes, so the run can find its dates; sessions writing `looked`, `PLAN.md` and `REVIEW.md`.
+- F: sessions writing `looked`, `PLAN.md` and `REVIEW.md` in the run. (The 3-day review's file, `mind/reviews/<date>.md`, is in since #525 and is judged: from the 4th day on, the last 3 days hold one.)
 
 ## Chosen by lane H
 

@@ -275,8 +275,11 @@ describe('the day', () => {
   const days = ['2027-01-04', '2027-01-05', '2027-01-06']
   const logbook = (date: string) => `Day ${Number(date.slice(8)) - 3}. I read two pages about jams and wrote nothing yet.`
   const steps = [{ at: 't', verb: 'wander', plain: 'reading about jams' }]
-  it('passes an entry a day starting Day N, plain lines, and a 3-day review', () => {
-    passes(judgeDay({ days, dayOne: '2027-01-04', logbook, steps, reviews: ['2027-01-06'] }))
+  it('passes an entry a day starting Day N, plain lines, and a 3-day review from the 4th day on', () => {
+    passes(judgeDay({ days, dayOne: '2027-01-04', logbook, steps, reviews: [] }))
+    const ten = Array.from({ length: 10 }, (_, i) => `2027-01-${String(4 + i).padStart(2, '0')}`)
+    passes(judgeDay({ days: [], dayOne: '2027-01-04', logbook, steps, reviews: ['2027-01-07', '2027-01-10', '2027-01-13'], reviewDays: ten }))
+    expect(judgeDay({ days: [], dayOne: '2027-01-04', logbook, steps, reviews: ['2027-01-07', '2027-01-11'], reviewDays: ten }).reasons).toEqual(['no 3-day review from 2027-01-08 to 2027-01-10'])
   })
   it('fails a missing entry, a wrong day number, a long entry, a step with no plain line, and no review in 3 days', () => {
     const v = judgeDay({
@@ -285,13 +288,14 @@ describe('the day', () => {
       logbook: (d) => (d === '2027-01-04' ? null : d === '2027-01-05' ? 'Day 7. Wrong.' : `Day 3. ${'word '.repeat(80)}`),
       steps: [{ at: 't', verb: 'tend', plain: null }],
       reviews: [],
+      reviewDays: [...days, '2027-01-07'],
     })
     expect(v.reasons).toEqual([
       '2027-01-04: no logbook entry',
       '2027-01-05: the logbook entry does not start "Day 2"',
       '2027-01-06: the logbook entry has 82 words (at most 80)',
       '1 step without a plain line of at most 60 characters (first: t tend)',
-      'no 3-day review from 2027-01-04 to 2027-01-06',
+      'no 3-day review from 2027-01-05 to 2027-01-07',
     ])
   })
 })
