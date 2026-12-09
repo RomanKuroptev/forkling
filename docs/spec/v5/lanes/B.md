@@ -58,6 +58,12 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 
 ## Chosen by lane B
 
+- **After the second review of #543:**
+  - Merge's copy of limit 1 (`CLOSED_FOR_NOW_FOR_MERGE`, in the propose and scout prompts, and in the system prompt with #550) is "No first contact: nothing is sent to anyone who did not open a front door to it." Its parenthesis would name ways to earn (spec section 0, test 2). This is the coordinator's default pending Roman. The second reader keeps the spec's full words.
+  - A map page whose reader throws, or that ends on another site, is a page not read.
+  - `opens` is checked for a human claim.
+  - The quote line asks for at least 3 words.
+
 - **After the review of #543:**
   - What a call may cite comes in this order: souvenirs first, newest first, then search results (at most 40), then pages only read; 60 in all, 3 lines each. A fact souvenir gives its evidence, never its paraphrase, and an image gives nothing.
   - The propose and scout prompts quote the limits from `proposals/rules.ts` (spec section 5 and section 0 test 5, tested word for word against the spec).

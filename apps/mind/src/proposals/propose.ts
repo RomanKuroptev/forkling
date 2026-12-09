@@ -89,7 +89,7 @@ export function proposalFrom(out: ProposeOutput, base: Pick<Proposal, 'id' | 'cr
     dropped.push(`"${clampText(n, 40)}" is not a power that exists, so it was left out of needs`)
     return false
   })
-  const texts = [out.title, out.want, out.need, out.risk, out.measure, ...facts.map((f) => f.claim)]
+  const texts = [out.title, out.want, out.need, out.risk, out.measure, out.opens ?? '', ...facts.map((f) => f.claim)]
   if (texts.some((x) => claimsHuman(x))) return { problems: ['it claimed to be human'] }
   const parsed = Proposal.safeParse({
     id: base.id,
@@ -195,7 +195,7 @@ function whyReturned(t: Tick, p: Proposal): string[] {
 }
 
 /** Roman's own comments on a proposal, the last 5, oldest first (kept on the proposal by the issue queue). */
-const romanSaid = (p: Proposal): string[] => p.comments.slice(-5).map((c) => c.text)
+const romanSaid = (p: Proposal): string[] => (p.comments ?? []).slice(-5).map((c) => c.text)
 
 /** The powers that exist, by id (the adapters the engine has). What each does comes with lane C's adapters. */
 const powersOf = (t: Tick): { id: string; what: string }[] => Object.keys(t.deps.adapters ?? {}).map((id) => ({ id, what: 'an adapter of the engine' }))
@@ -297,14 +297,30 @@ async function scout(t: Tick, step: PlanStep, index: number): Promise<void> {
 /** Check fetches for the map's quotes in one step, at most; each is one of the day's 15 (decided 3.4.4, kept in `MindState.quest`). */
 const MAP_CHECK_FETCHES = 5
 
-function readMapPage(t: Tick, reader: NonNullable<Tick['deps']['pageReader']>) {
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
+export function readMapPage(t: Tick, reader: NonNullable<Tick['deps']['pageReader']>) {
   let left = MAP_CHECK_FETCHES
   return async (url: string): Promise<string | null> => {
     if (left <= 0 || !useFetch(t)) return null
     left--
-    const read = await reader.readFull(url)
-    if (!read.ok) t.notes.push(`scout: could not read ${clampText(url, 80)} (${clampText(read.error, 80)})`)
-    return read.ok ? read.text : null
+    // A reader that throws is a page not read (the scout call is already paid for); a page that ends on another site is not this one.
+    const read = await reader.readFull(url).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
+    if (!read.ok) {
+      t.notes.push(`scout: could not read ${clampText(url, 80)} (${clampText(read.error, 80)})`)
+      return null
+    }
+    if (hostOf(read.finalUrl) !== hostOf(url)) {
+      t.notes.push(`scout: ${clampText(url, 80)} moved to another site, so it is not read`)
+      return null
+    }
+    return read.text
   }
 }
 
