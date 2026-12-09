@@ -59,7 +59,7 @@ const WALL_VERTEX = `
 mat4 wm = modelMatrix * instanceMatrix;
 vWallPos = (wm * vec4(transformed, 1.0)).xyz;
 vWallN = normalize(mat3(wm) * normal);
-vWallBig = (abs(normal.y) < 0.5 && max(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz)) >= ${f(WALL_SEAM.minWall)}) ? 1.0 : 0.0;`
+vWallBig = (abs(normal.y) < 0.5 && max(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz)) >= ${f(WALL_SEAM.minWall)} && length(instanceMatrix[1].xyz) >= ${f(WALL_SEAM.minHeight)}) ? 1.0 : 0.0;`
 
 /** The fragment part: thin darker seams across and up the wall, faded out with distance from the eye. */
 const WALL_FRAGMENT = `
