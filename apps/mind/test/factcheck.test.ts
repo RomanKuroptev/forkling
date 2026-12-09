@@ -63,6 +63,13 @@ describe('code reads the pages (decided 3.4)', () => {
   it('never matches a number inside a longer one, or a quote under 3 words', () => {
     expect(quoteOnPage('the prize is $5', 'Rules: the prize is $500 for the winner.')).toBe(false)
     expect(quoteOnPage('the prize is $500', 'Rules: the prize is $500 for the winner.')).toBe(true)
+    // A number goes on past a point or a comma and a digit.
+    expect(quoteOnPage('the fee is $0', 'Rules: the fee is $0.50 a game.')).toBe(false)
+    expect(quoteOnPage('the prize is $5', 'Rules: the prize is $5,000 in all.')).toBe(false)
+    expect(quoteOnPage('the prize is $5', 'Rules: the prize is $5. That is all.')).toBe(true)
+    expect(quoteOnPage('the prize is $5', 'Rules: the prize is $5, paid once.')).toBe(true)
+    expect(quoteOnPage('5 per entry here', 'The fee is 0.5 per entry here.')).toBe(false)
+    expect(quoteOnPage('000 for each winner', 'Prizes: $1,000 for each winner.')).toBe(false)
     expect(quoteOnPage('welcomeAIentries', 'We welcomeAIentries here.')).toBe(false)
     expect(quoteOnPage('entries made', 'Some entries made with AI tools.')).toBe(false)
   })
@@ -208,7 +215,7 @@ describe('the check in the tick', () => {
     expect(read().state).toBe('checking')
   })
 
-  it('never repeats a failed second reader on the next tick; tries once more an hour later, then returns it without using a check', async () => {
+  it('never repeats a failed second reader on the next tick; tries once more the next day, then returns it without using a check', async () => {
     for (const bad of [{ parsed: null, stopReason: 'refusal' }, { parsed: null, stopReason: 'max_tokens' }, { parsed: { ...review(), facts: [review().facts[0]] }, stopReason: 'end_turn' }]) {
       resetCheckJobs()
       put(proposal())
@@ -223,11 +230,53 @@ describe('the check in the tick', () => {
       await stepAt('2026-12-10T13:30:00Z', llm)
       expect(calls).toBe(1)
       await stepAt('2026-12-10T14:01:00Z', llm)
+      // One try a local day.
+      expect(calls).toBe(1)
+      await stepAt('2026-12-11T09:00:00Z', llm)
       expect(calls).toBe(2)
-      await stepAt('2026-12-10T15:30:00Z', llm)
+      await stepAt('2026-12-11T10:30:00Z', llm)
       expect(calls).toBe(2)
       expect(read()).toMatchObject({ state: 'returned', checks: 0 })
     }
+  })
+
+  it('books the try on disk before the call, so a call that throws is not made again within the hour, even after a restart', async () => {
+    put(proposal())
+    let calls = 0
+    const llm: LlmClient = { ...noBatch, complete: async () => { calls++; throw new Error('connection reset') } }
+    await stepAt('2026-12-10T13:00:00Z', llm)
+    // The process dies after the call, before the tick's own write: the try is on disk all the same.
+    const t = createTick(dir, deps(llm, '2026-12-10T13:00:10Z'))
+    await checkStep(t)
+    expect(calls).toBe(1)
+    expect(JSON.parse(readFileSync(join(dir, 'mind/state.json'), 'utf8')).quest.tries['factcheck:enter-the-jam']).toMatchObject({ total: 1, today: 1 })
+    resetCheckJobs()
+    for (const at of ['2026-12-10T13:00:20Z', '2026-12-10T13:00:30Z', '2026-12-10T13:40:00Z']) await stepAt(at, llm).catch(() => undefined)
+    expect(calls).toBe(1)
+  })
+
+  it('keeps the tries across a revision, and closes the proposal after three rounds with no usable answer', async () => {
+    let calls = 0
+    const llm: LlmClient = { ...noBatch, complete: async () => (calls++, { parsed: null, stopReason: 'refusal', usage: { input: 4000, cacheRead: 0, cacheWrite: 0, output: 10 } }) as never }
+    put(proposal())
+    await stepAt('2026-12-10T13:00:00Z', llm)
+    await stepAt('2026-12-10T13:00:10Z', llm)
+    expect(calls).toBe(1)
+    // A revision does not buy a new try today.
+    put({ ...read(), want: 'I want to enter one small game, said again.', state: 'draft' })
+    await stepAt('2026-12-10T13:10:00Z', llm)
+    await stepAt('2026-12-10T13:10:10Z', llm)
+    expect(calls).toBe(1)
+    const states: string[] = []
+    for (const day of ['11', '12', '13', '14', '15', '16']) {
+      await stepAt(`2026-12-${day}T09:00:00Z`, llm)
+      await stepAt(`2026-12-${day}T09:00:10Z`, llm)
+      states.push(read().state)
+      if (read().state === 'returned') put({ ...read(), want: `I want to enter one small game, day ${day}.`, state: 'draft' })
+    }
+    expect(states).toEqual(['returned', 'checking', 'returned', 'checking', 'failed', 'failed'])
+    expect(calls).toBe(6)
+    expect(read().checks).toBe(0)
   })
 
   it('waits without a call when Sonnet cannot be afforded', async () => {
@@ -248,6 +297,8 @@ describe('the check in the tick', () => {
     const t = await stepAt('2026-12-10T13:00:00Z', reviewer(review(), []))
     expect(t.notes.join(' ')).toMatch(/used up; it waits for tomorrow/)
     expect(read().state).toBe('checking')
+    // Said once a day, not every tick.
+    expect((await stepAt('2026-12-10T13:00:10Z', reviewer(review(), []))).notes.join(' ')).not.toMatch(/used up/)
     const next = await stepAt('2026-12-11T09:00:00Z', reviewer(review(), []))
     expect(next.notes.join(' ')).not.toMatch(/used up/)
   })

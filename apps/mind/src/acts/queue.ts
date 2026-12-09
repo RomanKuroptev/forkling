@@ -1,0 +1,530 @@
+import { createHash } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { Act, isRunningTrial, localDateIn, MindConfig, sendableOf, type Powers, type Proposal } from '@forkling/schema'
+import { FORKLING_MARK, MERGE_WRITES, type IssueClient, type IssueLabel, type IssueState } from '../issues-types.ts'
+import { writeAct, writePowers } from '../tick/write.ts'
+import { readActs as readActsOrThrow, readPowers, readProposals, readTools, V5_PATHS } from '../world.ts'
+import { adapterKey, AdapterRefused, FRAME_LIMITS, v5OnIn, type Adapter, type Adapters, type OutboxFile } from './adapter.ts'
+import { asText } from './draft.ts'
+import { hashOf, readOutbox, type OutboxSnapshot } from './hash.ts'
+import { syncPowersStep } from './powers.ts'
+
+/**
+ * The second reader of an act (decided 9.3, call kind `actcheck`, Sonnet, no tools): it reads every act before it goes to Roman's issue,
+ * beside the trial it belongs to. Injected: lane B builds the call from its prompt; tests pass a fake. Null means no call was made (no
+ * budget for Sonnet, or Merge is asleep), and the act waits; a check never falls back to a weaker model. A reader that throws fails the act.
+ */
+export type ActReader = (input: {
+  act: Act
+  adapter: Pick<Adapter, 'id' | 'describe'>
+  proposal: Pick<Proposal, 'title' | 'want' | 'need'>
+  files: readonly OutboxFile[]
+}) => Promise<{ verdict: 'send' | 'return'; why: string } | null>
+
+export interface ActQueueDeps {
+  dir: string
+  issues: IssueClient
+  adapters: Adapters
+  reader: ActReader
+  nowIso: string
+  /**
+   * Commits and pushes the world repo with this message (the server's commit) and returns the commit's sha. It throws when the push
+   * fails. `sending` is committed through it before the network call (decided 5.4); if it throws, nothing is sent. It also commits the
+   * outbox before an issue links to a file in it.
+   */
+  commit: (message: string) => Promise<{ sha: string }>
+  /** The world repo's address, `https://github.com/<owner>/<repo>`, for the permalinks to outbox files too big to show in the issue. */
+  repoUrl: string
+  /**
+   * The login of the world repo's owner. The server posts with the owner's token, so an act issue counts only when its author is this
+   * login: anyone can open an issue in a public repo, with any title and body.
+   */
+  owner: string
+  /** Where adapter keys are read from at send time. The server's own environment by default. */
+  env?: Readonly<Record<string, string | undefined>>
+  /**
+   * Lane H's hook (decided 14): called after `sending` is committed and before the adapter is called, so a run can simulate a crash
+   * there. Absent in production.
+   */
+  afterSendingCommitted?: (act: Act) => Promise<void>
+}
+
+/** The most tries of the second reader on one act (decided 16.6: one a day, a small total). */
+const CHECK_TRIES = 3
+const DAY_MS = 24 * 60 * 60 * 1000
+
+const NEVER_AGAIN = 'the server stopped while sending; it is never sent again'
+const MAYBE_SENT = 'the send may have gone out; it is never sent again'
+
+/**
+ * At the server's start (decided 5.4): every act found in `sending` becomes `unknown`, because it cannot be known whether it went out.
+ * It is never sent again. Returns the ids it changed.
+ */
+export function recoverActs(dir: string): string[] {
+  const stuck = readActsOrThrow(dir).filter((a) => a.state === 'sending')
+  for (const a of stuck) writeAct(dir, { ...a, state: 'unknown', reason: NEVER_AGAIN })
+  return stuck.map((a) => a.id)
+}
+
+const cut = (s: string, n = 140) => (s.length <= n ? s : `${s.slice(0, n - 1)}…`)
+
+/** Characters that change how text reads without being seen: bidi controls, zero-width characters, line and paragraph separators. */
+const isInvisible = (c: number) =>
+  (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0x2028 || c === 0x2029 || c === 0xfeff || c === 0x061c || c === 0x180e || c === 0x00ad
+
+/** Shows every invisible character as `<U+XXXX>`, so what Roman reads is what is sent. */
+export function showInvisible(text: string): string {
+  let out = ''
+  for (const ch of text) {
+    const c = ch.codePointAt(0)!
+    out += isInvisible(c) ? `<U+${c.toString(16).toUpperCase().padStart(4, '0')}>` : ch
+  }
+  return out
+}
+
+/** A fenced block that its content cannot close: Merge's words and files are shown as code, so nothing in them is a mention or a link. */
+function fenced(content: string): string {
+  const shown = showInvisible(content)
+  const longest = Math.max(0, ...(shown.match(/`+/g) ?? []).map((r) => r.length))
+  const fence = '`'.repeat(Math.max(3, longest + 1))
+  return `${fence}text\n${shown}\n${fence}`
+}
+
+const SHOW_CHARS_PER_FILE = 20_000
+const SHOW_CHARS_TOTAL = 40_000
+/** GitHub takes 65,536 characters in an issue body; past this the act fails rather than show Roman less than what would be sent. */
+export const ISSUE_BODY_MAX = 60_000
+
+/** Whether a file is shown in full in the issue: text, up to 20,000 characters, while the issue's 40,000 last. */
+function shownInline(files: readonly OutboxFile[]): Set<string> {
+  const inline = new Set<string>()
+  let shown = 0
+  for (const f of files) {
+    const text = asText(f.bytes)
+    if (text !== null && text.length <= SHOW_CHARS_PER_FILE && shown + text.length <= SHOW_CHARS_TOTAL) {
+      inline.add(f.path)
+      shown += text.length
+    }
+  }
+  return inline
+}
+
+const blobUrl = (repoUrl: string, sha: string, actId: string, path: string) =>
+  `${repoUrl.replace(/\/+$/, '')}/blob/${sha}/${[...V5_PATHS.outbox(actId).split('/'), ...path.split('/')].map(encodeURIComponent).join('/')}`
+
+/** A proposal's title on one line, with nothing Markdown could read as a mention, a link or a heading. */
+const plainTitle = (title: string) => showInvisible(title.replace(/\s+/g, ' ')).replace(/[\x00-\x1f\x7f`*_[\]<>@#!|\\]/g, '').replace(/ {2,}/g, ' ').trim()
+
+/** The code-written line that ties an issue to one act: the yes counts only on an issue whose body holds it (safety review of #530). */
+export const hashLine = (sha256: string) => `What would be sent has the sha256 \`${sha256}\`.`
+
+/** The start of an act issue's title: how an issue opened by a run that stopped before saving its number is found again. */
+export const actIssueTitle = (act: Pick<Act, 'id' | 'adapter' | 'proposal'>) => `Act ${act.id}: ${act.adapter} for the trial ${act.proposal}`
+
+/**
+ * The act issue's body (spec v5 4.1.5, decided 5.3): exactly what would be sent, and its hash. Written by code; Merge's parts are fenced.
+ * The first block says where a yes sends what. A file not shown in full is linked at the commit that holds it, and Roman is asked to open
+ * it before answering.
+ */
+function issueBody(o: { act: Act; adapter: Adapter; title: string; files: readonly OutboxFile[]; withoutAsking: boolean; sha: string | null; repoUrl: string }): string {
+  const { act, adapter, files } = o
+  // The hash line sits at a fixed place, right after the first line; `issueShows` reads only that line.
+  const lines: string[] = [MERGE_WRITES, '', hashLine(act.sha256), '']
+  const texts = act.targets.filter((t) => t.text !== null).length
+  lines.push(`A yes sends ${files.length} file${files.length === 1 ? '' : 's'}${texts > 0 ? ` and ${texts === 1 ? 'the text' : 'the texts'} below` : ''}${act.link ? ' and the link below' : ''} through the \`${adapter.id}\` adapter to:`)
+  lines.push(fenced(act.targets.map((t) => t.place).join('\n')))
+  lines.push('')
+  lines.push(`This is an act for my trial "${plainTitle(o.title)}" (\`${act.proposal}\`). The adapter: ${adapter.describe}`)
+  lines.push('')
+  lines.push(o.withoutAsking ? 'The yes for this adapter is switched off in `mind/config.json`, so this issue is the record: it is sent now.' : 'Label `yes` to send exactly this, or `no`. If anything in the outbox changes, this act fails and a new one needs its own yes.')
+  lines.push('', '### Places')
+  act.targets.forEach((t, i) => lines.push('', `Place ${i + 1}:`, fenced(`place: ${t.place}\n\n${t.text ?? '(no text)'}`)))
+  lines.push('', '### Link', '', fenced(act.link ?? '(none)'))
+  lines.push('', '### Files')
+  if (files.length === 0) lines.push('', '(none)')
+  const inline = shownInline(files)
+  for (const f of files) {
+    lines.push('', fenced(`${f.path}\n${f.bytes.length} bytes`))
+    if (inline.has(f.path)) lines.push(fenced(asText(f.bytes)!))
+    else lines.push(`Too big to show here: [open it before you answer](${blobUrl(o.repoUrl, o.sha ?? '', act.id, f.path)}). The sha256 above covers it.`)
+  }
+  lines.push('', FORKLING_MARK)
+  return lines.join('\n')
+}
+
+const say = (text: string) => `${MERGE_WRITES}\n\n${text}\n\n${FORKLING_MARK}`
+
+/** Roman's answer on an act issue: only labels the owner set count (decided 2.2). A `no` wins over a `yes`. Comments never count. */
+function answerOf(labels: readonly Pick<IssueLabel, 'name' | 'byOwner'>[]): 'yes' | 'no' | null {
+  const owner = labels.filter((l) => l.byOwner).map((l) => l.name)
+  return owner.includes('no') ? 'no' : owner.includes('yes') ? 'yes' : null
+}
+
+/** What the queue reads of an issue: lane B's `readIssue` adds the author's login and the body as GitHub has them now. */
+export type ActIssue = IssueState & { author?: string; body?: string }
+
+/**
+ * Whether an issue is this act's own (safety reviews of #530): opened by the owner's login (the server posts with the owner's token),
+ * its first line is Merge's, the line right after it is the hash line of this act, and it carries the mark. Only that line is read for
+ * the hash, never the rest of the body. `unknown` when the client gives no author or no body: then nothing sends (fail closed).
+ */
+function issueShows(issue: ActIssue, act: Act, owner: string): 'yes' | 'no' | 'unknown' {
+  if (typeof issue.body !== 'string' || typeof issue.author !== 'string') return 'unknown'
+  if (issue.author.toLowerCase() !== owner.toLowerCase()) return 'no'
+  const lines = issue.body.replace(/\r\n/g, '\n').split('\n')
+  return lines[0] === MERGE_WRITES && lines[1] === '' && lines[2] === hashLine(act.sha256) && issue.body.includes(FORKLING_MARK) ? 'yes' : 'no'
+}
+
+function updatePowers(dir: string, act: Act, change: (n: number) => number): void {
+  const powers = readPowers(dir)
+  const next: Powers = powers.map((p) => (p.adapter === act.adapter && p.proposal === act.proposal && p.state !== 'revoked' ? { ...p, approvalsInARow: change(p.approvalsInARow) } : p))
+  if (JSON.stringify(next) !== JSON.stringify(powers)) writePowers(dir, next)
+}
+
+/** Granted now: a power held by the act's trial, and the trial's file still running with the adapter in what Roman's yes granted. */
+function granted(dir: string, act: Act): boolean {
+  const proposal = readProposals(dir).find((p) => p.id === act.proposal)
+  if (!proposal || !isRunningTrial(proposal.state) || proposal.state === 'dropped' || proposal.state === 'ended' || !(proposal.granted ?? []).includes(act.adapter)) return false
+  return readPowers(dir).some((p) => p.adapter === act.adapter && p.proposal === act.proposal && p.state !== 'revoked')
+}
+
+function readConfigAndZone(dir: string): { withoutAsking: readonly string[]; timezone: string } {
+  const read = (rel: string): unknown => {
+    try {
+      return existsSync(join(dir, rel)) ? JSON.parse(readFileSync(join(dir, rel), 'utf8')) : {}
+    } catch {
+      return null
+    }
+  }
+  const config = MindConfig.safeParse(read('mind/config.json'))
+  const tz = (read('forkling.json') as { timezone?: unknown } | null)?.timezone
+  return { withoutAsking: config.success ? config.data.actsWithoutAsking : [], timezone: typeof tz === 'string' && tz ? tz : 'Europe/Stockholm' }
+}
+
+/** `acts/<id>.json` as it is on disk this moment, or null. Read synchronously, so nothing can run between it and the next write. */
+function readActNow(dir: string, id: string): Act | null {
+  try {
+    const parsed = Act.safeParse(JSON.parse(readFileSync(join(dir, V5_PATHS.act(id)), 'utf8')))
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
+}
+
+/** One queue at a time in this process (safety review of #530). Only the server's loop runs the queue; this guards against overlap. */
+let running = false
+
+/** The lock file for one world, outside the world repo (it is never committed): created with O_EXCL and holding the pid. */
+export const queueLockPath = (dir: string) => join(tmpdir(), `forkling-acts-${createHash('sha256').update(resolve(dir)).digest('hex').slice(0, 16)}.lock`)
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/** Who holds the queue's lock: its pid and how long ago it was taken, for health to show a stuck lock (lane B). */
+export interface QueueBusy {
+  pid: number | null
+  ageSeconds: number | null
+}
+
+/** Takes the lock, or says who holds it. A lock left by a dead process is taken over. */
+function takeLock(path: string, nowMs: number): true | QueueBusy {
+  let holder: QueueBusy = { pid: null, ageSeconds: null }
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      writeFileSync(path, String(process.pid), { flag: 'wx' })
+      return true
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+      const pid = Number(readFileSync(path, 'utf8').trim())
+      let age: number | null = null
+      try {
+        age = Math.max(0, Math.round((nowMs - statSync(path).mtimeMs) / 1000))
+      } catch {
+        age = null
+      }
+      holder = { pid: Number.isInteger(pid) && pid > 0 ? pid : null, ageSeconds: age }
+      if (holder.pid !== null && alive(holder.pid)) return holder
+      rmSync(path, { force: true })
+    }
+  }
+  return holder
+}
+
+/** An error that must end the run, not only this act's step: the commit of `sending` and lane H's crash hook. */
+class Stop extends Error {
+  constructor(readonly inner: unknown) {
+    super('stop')
+  }
+}
+
+/**
+ * The act queue (decided 5.2 to 5.4, 5.7), run by the server's loop on its poll, after the intake. Nothing moves while v5 is off. Powers
+ * are synced first. For each act (a failure in one act's step is noted and the next act goes on):
+ * - `sending` found here means a crash before the result was recorded: `unknown`, never sent again.
+ * - `drafted`: the outbox must still have the act's hash. The second reader reads it beside its trial, once: a passed verdict is saved
+ *   (`checkedSha`) before the issue is opened. A reader that throws fails the act. Returned, it fails with the reader's reason. Passed,
+ *   the act issue is opened (its number saved at once) and locked; no issue is ever adopted by its title. An act with an issue but no passed check never sends.
+ *   For an adapter in `actsWithoutAsking` the issue is the record and the act is approved at once.
+ * - `waiting` and `approved`: the issue counts only when the owner's login opened it and the line right after its first holds this act's
+ *   hash; with no author or body from the client nothing sends. Only the owner's labels count; `no` fails it, no answer holds it. An issue found unlocked is locked again.
+ * - Before sending: the power is still granted (the trial's file still running with the adapter granted), the outbox read once has the
+ *   hash that was shown, v5 is still on and the engine's stop on act tools passes, and the day's limits allow (the adapter's, and the
+ *   frame's 10 across all adapters). The act file is read again just before `sending` is written and committed; then the adapter is
+ *   given the same bytes that were hashed, with its key from the environment. A refusal before sending fails the act; any other throw
+ *   makes it `unknown`. Error text is never written anywhere.
+ */
+export async function runActQueue(d: ActQueueDeps): Promise<{ changed: string[]; problems: string[]; busy?: QueueBusy }> {
+  if (!v5OnIn(d.dir)) return { changed: [], problems: [] }
+  if (running) return { changed: [], problems: [], busy: { pid: process.pid, ageSeconds: null } }
+  running = true
+  const lock = queueLockPath(d.dir)
+  let locked = false
+  try {
+    const took = takeLock(lock, Date.now())
+    if (took !== true) return { changed: [], problems: [], busy: took }
+    locked = true
+    return await runOnce(d)
+  } finally {
+    if (locked) rmSync(lock, { force: true })
+    running = false
+  }
+}
+
+async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: string[] }> {
+  const { dir } = d
+  syncPowersStep(dir, d.nowIso)
+  const { withoutAsking, timezone } = readConfigAndZone(dir)
+  const changed = new Set<string>()
+  const problems: string[] = []
+  /** Every act file that parses. One that does not is left alone and reported once; it never stops the other acts. */
+  const reported = new Set<string>()
+  const readActs = (): Act[] => {
+    const root = join(dir, 'acts')
+    if (!existsSync(root)) return []
+    const out: Act[] = []
+    for (const name of readdirSync(root).filter((n) => n.endsWith('.json')).sort()) {
+      const act = readActNow(dir, name.slice(0, -'.json'.length))
+      if (act && `${act.id}.json` === name) out.push(act)
+      else if (!reported.has(name)) {
+        reported.add(name)
+        problems.push(`acts/${name}: the file cannot be read as an act`)
+      }
+    }
+    return out
+  }
+  const save = (a: Act) => {
+    writeAct(dir, a)
+    changed.add(a.id)
+    return a
+  }
+  /** A comment is the record, not a gate: a failed comment (GitHub down, the daily posting limit) never changes what was done. */
+  const tell = async (issue: number | null, text: string) => {
+    if (issue === null) return
+    try {
+      await d.issues.comment(issue, say(text))
+    } catch {
+      // The act file already holds the outcome.
+    }
+  }
+  /** The outbox read once and checked against the act's hash, or null when it changed or cannot be read safely. */
+  const snapshotFor = (a: Act): OutboxSnapshot | null => {
+    const read = readOutbox(dir, a)
+    return read.ok && hashOf(a, read.snapshot) === a.sha256 ? read.snapshot : null
+  }
+  const outboxChanged = async (a: Act) => {
+    save({ ...a, state: 'failed', reason: 'the outbox changed after it was shown' })
+    updatePowers(dir, a, () => 0)
+    await tell(a.issue, 'This act was not sent: its outbox changed after it was shown here. I will draft a new act, which needs its own yes.')
+  }
+  const dayOf = (a: Act) => a.sendingAt ?? a.results[0]?.at
+  const usedToday = (adapter: string | null) => {
+    const today = localDateIn(timezone, Date.parse(d.nowIso))
+    return readActs().filter((a) => (adapter === null || a.adapter === adapter) && ['sending', 'sent', 'unknown'].includes(a.state) && dayOf(a) !== undefined && localDateIn(timezone, Date.parse(dayOf(a)!)) === today).length
+  }
+
+  /** One act's step. Returns nothing; every outcome is in the act file. */
+  async function step(start: Act): Promise<void> {
+    let act = start
+    if (act.state === 'sending') {
+      save({ ...act, state: 'unknown', reason: NEVER_AGAIN })
+      return
+    }
+    if (!['drafted', 'waiting', 'approved'].includes(act.state)) return
+    const adapter = Object.hasOwn(d.adapters, act.adapter) ? d.adapters[act.adapter] : undefined
+    if (!adapter) {
+      save({ ...act, state: 'failed', reason: cut(`there is no adapter called ${act.adapter}`) })
+      return
+    }
+    const auto = withoutAsking.includes(act.adapter)
+
+    if (act.state === 'drafted') {
+      const snapshot = snapshotFor(act)
+      if (!snapshot) return outboxChanged(act)
+      const proposal = readProposals(dir).find((p) => p.id === act.proposal)
+      // The power before any paid call and before any issue opens.
+      if (!granted(dir, act)) {
+        save({ ...act, state: 'failed', reason: 'the power is no longer granted' })
+        return
+      }
+      if (act.checkedSha !== act.sha256) {
+        // An issue is opened only after a passed check, so an act with an issue and no passed check was not made by this queue.
+        if (act.issue !== null) {
+          save({ ...act, state: 'failed', reason: 'it has an issue but no passed check' })
+          return
+        }
+        if (!proposal) {
+          save({ ...act, state: 'failed', reason: 'its trial is gone' })
+          return
+        }
+        // A paid call is never retried on the next tick (decided 16.6): the try is written first, 24 hours apart and three in all.
+        const tries = act.checkTries ?? []
+        if (tries.length >= CHECK_TRIES) {
+          save({ ...act, state: 'failed', reason: 'the second reader could not read it' })
+          return
+        }
+        const last = tries.length > 0 ? Date.parse(tries[tries.length - 1]!) : Number.NaN
+        if (Number.isFinite(last) && Date.parse(d.nowIso) - last < DAY_MS) return
+        const before = act
+        act = save({ ...act, checkTries: [...tries, d.nowIso] })
+        let review: Awaited<ReturnType<ActReader>>
+        try {
+          review = await d.reader({ act: before, adapter: { id: adapter.id, describe: adapter.describe }, proposal: { title: proposal.title, want: proposal.want, need: proposal.need }, files: snapshot.files })
+        } catch {
+          save({ ...act, state: 'failed', reason: 'the second reader could not read it' })
+          return
+        }
+        // Null: no call was made (no budget, asleep), so it was not a try.
+        if (!review) {
+          save(before)
+          return
+        }
+        if (review.verdict !== 'send') {
+          save({ ...act, state: 'failed', reason: cut(`returned by the second reader: ${review.why}`) })
+          return
+        }
+        act = save({ ...act, checkedSha: act.sha256 })
+      }
+      if (act.issue === null) {
+        if (!proposal) {
+          save({ ...act, state: 'failed', reason: 'its trial is gone' })
+          return
+        }
+        {
+          const linked = snapshot.files.some((f) => !shownInline(snapshot.files).has(f.path))
+          const sha = linked ? (await d.commit(`act: outbox of ${act.id}`)).sha : null
+          const body = issueBody({ act, adapter, title: proposal.title, files: snapshot.files, withoutAsking: auto, sha, repoUrl: d.repoUrl })
+          if (body.length > ISSUE_BODY_MAX) {
+            save({ ...act, state: 'failed', reason: 'the act is too big to show on one issue' })
+            return
+          }
+          const { number } = await d.issues.openIssue({ kind: 'act', title: actIssueTitle(act), body })
+          act = save({ ...act, issue: number })
+        }
+      }
+      await d.issues.lockIssue(act.issue!)
+      act = save({ ...act, state: auto ? 'approved' : 'waiting' })
+    }
+
+    if (act.issue === null) {
+      save({ ...act, state: 'failed', reason: 'it has no issue' })
+      return
+    }
+    if (act.checkedSha !== act.sha256) {
+      save({ ...act, state: 'failed', reason: 'it has an issue but no passed check' })
+      return
+    }
+    // One issue belongs to one act. When two acts claim the same issue, something wrote an act by hand, and neither is sent.
+    if (readActs().some((a) => a.issue === act.issue && a.id !== act.id)) {
+      save({ ...act, state: 'failed', reason: 'its issue belongs to another act' })
+      return
+    }
+    const issue: ActIssue = await d.issues.readIssue(act.issue)
+    if (issue.number !== act.issue) return
+    const shows = issueShows(issue, act, d.owner)
+    if (shows === 'no') {
+      save({ ...act, state: 'failed', reason: 'its issue shows another act' })
+      return
+    }
+    if (shows === 'unknown') return
+    if (!issue.locked) await d.issues.lockIssue(act.issue)
+    const answer = answerOf(issue.labels)
+    if (answer === 'no') {
+      save({ ...act, state: 'failed', reason: 'Roman said no' })
+      updatePowers(dir, act, () => 0)
+      return
+    }
+    const askNow = !withoutAsking.includes(act.adapter)
+    if (askNow && answer !== 'yes') return
+    if (act.state === 'waiting') {
+      // The file again before it is approved: an act changed meanwhile (failed by hand, a new hash) is left as it is now.
+      const now = readActNow(dir, act.id)
+      if (!now || now.state !== 'waiting' || now.sha256 !== act.sha256 || now.issue !== act.issue) return
+      act = save({ ...now, state: 'approved' })
+    }
+    if (act.state !== 'approved') return
+
+    if (!granted(dir, act)) {
+      save({ ...act, state: 'failed', reason: 'the power is no longer granted' })
+      await tell(act.issue, 'This act was not sent: its power is no longer granted.')
+      return
+    }
+    const snapshot = snapshotFor(act)
+    if (!snapshot) return outboxChanged(act)
+    if (usedToday(act.adapter) >= Math.min(adapter.limits.perDay, FRAME_LIMITS.perDay) || usedToday(null) >= FRAME_LIMITS.perDay) return
+    // The switch and the engine's stop on act tools, again, right before sending.
+    if (!v5OnIn(dir)) return
+    try {
+      readTools(dir, { adapters: d.adapters })
+    } catch {
+      return
+    }
+    // The act file again, synchronously, right before `sending`: only an act still approved with the same hash goes on.
+    const now = readActNow(dir, act.id)
+    if (!now || now.state !== 'approved' || now.sha256 !== act.sha256 || now.issue !== act.issue || now.checkedSha !== act.sha256) return
+    // What is sent is `now`, so `now` itself must hash to the bytes read: an act edited on disk with its sha256 left alone never sends.
+    if (hashOf(now, snapshot) !== now.sha256) return outboxChanged(now)
+    act = save({ ...now, state: 'sending', sendingAt: d.nowIso })
+    try {
+      await d.commit(`act: sending ${act.id}`)
+      if (d.afterSendingCommitted) await d.afterSendingCommitted(act)
+    } catch (e) {
+      throw new Stop(e)
+    }
+    let results
+    try {
+      results = await adapter.send(sendableOf(act), snapshot.files, adapterKey(adapter, d.env ?? process.env))
+    } catch (e) {
+      if (e instanceof AdapterRefused) {
+        save({ ...act, state: 'failed', reason: 'the adapter refused it before sending' })
+        await tell(act.issue, 'The adapter refused this act before sending anything. Nothing more is tried for it.')
+      } else {
+        save({ ...act, state: 'unknown', reason: MAYBE_SENT })
+        await tell(act.issue, 'The send broke off, and it may have gone out. It is never sent again.')
+      }
+      return
+    }
+    save({ ...act, state: 'sent', results: results.slice(0, 10) })
+    if (askNow) updatePowers(dir, act, (n) => n + 1)
+    await tell(act.issue, `Sent.\n\n${fenced(results.map((r) => `${r.place}: ${r.address}`).join('\n') || '(no addresses)')}`)
+  }
+
+  for (const act of readActs()) {
+    try {
+      await step(act)
+    } catch (e) {
+      // The commit of `sending` or the crash hook: the run stops, and the act stays `sending` until it is found and made `unknown`.
+      if (e instanceof Stop) throw e.inner
+      // Any other failure (GitHub down, the daily posting limit) leaves this act where it was; the next poll tries again.
+      problems.push(`${act.id}: a step failed and is tried again on the next poll`)
+    }
+  }
+  return { changed: [...changed], problems }
+}

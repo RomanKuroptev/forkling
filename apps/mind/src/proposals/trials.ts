@@ -7,12 +7,12 @@ import { modelFor } from '../budget.ts'
 import { readProjects } from '../builds/projects.ts'
 import { readCredits } from '../credits.ts'
 import { clampText } from '../decision.ts'
-import { markedBody } from '../issues.ts'
+import { bodyOf } from '../issues.ts'
 import { defang } from '../prompts/shared.ts'
 import type { Tick } from '../tick/context.ts'
 import { rememberScored } from '../tick/importance.ts'
 import { readActs } from '../world.ts'
-import { mayTry, pollDue, recordTry, triesSpent, type TryRule } from './quest-mind.ts'
+import { mayTry, pollDue, recordQuestTry, triesSpent, type TryRule } from './quest-mind.ts'
 import { DAY_MS } from './state.ts'
 import { updateProposal } from './steps.ts'
 
@@ -81,7 +81,7 @@ export function trialEvidence(t: Pick<Tick, 'dir' | 'nowMs' | 'today' | 'tz'>, p
   }
   const credits = readCredits(t.dir).filter((c) => c.proposal === p.id && inTrial(c.at))
   const sum = (kind: string) => Math.round(credits.filter((c) => creditKind(c) === kind).reduce((s, c) => s + c.usd, 0) * 100) / 100
-  const roman = p.comments.filter((c) => inTrial(c.at)).map((c) => c.text)
+  const roman = (p.comments ?? []).filter((c) => inTrial(c.at)).map((c) => c.text)
   return { days: Math.max(1, Math.round((t.nowMs - Date.parse(`${from}T00:00:00Z`)) / DAY_MS)), steps, projects, acts, money: { earnedUsd: sum('earned'), spentUsd: sum('spent') }, roman }
 }
 
@@ -138,7 +138,8 @@ export const reviewDue = (p: Proposal, today: string): boolean => (p.state === '
 
 /** The question under the review: what each answer does to the trial and its powers. */
 export function reviewQuestion(p: Proposal): string {
-  const granted = p.grantedNeeds ?? p.needs
+  // Only what Roman's yes granted (lane C's `granted`), never the needs as they stand now.
+  const granted = p.granted ?? []
   const powers = granted.length > 0 ? granted.join(', ') : 'none'
   return `Answer with a label. \`kept\`: the trial and its powers (${powers}) go on ${PROPOSAL_LIMITS.trialDays} more days, then another review. \`dropped\`, or no label in ${PROPOSAL_LIMITS.noAnswerDays} days: it ends and its powers (${powers}) go.`
 }
@@ -152,6 +153,9 @@ export function reviewQuestion(p: Proposal): string {
  */
 export async function trialReviewStep(t: Tick): Promise<void> {
   if (!t.quest || t.asleep) return
+  // Posts are tried at most every 5 minutes, under one poll entry for all trials (`MindState.quest.polls` holds 10).
+  let postDue: boolean | null = null
+  const mayPost = () => (postDue ??= pollDue(t, 'trialpost', POST_RETRY_MS))
   for (const p of t.quest.proposals) {
     if (!reviewDue(p, t.today)) continue
     const evidence = trialEvidence(t, p)
@@ -163,7 +167,7 @@ export async function trialReviewStep(t: Tick): Promise<void> {
       updateProposal(t, { ...p, review })
       t.justNow.push(`My trial "${clampText(p.title, 60)}" reached day ${PROPOSAL_LIMITS.trialDays}. I wrote its review for Roman.`)
     }
-    await postReview(t, { ...p, review }, review)
+    await postReview(t, { ...p, review }, review, mayPost)
   }
 }
 
@@ -172,7 +176,7 @@ async function writeReview(t: Tick, p: Proposal, evidence: TrialEvidence): Promi
   const key = tryKey(p)
   if (triesSpent(t, key, TRIAL_REVIEW_TRIES)) return codeReview()
   if (!mayTry(t, key, TRIAL_REVIEW_TRIES)) return null
-  recordTry(t, key, TRIAL_REVIEW_TRIES)
+  recordQuestTry(t, key, TRIAL_REVIEW_TRIES)
   const result = await t.ask('trialreview', modelFor('trialreview', t.budget, t.credits), buildTrialReviewUser(p, evidence), TrialReviewOutput, TRIAL_REVIEW_MAX_TOKENS)
   const out = result ? TrialReviewOutput.safeParse(result.parsed) : null
   const text = out?.success ? out.data.review.trim().split(/\s+/).slice(0, REVIEW_WORDS + 20).join(' ') : ''
@@ -184,16 +188,18 @@ async function writeReview(t: Tick, p: Proposal, evidence: TrialEvidence): Promi
 }
 
 /** Posts the stored review and its question; only a post that went through moves the trial to `review`. */
-async function postReview(t: Tick, p: Proposal, review: string): Promise<void> {
+async function postReview(t: Tick, p: Proposal, review: string, mayPost: () => boolean): Promise<void> {
   const issues = t.deps.issues
   if (!issues || p.issue === null) {
     t.notes.push(`trialreview ${p.id}: the review waits to be posted (no issue client or no issue)`)
     return
   }
   // A post that failed is tried again at most every 5 minutes, with no new call.
-  if (!pollDue(t, `trialpost:${p.id}`, POST_RETRY_MS)) return
+  if (!mayPost()) return
   try {
-    await issues.comment(p.issue, markedBody([`**Day ${PROPOSAL_LIMITS.trialDays}: the review of my trial "${p.title}".**`, '', review, '', reviewQuestion(p)].join('\n'), `review:${p.id}`))
+    // Code's words as text; the title and the review (a model's words, with code's counts) as code parts, shown raw in a fence.
+    const body = bodyOf([{ text: `**Day ${PROPOSAL_LIMITS.trialDays}: the review of my trial**` }, { code: p.title }, { code: review }, { text: reviewQuestion(p) }], `review:${p.id}`)
+    await issues.comment(p.issue, body)
   } catch (e) {
     t.notes.push(`trialreview ${p.id}: the review could not be posted yet (${clampText(e instanceof Error ? e.message : String(e), 120)}); tried again next tick`)
     return
