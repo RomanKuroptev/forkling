@@ -126,6 +126,8 @@ export const Health = z.object({
       .object({ earnedUsd: z.number().min(0), rentUsd: z.number().min(0), ownUsd: z.number().min(0), giftsUsd: z.number().min(0), spentUsd: z.number().min(0), capRaiseUsd: z.number().min(0) })
       .strict()
       .optional(),
+    /** Under v5 (lane C): the budget journal cannot be trusted, so no model call is made. Absent when all is well. */
+    journal: z.enum(['unreadable', 'unwritable', 'too long']).optional(),
   }),
   openBuild: z.object({ id: z.string(), kind: z.string(), ageHours: z.number().nonnegative() }).nullable(),
   /** `empty` while the account's credit is out and model calls are backing off (Roman, 21 Nov), with when it began and the next try. Absent in older files. */
