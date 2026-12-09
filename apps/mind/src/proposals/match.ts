@@ -31,14 +31,19 @@ function matchable(quote: string): string | null {
 }
 
 const WORD_CHAR = /[\p{L}\p{N}]/u
+const DIGIT = /\p{N}/u
+const SEP = /[.,]/
 
 /** Where the quote stands on its own in normalised text, or -1. */
 function boundedIndex(text: string, q: string): number {
   for (let at = text.indexOf(q); at >= 0; at = text.indexOf(q, at + 1)) {
     const before = at === 0 ? '' : text[at - 1]!
     const after = at + q.length >= text.length ? '' : text[at + q.length]!
-    const edgeStart = !WORD_CHAR.test(q[0]!) || !before || !WORD_CHAR.test(before)
-    const edgeEnd = !WORD_CHAR.test(q.at(-1)!) || !after || !WORD_CHAR.test(after)
+    const after2 = text[at + q.length + 1] ?? ''
+    const before2 = at >= 2 ? text[at - 2]! : ''
+    // A number goes on past "." or "," and a digit: "$0" is not "$0.50", nor "$5" "$5,000".
+    const edgeStart = (!WORD_CHAR.test(q[0]!) || !before || !WORD_CHAR.test(before)) && !(DIGIT.test(q[0]!) && SEP.test(before) && DIGIT.test(before2))
+    const edgeEnd = (!WORD_CHAR.test(q.at(-1)!) || !after || !WORD_CHAR.test(after)) && !(DIGIT.test(q.at(-1)!) && SEP.test(after) && DIGIT.test(after2))
     if (edgeStart && edgeEnd) return at
   }
   return -1
