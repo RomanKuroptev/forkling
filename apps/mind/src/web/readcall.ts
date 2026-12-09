@@ -68,7 +68,7 @@ export async function performRead(deps: ReadDeps, item: Item, options: { choosin
 
   const picture = deps.showPicture === true && item.kind === 'record' ? await pictureOf(deps.fetcher, item) : null
   const system = readSystem(deps.seed, item.open === true)
-  const user = buildReadPrompt({ item, purpose: deps.purpose, interests: deps.interests, withImage: picture !== null })
+  const user = buildReadPrompt({ item, purpose: deps.purpose, interests: deps.interests, withImage: picture !== null, choosing: options.choosing === true })
   const estimate = estimateCallUsd(HAIKU, estimateTokens(system + user) + (picture ? IMAGE_TOKENS * 6 : 0), READ_MAX_TOKENS)
   if (deps.mayCall && !deps.mayCall(estimate)) return { answer: null, souvenir: {}, usd: 0, note: 'over the budget' }
 
@@ -76,7 +76,8 @@ export async function performRead(deps: ReadDeps, item: Item, options: { choosin
     const r = await deps.llm.complete({ kind: 'read', model: HAIKU, system, user, images: picture ? [picture] : [], maxTokens: READ_MAX_TOKENS, effort: 'low', thinking: thinkingFor(HAIKU, 'low'), schema: ReadAnswer })
     const usd = costUsd(HAIKU, r.usage)
     if (!r.parsed) return { answer: null, souvenir: {}, usd, usage: r.usage, note: `no usable answer (stopped: ${r.stopReason ?? 'unknown'})` }
-    return { answer: r.parsed, souvenir: judgeSouvenir(r.parsed, item), usd, usage: r.usage }
+    // A choosing call only picks a page: nothing is kept from a list of results.
+    return { answer: r.parsed, souvenir: options.choosing ? {} : judgeSouvenir(r.parsed, item), usd, usage: r.usage }
   } catch (error) {
     return { answer: null, souvenir: {}, usd: 0, note: `the call failed: ${(error as Error).message}` }
   }

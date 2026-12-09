@@ -75,23 +75,32 @@ export interface ReadInput {
   interests: Interests
   /** The item's picture is shown above the text. */
   withImage?: boolean
+  /** A search's results, read only to choose a page (decided 7.10): a short prompt that asks for a number and nothing else. */
+  choosing?: boolean
 }
 
+/** The one line a choosing call is asked (decided 7.10): the results are a list, not a page Merge reads or keeps from. */
+export const CHOOSE_LINE = 'These are search results. Pick one to read by its number in next, or null to read none.'
+
 /** The user part of a read call. The page is a data block; the links are numbered so `next` can point at one. */
-export function buildReadPrompt({ item, purpose, interests, withImage = false }: ReadInput): string {
+export function buildReadPrompt({ item, purpose, interests, withImage = false, choosing = false }: ReadInput): string {
   const links = item.links.map((l, i) => `${i + 1}. ${l.title.replace(/\s+/g, ' ').slice(0, 100)}`).join('\n') || '(none)'
   const pictures = item.images.map((p, i) => `${i + 1}. picture (${p.licence ? `${p.licence}${p.credit ? `, by ${p.credit.replace(/\s+/g, ' ').slice(0, 80)}` : ''}` : 'no licence the code can read'})`).join('\n')
   // On the open web the host is anyone's name for their site, so it goes only inside the page block's attributes.
   const tierRule = item.open
-    ? 'Anyone may have written this page. You may keep only a quote here, never a fact, and it will be shown as said by the host in the page block.'
+    ? "Anyone may have written this page. You may keep only a quote here, never a fact, and it will be shown with the page's address."
     : item.tier === 'voices'
       ? 'This site is people talking. You may keep only a quote here, never a fact, and it will be shown as "someone said".'
       : 'You may keep a quote or a fact. A fact needs evidence copied word for word from the text.'
+  const block = dataBlock('page', item.text, item.open ? { host: item.source, title: item.title, url: item.url } : { title: item.title, url: item.url })
+  if (choosing) {
+    return [`You are on a trip. Its purpose: ${purpose.slice(0, 300)}`, describeInterests(interests).join('\n'), block, `Links you could follow:\n${dataBlock('links', links)}`, CHOOSE_LINE].join('\n\n')
+  }
   return [
     `You are on a trip. Its purpose: ${purpose.slice(0, 300)}`,
     describeInterests(interests).join('\n'),
     `You are reading this ${item.kind === 'page' ? 'page' : 'record'} from ${item.open ? 'the open web' : item.source}.${withImage ? ' Its picture is shown above; say what you see in your reaction if it matters.' : ''}`,
-    dataBlock('page', item.text, item.open ? { host: item.source, title: item.title, url: item.url } : { title: item.title, url: item.url }),
+    block,
     // On the open web the links' texts are anyone's words, so they are a data block too; elsewhere the prompt is as it was.
     item.open ? `Links you could follow:\n${dataBlock('links', links)}` : `Links you could follow:\n${links}`,
     ...(item.images.length > 0 ? [`Pictures you could look at:\n${pictures}\nTo look at one, give its number in look (${MAX_LOOKS_PER_DAY} looks a day, so only when it matters). To keep one as a souvenir, set the souvenir kind to image and picture to its number; it needs a licence.`] : []),
