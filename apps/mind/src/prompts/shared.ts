@@ -6,7 +6,7 @@ export type ThinkKind = 'morning' | 'decide'
 export const json = (value: unknown) => JSON.stringify(value)
 
 /** Text inside a `<data>` block cannot close it early. */
-export const defang = (text: string) => text.replaceAll('</data', '<\\/data')
+export const defang = (text: string) => text.replace(/<\s*\/\s*data/gi, '<\\/data')
 
 /** What it is into right now: its strongest topics and any obsession, as lines for a prompt. */
 export function describeInterests(interests: Interests): string[] {

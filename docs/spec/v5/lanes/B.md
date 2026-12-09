@@ -8,8 +8,8 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 |---|---|---|---|
 | 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | #516 | merged |
 | 1. The issue client | `claude/v5-B-issues` | #521 | merged |
-| 2. Proposal states and the plan context | `claude/v5-B-states` | | open |
-| 3. The propose step and the map | | | |
+| 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
+| 3. The propose step and the map | `claude/v5-B-propose` | | open, prompt review |
 | 4. The fact check and the second reader | | | |
 | 5. The issue queue | | | |
 | 6. Trials | | | |
@@ -58,6 +58,19 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 
 ## Chosen by lane B
 
+- **After the second review of #543:**
+  - Merge's copy of limit 1 (`CLOSED_FOR_NOW_FOR_MERGE`, in the propose and scout prompts, and in the system prompt with #550) is "No first contact: nothing is sent to anyone who did not open a front door to it." Its parenthesis would name ways to earn (spec section 0, test 2). This is the coordinator's default pending Roman. The second reader keeps the spec's full words.
+  - A map page whose reader throws, or that ends on another site, is a page not read.
+  - `opens` is checked for a human claim.
+  - The quote line asks for at least 3 words.
+
+- **After the review of #543:**
+  - What a call may cite comes in this order: souvenirs first, newest first, then search results (at most 40), then pages only read; 60 in all, 3 lines each. A fact souvenir gives its evidence, never its paraphrase, and an image gives nothing.
+  - The propose and scout prompts quote the limits from `proposals/rules.ts` (spec section 5 and section 0 test 5, tested word for word against the spec).
+  - Why a proposal came back and Roman's comments (the last 5, at most 600 characters each) are data blocks.
+  - On the map: pay is "unknown" without its page, a row that claims to be human is dropped, and a rejected way stays.
+  - The map's page reads count against the day's 15 in `MindState.quest`. Propose, scout and the other quest calls never set `lastThinkAt` or `thinkFailedAt`.
+
 - The registries live in `tick/v5-seams.ts` rather than inline in `tick.ts`. `tick.ts` calls `runV5(t, V5_INTAKE)` and `runV5(t, V5_WORK)`.
 - A user block's tag is lowercase letters and dashes, at most 40 characters. A block with any other tag, or with no lines, is left out.
 - The fact check's reader is `FullPageReader` in `proposals/reader.ts`, with `fakePageReader` for tests. A failed read is a result, not an exception.
@@ -70,6 +83,11 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The day's slots (one proposal and one map revision a day) are counted from the propose steps started today and from the files (a draft or a map written today), whichever is more. This needs no new state.
 - `searchAvailable` is true when `deps.search` is set and fewer than 20 searches are in today's search file. Lane A may narrow it ("search is off").
 - The loop passes its clock to the tick as `deps.clock`. The quest prefixes (`proposals/`, `quest/`, `fieldnotes/`, `acts/`, `outbox/`) count as something Merge made, for the loop's quick commit.
+- What a propose or scout call may cite: the pages behind its souvenirs, the search results of the last 3 days and the pages read on trips in the last 3 days, newest first, at most 60. A fact or a map row at any other address is left out, with a note. A proposal whose main claim cites one is not written.
+- A new proposal's id is the slug of its title, with `-2`, `-3` and so on when the id is taken. An id is never reused.
+- The map's "allows AI" quote is first matched against what Merge already holds (a souvenir, or a search result's cited line). Only otherwise is the page fetched, through the fact check's reader, at most 5 pages per map. A page that is not read gives `found: null` ("page not read").
+- A `needs` entry that is not a known adapter is left out of `needs`, and Merge is told why. Until lane C's adapters land, the only adapters are those in `deps.adapters`.
+- Merge ending its own trial (a propose step on a running trial's id) needs no call: the state becomes `ended`, and the step's reason is the `endReason`.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
 
 ## Schema additions
