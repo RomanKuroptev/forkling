@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Credits, MindConfig, type Credit, type CreditKind } from '@forkling/schema'
 import type { Money } from './budget.ts'
@@ -115,19 +115,25 @@ function writeCreditsAtomic(dir: string, credits: Credit[]): void {
   const checked = Credits.parse({ credits })
   const full = join(dir, CREDITS_PATH)
   mkdirSync(join(dir, 'brain'), { recursive: true })
-  writeFileSync(`${full}.tmp`, `${JSON.stringify(checked, null, 2)}\n`)
-  renameSync(`${full}.tmp`, full)
+  const tmp = `${full}.tmp`
+  let done = false
+  try {
+    writeFileSync(tmp, `${JSON.stringify(checked, null, 2)}\n`)
+    renameSync(tmp, full)
+    done = true
+  } finally {
+    if (!done) rmSync(tmp, { force: true })
+  }
 }
 
 /**
  * The ledger step (decided 6.1 to 6.3), run by the server on its poll, only under v5. It reads the pinned ledger issue and books one
- * credit per comment of Roman's: an edited comment is read again, a deleted one (or one edited into something unreadable) loses its
- * credit, and the credits written by hand before v5 (those without a `comment`) stay. Every other comment is ignored and never passed on.
- * It writes `brain/credits.json`, of which it is the only writer, when something changed, and answers each comment of Roman's once per
- * version, which it knows from the hidden key in its own answers, so it keeps no state of its own.
- *
- * It never loses money it booked by mistake: a credits file it cannot read stops it before anything is written, and an issue with no
- * comment of Roman's while the file holds booked credits (a closed or replaced ledger issue) leaves the file as it is.
+ * credit per comment of Roman's, with the comment's id and the issue's number: an edited comment is read again, and a comment deleted
+ * from that same issue (his only one included), or edited into something unreadable, loses its credit. Credits written by hand before
+ * v5 (those without a `comment`) stay, and so do credits booked on another issue (a closed or replaced ledger issue). Every other
+ * comment is ignored and never passed on. It writes `brain/credits.json`, of which it is the only writer, when something changed, and
+ * answers each comment of Roman's once per version, which it knows from the hidden key in its own answers, so it keeps no state of its
+ * own. A credits file it cannot read stops it before anything is written.
  */
 export async function syncLedger(o: { issues: IssueClient; dir: string }): Promise<{ changed: boolean; credits: Credit[]; replies: number }> {
   if (!('v5' in readMoney(o.dir))) return { changed: false, credits: readCredits(o.dir), replies: 0 }
@@ -135,18 +141,19 @@ export async function syncLedger(o: { issues: IssueClient; dir: string }): Promi
   const { number } = await o.issues.pinned('ledger')
   const issue = await o.issues.readIssue(number)
   const roman = issue.comments.filter(fromRoman)
-  if (roman.length === 0 && before.some((c) => c.comment !== undefined)) return { changed: false, credits: before, replies: 0 }
   const answered = issue.comments.filter(ownAnswer).map((c) => c.body)
 
   const booked: Credit[] = []
   const toAnswer: { c: IssueComment; entry: LedgerEntry | null }[] = []
   for (const c of roman) {
     const entry = parseLedgerComment(c.body)
-    if (entry) booked.push({ at: c.at, usd: entry.usd, source: entry.source, note: entry.note, kind: entry.kind, ...(entry.kind === 'earned' ? { earned: true } : {}), comment: c.id })
+    if (entry) booked.push({ at: c.at, usd: entry.usd, source: entry.source, note: entry.note, kind: entry.kind, ...(entry.kind === 'earned' ? { earned: true } : {}), comment: c.id, issue: number })
     if (!answered.some((body) => body.includes(replyKey(c)))) toAnswer.push({ c, entry })
   }
 
-  const credits = [...before.filter((c) => c.comment === undefined), ...booked.sort((a, b) => a.at.localeCompare(b.at) || a.comment! - b.comment!)]
+  // A booked credit without an issue number was booked on this issue (before the field existed, in this build only).
+  const elsewhere = (c: Credit) => c.comment === undefined || (c.issue !== undefined && c.issue !== number)
+  const credits = [...before.filter(elsewhere), ...booked.sort((a, b) => a.at.localeCompare(b.at) || a.comment! - b.comment!)]
   const changed = JSON.stringify(before) !== JSON.stringify(credits)
   // The credits are written before any answer, so an answer that fails halfway never books twice; the next poll answers the rest.
   if (changed) writeCreditsAtomic(o.dir, credits)

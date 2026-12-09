@@ -56,6 +56,12 @@ export type ProposalHistory = z.infer<typeof ProposalHistory>
 const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length
 const Part = z.string().min(1).max(2000)
 
+/** One of Roman's comments, kept on the proposal: the comment id, when it was made, and his words with quoted lines taken out. */
+export const ProposalComment = z.object({ id: z.number().int().positive(), at: Timestamp, text: z.string().min(1).max(1000) }).strict()
+export type ProposalComment = z.infer<typeof ProposalComment>
+/** A SHA-256 in hex. */
+export const Sha256 = z.string().regex(/^[a-f0-9]{64}$/)
+
 export const Proposal = z
   .object({
     id: ProposalId,
@@ -85,6 +91,12 @@ export const Proposal = z
     /** Why the trial ended (Merge's own end, or no label after the review). */
     endReason: z.string().min(1).max(200).nullable().default(null),
     history: z.array(ProposalHistory).max(30).default([]),
+    /** Roman's own comments on its issue, newest 20, kept as information (decided 3.2.11). Never shown on the site. */
+    comments: z.array(ProposalComment).max(20).default([]),
+    /** The hash of the text sent to Roman (`proposalHash`); his answer counts only while the proposal still has it. */
+    sentHash: Sha256.nullable().default(null),
+    /** The needs as they were when Roman said yes: the powers this trial grants (lane C reads these, not `needs`). */
+    grantedNeeds: z.array(AdapterId).max(2).nullable().default(null),
   })
   .strict()
   .superRefine((p, ctx) => {
@@ -126,11 +138,13 @@ export const ProposalCheck = z
     checkedAt: Timestamp,
     facts: z.array(FactCheck).max(PROPOSAL_LIMITS.facts),
     review: ProposalReview.nullable(),
+    /** The hash of the proposal text that was checked (`proposalHash`): the queue sends only a proposal whose text still has it. */
+    hash: Sha256.optional(),
   })
   .strict()
 export type ProposalCheck = z.infer<typeof ProposalCheck>
 
-const KEYS = ['id', 'title', 'want', 'need', 'risk', 'measure', 'facts', 'needs', 'opens', 'state', 'checks', 'issue', 'createdAt', 'sentAt', 'answeredAt', 'trial', 'review', 'endReason', 'history'] as const
+const KEYS = ['id', 'title', 'want', 'need', 'risk', 'measure', 'facts', 'needs', 'opens', 'state', 'checks', 'issue', 'createdAt', 'sentAt', 'answeredAt', 'trial', 'review', 'endReason', 'history', 'comments', 'sentHash', 'grantedNeeds'] as const
 
 /**
  * The file: front matter of one JSON value per line, then the proposal in words for a person reading the repo. The body is made
