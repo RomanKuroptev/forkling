@@ -2,7 +2,7 @@ import { checkHost, systemResolver, type CheckedAddress, type Resolver } from '.
 import { hostRule, isAllowed, USER_AGENT, type HostRule, type ReadVerb } from './allowlist.ts'
 import { normalHost, openUrlProblem, stripTracking } from './blocklist.ts'
 import { pinnedFetch } from './pinned.ts'
-import { robotsAllows, robotsAllowsOpen, slimRobots } from './robots.ts'
+import { parsedAllows, parsedAllowsOpen, parseRobots, type ParsedRobots } from './robots.ts'
 
 /** The most one response may be, in bytes (spec 6.2). */
 export const MAX_BYTES = 2 * 1024 * 1024
@@ -95,8 +95,9 @@ export interface OpenWeb {
 /** What open fetchers share in one process: each host's last request (so the gap holds across fetchers and ticks) and its robots.txt. */
 export interface SharedWebState {
   lastAt: Map<string, number>
-  robots: Map<string, { txt: string; at: number }>
-  reading: Map<string, Promise<string | null>>
+  /** Each host's robots.txt, parsed once when it is read (only the groups that matter, capped). */
+  robots: Map<string, { parsed: ParsedRobots; at: number }>
+  reading: Map<string, Promise<ParsedRobots | null>>
 }
 
 export function createSharedWebState(): SharedWebState {
@@ -211,7 +212,7 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
   const noRobots = (status: number | undefined) => status === 404 || (open !== undefined && status === 410)
   const keepRobots = (host: string, txt: string) => {
     robots.delete(host)
-    robots.set(host, { txt: slimRobots(txt), at: now() })
+    robots.set(host, { parsed: parseRobots(txt), at: now() })
     while (robots.size > MAX_ROBOTS) robots.delete(robots.keys().next().value!)
   }
 
@@ -235,15 +236,15 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
     }
   }
 
-  /** The host's robots.txt (`''` when it has none), or null when it could not be read. */
-  function robotsOf(host: string): Promise<string | null> {
+  /** The host's robots.txt, parsed (no rules when it has none), or null when it could not be read. */
+  function robotsOf(host: string): Promise<ParsedRobots | null> {
     const kept = robots.get(host)
-    if (kept && now() - kept.at < ROBOTS_MS) return Promise.resolve(kept.txt)
+    if (kept && now() - kept.at < ROBOTS_MS) return Promise.resolve(kept.parsed)
     let pending = reading.get(host)
     if (!pending) {
       pending = get(`https://${host}/robots.txt`, 'text/plain')
-        .then(() => robots.get(host)?.txt ?? null)
-        .catch((error) => (error instanceof WebError && noRobots(error.status) ? '' : null))
+        .then(() => robots.get(host)?.parsed ?? null)
+        .catch((error) => (error instanceof WebError && noRobots(error.status) ? parseRobots('') : null))
         .finally(() => reading.delete(host))
       reading.set(host, pending)
     }
@@ -306,13 +307,13 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
         pin = checked.address
       }
       if (!isRobotsTxt(url)) {
-        const txt = await robotsOf(host)
-        if (txt === null) {
+        const parsed = await robotsOf(host)
+        if (parsed === null) {
           note(url, 'robots-unreachable')
           throw new WebError('robots', `the robots.txt of ${host} could not be read, so ${url} is not read`)
         }
         const u = new URL(url)
-        if (!(open ? robotsAllowsOpen : robotsAllows)(txt, `${u.pathname}${u.search}`)) {
+        if (!(open ? parsedAllowsOpen : parsedAllows)(parsed, `${u.pathname}${u.search}`)) {
           note(url, 'robots-disallowed')
           throw new WebError('robots', `the robots.txt of ${host} does not allow ${u.pathname}`)
         }
