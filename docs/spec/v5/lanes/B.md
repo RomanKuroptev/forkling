@@ -126,6 +126,15 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - Hints are the owner's comments on the issue labelled `hints`, one per comment id. A comment edited later is not read again. They are passed on only while Merge is awake, at most 3 in any 7 days. The answer is cut to its first 60 words. If it cannot be posted, it is not kept, so the plan check asks for it again. A `reply` on `hint:<id>` is routed in `landMindStep` to `t.pendingHint`, and `tick/notes.ts` is unchanged.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
 
+- **Hints, after the review of #549:**
+  - The poll time is in `MindState.quest.polls.hints`.
+  - A hint not yet passed on whose comment is gone is dropped.
+  - The reply call is given Merge's own stream lines since the hint was passed on, as a data block. It may say what it checked only from those lines.
+  - The answer is cut to 60 words and 600 characters, and checked against `Hints`, before it is posted. A post that fails leaves the hint unanswered.
+  - Dates are local.
+  - `HINT_LIMITS.dueHours` is 72 (decided 15.11), and the new `answerChars` is 600.
+  - **Need from lane S's file:** `packages/sim/src/mind-plan.ts:441` still says "waited 48 hours"; it should say 72, or read `HINT_LIMITS.dueHours`. Flagged to the coordinator, not changed here.
+
 ## Schema additions
 
 - `StreamEntry.proposal` (optional, a proposal id): the proposal a v5 step serves (#547).
