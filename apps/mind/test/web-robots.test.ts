@@ -76,10 +76,11 @@ describe('the robots.txt kept in the process', () => {
 })
 
 describe('robots.txt lines (the second review of #519)', () => {
-  it('reads CR-only, CRLF and Unicode line ends as line ends', () => {
+  it('reads CR-only, CRLF and LF as line ends, and nothing else (RFC 9309)', () => {
     expect(robotsAllows('User-agent: *\rDisallow: /\r', '/x')).toBe(false)
     expect(robotsAllows('User-agent: *\r\nDisallow: /a\r\n', '/a')).toBe(false)
-    expect(robotsAllows('User-agent: *\u2028Disallow: /\u2029', '/x')).toBe(false)
+    // U+2028 is not a line end: a Disallow behind it stays inside the user-agent line, so it cannot hide in a later group.
+    expect(slimRobots('User-agent: *\u2028Disallow: /x\nDisallow: /y')).toBe('')
     expect(robotsAllows('User-agent: *\nDisallow: /b # not /x\n', '/x')).toBe(true)
   })
 
