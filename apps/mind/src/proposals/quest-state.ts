@@ -10,6 +10,8 @@ export interface QuestState {
   ways: WaysMap | null
   fieldNotes: FieldNote[]
   hints: Hints
+  /** Set by the queue when this tick could not read Roman's answers: the 7-day clock then waits a tick, so a failure never changes a state. */
+  answersUnread?: boolean
 }
 
 /** The quest's files, or the empty quest with a note when one of them does not fit (the tick goes on; the file is left as it is). */

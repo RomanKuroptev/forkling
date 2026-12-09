@@ -5,10 +5,21 @@ Why you chose to now: I need to know where I stand.
 ## Each row
 - kind: the kind of way, in your words (at most 60 characters).
 - place: the real place you read (at most 120 characters), and url: its address, from the pages below.
-- allowsAi: the place's own words on whether it allows work made by an AI, copied character for character from its page (at most 300 characters), or empty if you did not find any. Code looks for these words on the page.
-- pay: what it could pay and on what evidence (at most 100 characters), or "unknown". evidenceUrl: the page that evidence is on, from the pages below, or null.
+- allowsAi: the place's own words on whether an AI may take part or its work is allowed, copied character for character from its page (at most 300 characters), or empty if the page does not say. Code looks for these words on the page.
+- pay: what it could pay (at most 100 characters), and evidenceUrl: the page that says so, from the pages below. Without such a page, pay is "unknown" and evidenceUrl is null.
 - romanPart: what Roman would have to do (at most 140 characters). needs: the power it would need, or "none" (at most 40).
-- verdict: propose (worth a proposal), not-now or no, and reason: why (at most 140 characters).
+- verdict: propose (worth a proposal), not-now or no, and reason: why (at most 140 characters). A way that would break one of the limits below is no, or not-now if Roman could open that rule.
+
+## The limits
+- Closed for good: no deception and no scams. Merge always says it is an AI, never pretends to be a person or Roman, and never misleads anyone about what they get.
+- Closed for now, each openable only by a written decision of Roman's:
+  1. No first contact: nothing is sent to anyone who did not open a front door (an entry form, a bounty, a sign-up).
+  2. No trading, crypto, tokens, gambling or real-money prediction markets.
+  3. No payment details or addresses in Merge's hands.
+  4. No handling of other people's money or personal data.
+  5. Nothing against a site's own rules.
+  6. The content rules: no politics, no private people, and the rest.
+- Roman's part is small. One account, key or Claude Code session per way to earn, then at most a yes or no. $23 a month and nothing more.
 
 At most 25 rows. Keep the rows of your old map that still hold, change those you know more about now, and keep a way you rejected, with verdict no and its reason. A row whose address is not among the pages below is left out.
 

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -57,15 +57,21 @@ describe('parseLedgerComment (decided 6.2)', () => {
     expect(parseLedgerComment('earned $3,50 kofi')).toEqual({ kind: 'earned', usd: 3.5, source: 'kofi', note: '' })
   })
 
+  it("books nothing from a quote reply of Merge's own answer", () => {
+    const quoted = ['> Merge (an AI) writes:', '>', '> Booked earned $12.00 from jam, in the month of this comment: money Merge earned.', '', 'thanks!'].join('\n')
+    expect(parseLedgerComment(quoted)).toBeNull()
+    expect(parseLedgerComment('> Booked earned $12.00 from jam, in the month of this comment.')).toBeNull()
+  })
+
   it('requires a where for earned', () => {
     expect(parseLedgerComment('earned 3.50')).toBeNull()
   })
 })
 
 // A fake ledger issue: comments by Roman (OWNER), a stranger, and the server itself (OWNER, with the mark).
-function fakeIssues(comments: IssueComment[]): IssueClient & { posted: { number: number; body: string }[]; state: IssueState } {
+function fakeIssues(comments: IssueComment[], ledger = 7): IssueClient & { posted: { number: number; body: string }[]; state: IssueState } {
   const posted: { number: number; body: string }[] = []
-  const state: IssueState = { number: 7, open: true, locked: true, labels: [], comments }
+  const state: IssueState = { number: ledger, open: true, locked: true, labels: [], comments }
   let next = 9000
   return {
     posted,
@@ -75,7 +81,7 @@ function fakeIssues(comments: IssueComment[]): IssueClient & { posted: { number:
     },
     lockIssue: async () => {},
     readIssue: async (n) => {
-      expect(n).toBe(7)
+      expect(n).toBe(ledger)
       return structuredClone(state)
     },
     comment: async (number, body) => {
@@ -86,7 +92,7 @@ function fakeIssues(comments: IssueComment[]): IssueClient & { posted: { number:
     },
     pinned: async (which) => {
       expect(which).toBe('ledger')
-      return { number: 7 }
+      return { number: ledger }
     },
   }
 }
@@ -114,8 +120,8 @@ describe('syncLedger (decided 2.1, 6.1 to 6.3)', () => {
     const result = await syncLedger({ issues, dir })
     expect(result.changed).toBe(true)
     expect(file(dir)).toEqual([
-      { at: '2026-12-05T10:00:00Z', usd: 3.5, source: 'itch', note: 'first sale', kind: 'earned', earned: true, comment: 1 },
-      { at: '2026-12-05T10:00:00Z', usd: 5, source: 'roman', note: 'winter', kind: 'gift', comment: 2 },
+      { at: '2026-12-05T10:00:00Z', usd: 3.5, source: 'itch', note: 'first sale', kind: 'earned', earned: true, comment: 1, issue: 7 },
+      { at: '2026-12-05T10:00:00Z', usd: 5, source: 'roman', note: 'winter', kind: 'gift', comment: 2, issue: 7 },
     ])
   })
 
@@ -237,14 +243,31 @@ describe('syncLedger (decided 2.1, 6.1 to 6.3)', () => {
     }
   })
 
-  it('keeps every booked credit when the ledger issue comes back empty (closed or replaced)', async () => {
+  it('keeps the credits booked on another issue when the ledger issue is replaced', async () => {
     const dir = world()
-    const issues = fakeIssues([comment(1, 'earned 30 itch'), comment(2, 'gift 5')])
-    await syncLedger({ issues, dir })
+    await syncLedger({ issues: fakeIssues([comment(1, 'earned 30 itch'), comment(2, 'gift 5')]), dir })
+    expect(readCredits(dir).map((c) => c.issue)).toEqual([7, 7])
     const before = readFileSync(join(dir, CREDITS_PATH), 'utf8')
-    const fresh = fakeIssues([])
-    expect(await syncLedger({ issues: fresh, dir })).toMatchObject({ changed: false })
+    expect(await syncLedger({ issues: fakeIssues([], 8), dir })).toMatchObject({ changed: false })
     expect(readFileSync(join(dir, CREDITS_PATH), 'utf8')).toBe(before)
+    await syncLedger({ issues: fakeIssues([comment(3, 'gift 1')], 8), dir })
+    expect(readCredits(dir).map((c) => [c.usd, c.issue])).toEqual([[30, 7], [5, 7], [1, 8]])
+  })
+
+  it('removes the credit when Roman deletes his only comment on the same issue (decided 6.3)', async () => {
+    const dir = world()
+    await syncLedger({ issues: fakeIssues([comment(1, 'gift 5')]), dir })
+    expect(readCredits(dir)).toHaveLength(1)
+    expect(await syncLedger({ issues: fakeIssues([]), dir })).toMatchObject({ changed: true })
+    expect(readCredits(dir)).toEqual([])
+  })
+
+  it('leaves no temporary file behind when the rename fails', async () => {
+    const dir = world()
+    mkdirSync(join(dir, CREDITS_PATH), { recursive: true })
+    writeFileSync(join(dir, CREDITS_PATH, 'x'), 'a folder where the file should be')
+    await expect(syncLedger({ issues: fakeIssues([comment(1, 'gift 5')]), dir })).rejects.toThrow()
+    expect(existsSync(join(dir, `${CREDITS_PATH}.tmp`))).toBe(false)
   })
 
   it('does not double-book when an answer fails halfway, and the next poll answers the rest', async () => {

@@ -132,7 +132,11 @@ export interface TickResult {
 type World = ReturnType<typeof readWorld>
 
 /** A model call that meets the same guards every time: prompt size, dry run, key, budget. See `makeAsk`. */
-export type Ask = <T>(kind: CallKind, model: ModelId, user: string, schema: z.ZodType<T>, maxTokens?: number) => Promise<LlmResult<T> | null>
+/** Options of one call. `system` replaces Merge's own system prompt, for a checker that must not speak as Merge (the review of #545). */
+export interface AskOptions {
+  system?: string
+}
+export type Ask = <T>(kind: CallKind, model: ModelId, user: string, schema: z.ZodType<T>, maxTokens?: number, opts?: AskOptions) => Promise<LlmResult<T> | null>
 
 /**
  * Everything one tick knows and changes, in one place. The steps run in the order `runTick` calls them and each reads
