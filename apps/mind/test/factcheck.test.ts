@@ -215,7 +215,7 @@ describe('the check in the tick', () => {
     expect(read().state).toBe('checking')
   })
 
-  it('never repeats a failed second reader on the next tick; tries once more the next day, then returns it without using a check', async () => {
+  it('never repeats a failed second reader on the next tick; tries once more 24 hours later, then returns it without using a check', async () => {
     for (const bad of [{ parsed: null, stopReason: 'refusal' }, { parsed: null, stopReason: 'max_tokens' }, { parsed: { ...review(), facts: [review().facts[0]] }, stopReason: 'end_turn' }]) {
       resetCheckJobs()
       put(proposal())
@@ -230,11 +230,13 @@ describe('the check in the tick', () => {
       await stepAt('2026-12-10T13:30:00Z', llm)
       expect(calls).toBe(1)
       await stepAt('2026-12-10T14:01:00Z', llm)
-      // One try a local day.
+      // One try in 24 hours: not the next morning, a new local day.
       expect(calls).toBe(1)
       await stepAt('2026-12-11T09:00:00Z', llm)
+      expect(calls).toBe(1)
+      await stepAt('2026-12-11T13:01:00Z', llm)
       expect(calls).toBe(2)
-      await stepAt('2026-12-11T10:30:00Z', llm)
+      await stepAt('2026-12-11T15:30:00Z', llm)
       expect(calls).toBe(2)
       expect(read()).toMatchObject({ state: 'returned', checks: 0 })
     }
@@ -268,13 +270,15 @@ describe('the check in the tick', () => {
     await stepAt('2026-12-10T13:10:10Z', llm)
     expect(calls).toBe(1)
     const states: string[] = []
-    for (const day of ['11', '12', '13', '14', '15', '16']) {
-      await stepAt(`2026-12-${day}T09:00:00Z`, llm)
-      await stepAt(`2026-12-${day}T09:00:10Z`, llm)
+    for (let d = 11; d <= 24; d++) {
+      const day = String(d)
+      await stepAt(`2026-12-${day}T14:00:00Z`, llm)
+      await stepAt(`2026-12-${day}T14:00:10Z`, llm)
       states.push(read().state)
       if (read().state === 'returned') put({ ...read(), want: `I want to enter one small game, day ${day}.`, state: 'draft' })
     }
-    expect(states).toEqual(['returned', 'checking', 'returned', 'checking', 'failed', 'failed'])
+    // Each round is two tries, 24 hours apart; a round with nothing usable comes back, and the third closes it.
+    expect(states.filter((x, i) => x !== states[i - 1])).toEqual(['returned', 'checking', 'returned', 'checking', 'failed'])
     expect(calls).toBe(6)
     expect(read().checks).toBe(0)
   })
@@ -310,8 +314,8 @@ describe('the check in the tick', () => {
     await stepAt('2026-12-10T13:00:10Z', reviewer(review(), seen))
     expect(read().state).toBe('checked')
     put({ ...read(), want: 'I want to enter two small games.', state: 'draft' })
-    await stepAt('2026-12-11T09:00:00Z', reviewer(review(), seen))
-    await stepAt('2026-12-11T09:00:10Z', reviewer(review(), seen))
+    await stepAt('2026-12-11T13:01:00Z', reviewer(review(), seen))
+    await stepAt('2026-12-11T13:01:10Z', reviewer(review(), seen))
     expect(seen).toHaveLength(2)
     expect(read()).toMatchObject({ state: 'checked', checks: 2 })
   })

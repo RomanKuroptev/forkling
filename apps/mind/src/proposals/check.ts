@@ -30,10 +30,10 @@ export const RETRY_MS = 3 * 3_600_000
 const EXCERPT_CHARS = 6000
 const REVIEW_MAX_TOKENS = 6000
 /**
- * The second reader: one try a local day. With no usable answer it tries once more (the next day); after two it comes back without
+ * The second reader: one try in 24 hours (and one a local day). With no usable answer it tries once more 24 hours later; after two it comes back without
  * using a check. A round's tries are never cleared by a revision, and the day's count outlives the round.
  */
-export const REVIEW_TRIES: TryRule = { perDay: 1, total: 2, waitMs: 3_600_000 }
+export const REVIEW_TRIES: TryRule = { perDay: 1, total: 2, waitMs: 24 * 3_600_000 }
 /** Rounds that ended with no usable answer: the third closes the proposal as failed. */
 export const UNUSABLE_ROUNDS: TryRule = { perDay: 100, total: 3, waitMs: 0 }
 /** The second reader's own system prompt (the review of #545). */
