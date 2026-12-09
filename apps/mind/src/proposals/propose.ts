@@ -215,6 +215,7 @@ export async function proposeStep(t: Tick): Promise<void> {
   const target = step.targetId?.trim() ?? ''
   if (target === PROPOSE_WAYS) return scout(t, step, index)
   const known = t.quest.proposals.find((p) => p.id === target || p.title.toLowerCase() === target.toLowerCase())
+  if (known?.state === 'review') return tell(t, `I could not end my trial of "${clampText(known.title, 60)}": its review is with Roman, and his label or the 7 days end it.`)
   if (known && isRunningTrial(known.state)) return endTrial(t, known, step)
   return propose(t, step, index, known ?? null)
 }

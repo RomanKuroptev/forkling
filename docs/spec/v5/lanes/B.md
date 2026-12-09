@@ -158,8 +158,19 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - Roman's comments are kept with the time they were made.
 - A label counts only when the owner set it after the proposal was sent (or, for `kept` and `dropped`, after the review). A revision of a proposal Roman has already seen goes onto its issue as a comment, not as a new issue.
 - The issue body opens with what Roman needs to see first: a rule it asks to open, statements no page supports, more than one setup, what it leaves out about his part, a measure that cannot be counted, and facts that could not be checked. Then come the proposal, a mark for each fact, and the second reader's verdict.
+- A step that carries a proposal id writes it in its stream entry's `proposal` field (an optional field added to `StreamEntry`), and the review counts the trial's steps from that field only. The words `(for proposal <id>)` stay in the line for the reader. The evidence is counted by code from the local day the trial started: the steps by verb, its projects' sessions, its acts, the money booked to it, and Roman's comments.
+- **The day-30 review, after the review of #547:**
+  - The review is written with one call. It is tried once a day and three times in all, and each try is booked in `MindState.quest.tries` before the call. After three failures, code writes the review from the evidence alone.
+  - The review is stored on the proposal with the state still `trial` or `kept`. Code's evidence lines are appended to it.
+  - Then it is posted on the issue as a marked comment, with what each label does to the powers by name. Only a post that went through moves the state to `review` and starts the 7 days. A failed post is retried every 5 minutes, with no new call.
+  - A `kept` label clears the review and sets `trial` to today plus 30 days, so the next review comes 30 days later.
+  - Merge cannot end a trial while it is in `review`.
+  - After the merge with #542 and #545: the review's try is booked on disk at once (`recordQuestTry`); the question names only the powers in `granted` (none when absent), never `needs`; the post is built by `bodyOf`, with the title and the review as code parts; failed posts are retried under one poll entry, `trialpost`, for all trials.
+  - **After the second review of #547:** the try is on disk before the call; the review is on the proposal on disk as soon as it is written (`updateProposalNow`), and the `review` state as soon as the post went through, so a later failure never calls or posts again. A review that cannot reach Roman (no issue, no client, a post that keeps failing) ends the trial, and its powers, once its end day plus `noAnswerDays` has passed. The owner's `dropped` on a trial's issue ends it at any poll, in `trial` and `kept` too (a `dropped` newer than the last `kept`), and needs no hash match: stopping is always Roman's. The evidence line reads "steps Merge marked for it". The post's own lines are `fixed` parts.
 
 ## Schema additions
+
+- `StreamEntry.proposal` (optional, a proposal id): the proposal a v5 step serves (#547).
 
 All are optional and additive, so an existing world and the three sample worlds parse unchanged. Lane S is finished, so lane B adds its own fields (the coordinator's word).
 

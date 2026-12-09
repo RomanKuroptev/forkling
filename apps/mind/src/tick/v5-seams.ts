@@ -5,6 +5,7 @@ import { proposalClockStep } from '../proposals/steps.ts'
 import { proposeStep } from '../proposals/propose.ts'
 import { checkStep } from '../proposals/check.ts'
 import { queueStep } from '../proposals/queue.ts'
+import { trialReviewStep } from '../proposals/trials.ts'
 import type { SystemBlock, UserBlock } from '../prompts.ts'
 import type { Tick, TickDeps } from './context.ts'
 
@@ -36,6 +37,8 @@ export const V5_WORK: V5Step[] = [
   proposeStep,
   // Lane B: the fact check: drafts start their page reading, finished readings get the second reader (decided 3.4).
   checkStep,
+  // Lane B: a trial's day-30 review (spec v5 3.5.2), while awake.
+  trialReviewStep,
 ]
 
 /** Blocks for the cached system prompt. Built once per tick from what does not change from tick to tick. */
