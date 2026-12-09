@@ -4,13 +4,13 @@ import { Hint, HINT_LIMITS, hintTarget, Hints, parseHintTarget, type PlanStep } 
 import { clampText } from '../decision.ts'
 import { claimsHuman, wordCount } from '../honesty.ts'
 import { bodyOf, ownerComments } from '../issues.ts'
-import type { IssueClient } from '../issues-types.ts'
 import { defang } from '../prompts/shared.ts'
 import type { UserBlock } from '../prompts.ts'
 import type { Tick } from '../tick/context.ts'
 import { rememberScored } from '../tick/importance.ts'
 import { readStream } from '../stream.ts'
 import { V5_PATHS } from '../world.ts'
+import { writeV5Now } from '../tick/v5-seams.ts'
 import { clearQuestTry, mayTry, pollDue, recordQuestTry, type TryRule } from './quest-mind.ts'
 import { DAY_MS } from './state.ts'
 
@@ -25,10 +25,13 @@ export const HINTS_POLL_MS = 5 * 60_000
 const HINT_TEXT = 500
 const HINT_REPLY_MAX_TOKENS = 1500
 
+/** `mind/hints.json` reaches disk at once (decided 16.6, 16.7): nothing about a hint stays in process memory. */
 const saveHints = (t: Tick, hints: Hint[]) => {
   t.quest!.hints = hints
-  t.v5Writes.push({ path: V5_PATHS.hints, text: `${JSON.stringify(Hints.parse(hints), null, 2)}\n` })
+  writeV5Now(t, { path: V5_PATHS.hints, text: `${JSON.stringify(Hints.parse(hints), null, 2)}\n` })
 }
+/** A failed post of an answer is tried again at most every 5 minutes, with no new call. */
+const ANSWER_POST_MS = 5 * 60_000
 
 /** New hints from the owner's comments: one per comment id, never one of the server's own, kept in the order they were written. */
 export function newHints(known: readonly Hint[], comments: readonly { id: number; at: string; body: string }[]): Hint[] {
@@ -80,6 +83,38 @@ export async function hintsStep(t: Tick): Promise<void> {
     }
   }
   if (changed) saveHints(t, hints)
+  // Answers written but not yet posted (a post failed, or the tick died after the call): only the post is tried again.
+  if (issues && t.quest.hints.some(unposted) && pollDue(t, 'hintpost', ANSWER_POST_MS)) for (const h of t.quest.hints.filter(unposted)) await postAnswer(t, h)
+}
+
+/** An answer Merge wrote that has not reached the issue yet. */
+const unposted = (h: Hint) => h.answer !== null && h.answeredAt === null
+
+/**
+ * Posts a written answer on the hints issue; only a post that went through sets `answeredAt`, written to disk at once. With no issue
+ * client the answer waits, unposted. True when it was posted.
+ */
+async function postAnswer(t: Tick, hint: Hint): Promise<boolean> {
+  const issues = t.deps.issues
+  if (!issues || hint.answer === null) {
+    t.notes.push(`hint ${hint.id}: the answer waits to be posted (no issue client)`)
+    return false
+  }
+  try {
+    const { number } = await issues.pinned('hints')
+    // Code's own lines as fixed parts (a date and words); Roman's hint and the model's answer as code parts, shown raw in a fence.
+    const body = bodyOf([{ fixed: `Answer to the hint of ${localDate(t.tz, Date.parse(hint.at))}. The hint:` }, { code: hint.text }, { fixed: 'My answer:' }, { code: hint.answer }])
+    await issues.comment(number, body)
+  } catch (e) {
+    t.notes.push(`hint ${hint.id}: the answer could not be posted yet (${clampText(e instanceof Error ? e.message : String(e), 120)}); only the post is tried again`)
+    return false
+  }
+  // The fact that it was posted reaches disk at once: a later failure in the tick never posts it again.
+  saveHints(t, t.quest!.hints.map((h) => (h.id === hint.id ? { ...h, answeredAt: t.nowIso } : h)))
+  rememberScored(t, { at: t.nowIso, kind: 'event', text: `I answered Roman's hint: ${clampText(hint.answer, 160)}`, verb: 'reply' }, 'requestAnswered')
+  t.justNow.push(`I answered Roman's hint (${wordCount(hint.answer)} words).`)
+  t.parts.push(`answered hint ${hint.id}`)
+  return true
 }
 
 /**
@@ -168,33 +203,13 @@ export async function hintReplyStep(t: Tick): Promise<void> {
     t.notes.push(`hint ${hint.id}: the answer claimed to be human, so it was not posted`)
     return
   }
-  // Checked against the file's own schema before anything is posted, so a post is never followed by a save that fails.
-  const answered = Hints.safeParse(t.quest.hints.map((h) => (h.id === hint.id ? { ...h, answer, answeredAt: t.nowIso } : h)))
-  if (!answered.success) {
-    t.notes.push(`hint ${hint.id}: the answer does not fit (${clampText(answered.error.issues[0]?.message ?? 'schema', 120)}), so it was not posted`)
+  // Checked against the file's own schema, then kept on disk at once, unposted: a failed post never costs a second call.
+  const written = Hints.safeParse(t.quest.hints.map((h) => (h.id === hint.id ? { ...h, answer, answeredAt: null } : h)))
+  if (!written.success) {
+    t.notes.push(`hint ${hint.id}: the answer does not fit (${clampText(written.error.issues[0]?.message ?? 'schema', 120)}), so it was not kept`)
     return
   }
-  const issues = t.deps.issues
-  if (issues) {
-    try {
-      const { number } = await issues.pinned('hints')
-      // Code's words as text; Roman's hint and the model's answer as code parts, shown raw in a fence.
-      const body = bodyOf([
-        { text: `Answer to the hint of ${localDate(t.tz, Date.parse(hint.at))}. The hint:` },
-        { code: hint.text },
-        { text: 'My answer:' },
-        { code: answer },
-      ])
-      await issues.comment(number, body)
-    } catch (e) {
-      // Kept unanswered, so the plan check asks for it again.
-      t.notes.push(`hint ${hint.id}: the answer could not be posted (${clampText(e instanceof Error ? e.message : String(e), 120)})`)
-      return
-    }
-  }
-  saveHints(t, answered.data)
+  saveHints(t, written.data)
   clearQuestTry(t, key)
-  t.remember.push({ at: t.nowIso, kind: 'event', text: `I answered Roman's hint: ${clampText(answer, 160)}`, verb: 'reply', goalRef: `today:${pending.index}` })
-  t.justNow.push(`I answered Roman's hint (${wordCount(answer)} words).`)
-  t.parts.push(`answered hint ${hint.id}`)
+  await postAnswer(t, written.data.find((h) => h.id === hint.id)!)
 }

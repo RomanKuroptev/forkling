@@ -198,12 +198,51 @@ describe('hints, safely', () => {
     expect(saved()[0]!.answer!.length).toBeLessThanOrEqual(600)
   })
 
-  it('keeps the hint unanswered when the post fails', async () => {
+  it('keeps the answer on disk when the post fails, and retries only the post, with no new call', async () => {
     withHint()
-    const gh = hintsIssue([], true)
-    const t = await reply('I will look at the past winners tomorrow.', gh)
-    expect(saved()[0]!.answer).toBeNull()
-    expect(t.notes.join(' ')).toMatch(/could not be posted/)
+    const seen: LlmRequest<unknown>[] = []
+    const failing = hintsIssue([], true)
+    const t = await reply('I will look at the past winners tomorrow.', failing, seen)
+    expect(saved()[0]).toMatchObject({ answer: 'I will look at the past winners tomorrow.', answeredAt: null })
+    expect(t.notes.join(' ')).toMatch(/could not be posted yet/)
+    // The next poll posts it: still one call.
+    const gh = hintsIssue([])
+    const later = tick('2026-12-15T10:10:00Z', gh.client, answering('another', seen))
+    await hintsStep(later)
+    expect(seen).toHaveLength(1)
+    expect(gh.posted).toHaveLength(1)
+    expect(saved()[0]!.answeredAt).toBe('2026-12-15T10:10:00.000Z')
+    expect(later.justNow.join(' ')).toMatch(/I answered Roman's hint/)
+    // And never again.
+    await hintsStep(tick('2026-12-15T10:20:00Z', gh.client))
+    expect(gh.posted).toHaveLength(1)
+  })
+
+  it('with no issue client, keeps the answer unposted, never as answered', async () => {
+    withHint()
+    const seen: LlmRequest<unknown>[] = []
+    const t = tick('2026-12-15T10:00:00Z', undefined, answering('I will look at the past winners.', seen))
+    await landMindStep(t, { verb: 'reply', targetId: 'hint:11', reason: 'Roman asked.', minutes: 10 }, 0)
+    await hintReplyStep(t)
+    expect(saved()[0]).toMatchObject({ answer: 'I will look at the past winners.', answeredAt: null })
+    expect(t.justNow.join(' ')).not.toMatch(/I answered/)
+  })
+
+  it('a tick that dies after the call or after the post makes no second call and no second post', async () => {
+    withHint()
+    const seen: LlmRequest<unknown>[] = []
+    const gh = hintsIssue([])
+    // The step, with no tick write of its own: the answer and the posted fact are on disk already.
+    const t = tick('2026-12-15T10:00:00Z', gh.client, answering('I will look at the past winners.', seen))
+    await landMindStep(t, { verb: 'reply', targetId: 'hint:11', reason: 'Roman asked.', minutes: 10 }, 0)
+    await hintReplyStep(t)
+    expect(saved()[0]!.answeredAt).not.toBeNull()
+    const again = tick('2026-12-15T10:30:00Z', gh.client, answering('again', seen))
+    await landMindStep(again, { verb: 'reply', targetId: 'hint:11', reason: 'Roman asked.', minutes: 10 }, 0)
+    await hintReplyStep(again)
+    await hintsStep(again)
+    expect(seen).toHaveLength(1)
+    expect(gh.posted).toHaveLength(1)
   })
 
   it('posts the answer raw only inside a fence, and gives the call only what Merge did since', async () => {
