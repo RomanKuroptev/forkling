@@ -37,9 +37,9 @@ export function mapDue(ways: WaysMap | null, proposals: readonly Proposal[]): bo
  * issue queue keeps on the proposal; a proposal with none has had no comment.
  */
 export function romanCommented(p: Proposal): boolean {
-  const comments = (p as Proposal & { comments?: readonly { at: string }[] }).comments ?? []
+  // `at` is when the comment was made, never when it was edited (the review of #542).
   const sent = p.sentAt ? Date.parse(p.sentAt) : null
-  return comments.some((c) => sent === null || Date.parse(c.at) > sent)
+  return (p.comments ?? []).some((c) => sent === null || Date.parse(c.at) > sent)
 }
 
 /** A recent step, as `mind/state.json` keeps them. */

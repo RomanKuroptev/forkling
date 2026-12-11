@@ -7,15 +7,19 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 | Slice | Branch | PR | State |
 |---|---|---|---|
 | 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | #516 | merged |
-| 1. The issue client | `claude/v5-B-issues` | #521 | merged |
+| 1. The issue client | `claude/v5-B-issues` | #521 | merged before its safety review |
+| 1b. The issue client: safety review fixes | `claude/v5-B-issues-safety` | #554 | open, second safety review |
+| 1c. Schema fields for the reviews | `claude/v5-B-schema` | #557 | merged |
 | 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
-| 3. The propose step and the map | `claude/v5-B-propose` | | open, prompt review |
-| 4. The fact check and the second reader | | | |
-| 5. The issue queue | | | |
-| 6. Trials | | | |
-| 7. Field notes | | | |
-| 8. Roman's hints | | | |
-| 9. The purpose in the system prompt | | | |
+| 3. The propose step and the map | `claude/v5-B-propose` | #543 | merged |
+| 4. The fact check and the second reader | `claude/v5-B-check` | #545 | third fixes pushed |
+| 5. The issue queue | `claude/v5-B-queue` | #542 | blocked by review, fixing |
+| 6. Trials and the day-30 review | `claude/v5-B-trials` | #547 | blocked by review, fixing |
+| 7. Field notes | `claude/v5-B-fieldnotes` | #548 | blocked by review, fixing |
+| 8. Roman's hints | `claude/v5-B-hints` | #549 | blocked by review, fixing |
+| 9. The purpose in the system prompt | `claude/v5-B-purpose` | #550 | passed safety; waits for Roman's wording |
+
+Every lane B PR that touches issues, proposal states, a fetch or prompt text is merged by the coordinator after its review, never by the lane.
 
 Slice 2a went first because lanes A, C and F wait on its seams.
 
@@ -64,6 +68,22 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - `opens` is checked for a human claim.
   - The quote line asks for at least 3 words.
 
+- **After the second review of #545:**
+  - What a paid call produced reaches disk at once (decided 16.6, 16.7): `writeV5Now` writes a v5 file mid-tick and queues it, and `writeV5` still reports it as written; `updateProposalNow` does the same for a proposal. The fact check writes its check file and the proposal's new state this way; propose writes the proposal, scout the map.
+  - Every paid quest call books its try with `recordQuestTry`, which writes `mind/state.json` at once (not in a dry run), so a crash or a failed call is never repeated on the next tick. Propose and scout (`OPUS_TRIES`): an hour's wait after a try with nothing usable, at most 3 a day; a usable answer clears it.
+  - The second reader gets one try in 24 hours. Two tries with no usable answer end a round: the proposal comes back without using a check. The third such round closes it as `failed`. A revision clears neither the round's tries nor the day's count.
+  - A match ending (or starting) in a digit does not stand on its own when the page goes on with `.` or `,` and a digit: "$0" is not "$0.50", nor "$5" "$5,000".
+  - "Today's check fetches are used up" is said once a local day.
+  - `MindState.quest.polls` holds at most 10 entries, so polls are never keyed per proposal (flagged for #547's `trialpost:<id>`).
+- **After the review of #545:**
+  - The second reader runs with its own system prompt (`Ask`'s `system` option), not as Merge.
+  - Its try is booked in `MindState.quest.tries` before the call. An unusable answer (refused, cut off, unparsed, a verdict missing for a fact) is tried once more an hour later. After that the proposal comes back without using a check.
+  - The main fact passes only on `yes` with `mainClaimChecked`.
+  - A match must stand on its own (no letter or digit next to it) and is at least 3 words. The excerpt always holds the quote. A page that ends on another host fails its fact.
+  - The day's fetches are booked when a job starts. When too few are left the check waits for the next day; that is not a read error. The retry of an unreadable page is a try in `MindState.quest`, not a phrase in the history.
+  - History and stream reasons are code's own words. The check file carries `hash`.
+  - The check file is in the public repo and may hold the second reader's remarks on tax and payment (`romanPartMissing`, `unsupported`). The site must not show them (decided 10.9); flagged for lane D.
+
 - **After the review of #543:**
   - What a call may cite comes in this order: souvenirs first, newest first, then search results (at most 40), then pages only read; 60 in all, 3 lines each. A fact souvenir gives its evidence, never its paraphrase, and an image gives nothing.
   - The propose and scout prompts quote the limits from `proposals/rules.ts` (spec section 5 and section 0 test 5, tested word for word against the spec).
@@ -88,7 +108,56 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The map's "allows AI" quote is first matched against what Merge already holds (a souvenir, or a search result's cited line). Only otherwise is the page fetched, through the fact check's reader, at most 5 pages per map. A page that is not read gives `found: null` ("page not read").
 - A `needs` entry that is not a known adapter is left out of `needs`, and Merge is told why. Until lane C's adapters land, the only adapters are those in `deps.adapters`.
 - Merge ending its own trial (a propose step on a running trial's id) needs no call: the state becomes `ended`, and the step's reason is the `endReason`.
+- The fact check reads the pages in a job in this process, outside the tick, and keeps the result in memory until a tick takes it. A restart starts the job again. The day's 15 check fetches are counted in the process too, until `MindState.quest` exists. The second reader then runs in a tick, through the budget guard, only while Merge is awake. If Sonnet cannot be afforded, it waits without a call or a note.
+- An unreadable main page is tried again 3 hours later. A second failure sends the proposal back without using a check. Only the three reasons of decided 3.2.2 send a proposal back. The second reader's `verdict` itself is shown to Roman, not acted on.
+- `checks` goes up when a check reaches a verdict. A proposal that comes back on its third check is `failed`.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
+
+- **The issue client after its safety reviews (#554).**
+  - **Bodies are built from parts by `bodyOf`:** the first line is `MERGE_WRITES`, then a blank line, then the parts from line 3 on, then the mark, with an optional hidden marker (`[a-z]+:[a-z0-9:-]{1,80}`, such as `proposal:<id>:<hash>` or `re:<comment id>-<epoch ms>`). A marker that does not fit throws. `markedBody(text)` is `bodyOf([{ text }])`.
+    - `{ text }` is plain text, never Markdown (`defangPosted`): invisible characters are shown as `<U+XXXX>` (`showInvisible`, the one helper); a zero-width joiner goes after every `@` and `#`, inside every `GH-`, and after `github.com/` in links to issues, pull requests, commits and discussions (GitHub's filters run on the rendered text, where backslashes are gone); then every ASCII punctuation character is backslash-escaped, except `&`, `<` and `>`, which become entities. No heading, list, link, image, definition, emphasis, table, fence, task list or hidden comment can form.
+    - `{ code }` is shown raw in a fenced block (info string `text`) whose fence is longer than any backtick run inside, with invisible characters shown.
+    - `{ fixed }` is posted as given, for code-written Markdown only (a heading, a list, lane C's hash line). It may hold only letters, digits, spaces, newlines and `` # - ` . , : ( ) $ % ``, with no `#` before a digit, no `GH-` and no three backticks; `bodyOf` throws otherwise. **Never put model, web or visitor text in a `fixed` part**: only code constants, ids, numbers, dates and hashes. Lane C's act hash line goes on line 3 as a `fixed` part, byte for byte.
+  - **`bodyProblem`** checks the assembled body: fences closed; outside them every ASCII punctuation character escaped, part of `&amp;`, `&lt;` or `&gt;`, or one a fixed part may hold; no invisible character but the defang's joiners; and, with the escapes removed as GitHub renders it, no mention, no `#n`, no `GH-n` and no GitHub reference URL.
+  - Titles are plain text on GitHub: `defangTitle` adds only the joiners and shows invisible characters.
+  - Invisible: `\p{Cf}`, `\p{Cc}` (but newline and tab), `\p{Zl}`, `\p{Zp}`, U+034F, U+115F, U+1160, U+3164, U+FFA0, the variation selectors and the Unicode tags.
+  - **Posting limit:** the day's count is rebuilt from GitHub on the first post of each Stockholm day (local midnight taken at midnight itself, so the days the clocks change are right), from the owner's marked issues and comments made since then. Posts are counted one at a time, so calls during the rebuild wait for it. Past the limit the client throws `PostingLimitReached` and posts nothing. A rate-limit wait is checked before the count.
+  - **Reading:**
+    - Every request has a 30-second timeout.
+    - A list longer than 100 pages throws instead of being read in part.
+    - `readIssue` also gives `author` (`user.login`) and `body`, exactly as GitHub has them now.
+    - Only answer labels must agree between the events and the list.
+  - **`pinned`** adopts only an issue whose author's login is the repo owner's. It runs one lookup at a time per pinned issue.
+  - **`ownerComments`** also drops quotes inside list items.
+- `ownerComments` drops quoted lines (`>`), comments carrying `MERGE_WRITES` or the mark, and comments left empty. GitHub's page on quoting does not say whether "Quote reply" copies the hidden mark, so both rules hold.
+- At most 10 issues and 40 comments a local day (Europe/Stockholm) on the injected clock. The count is in the client, and the callers keep their own limits on disk.
+- On 403 or 429 it waits for `retry-after` (seconds), or until `x-ratelimit-reset` (epoch seconds) when `x-ratelimit-remaining` is 0. Otherwise it waits a minute, doubling to an hour. It never follows a redirect.
+- Every answer is parsed with Zod, and an answer that does not fit throws ("no answer yet").
+- `readIssue` replays `labeled` and `unlabeled` in order over every page and must agree with the issue's labels. A pull request throws.
+- `pinned` searches `state=all` and adopts only an issue the owner opened with a marked body. It reopens a closed one (`PATCH state: open`), locks an unlocked one, and never opens a second.
+- The queue polls every 5 minutes of the loop's clock, and the time of the last poll is kept in `MindState.quest.polls`. It also polls when the clock went back, and when a 7-day limit is due, so the limit never falls on a label it has not read. It runs before the 7-day clock.
+- **After the reviews of #542:**
+  - The body is built by `bodyOf`: code's own lines are `fixed` parts (code constants, ids, numbers and hashes only), and everything a model, a page or the second reader wrote (the title, the four parts, each claim with its page and quote, the second reader's remarks, read errors) is a code part, shown raw in a fence.
+  - Line 3 of every post of a proposal (the issue body or a revision's comment) is code's hash line: "The proposal text has the sha256 `<hash>`." It is worded unlike lane C's act line on purpose.
+  - The body says first, and again in the answer line, what a yes does: "A `yes` starts a 30-day trial and grants: <needs> (or: no powers)."
+  - `no` beats `later` beats `yes`, and `dropped` beats `kept`, whatever the order.
+  - **Sending** needs a check file whose `hash` is the proposal's current hash and code's own outcome of it (`checkOutcome`) to pass. A proposal code passed is always sent: the second reader's `return` alone never holds it back; it is listed at the top of the issue ("The second reader would send this back…", its reasons as a code part). The outcome fails when the main quote was not found or its page not read, when the main claim is not `yes` with `mainClaimChecked`, or when a rule closed for good is broken. A proposal is never sent after a `no`, nor within 14 local days of a `later`.
+  - **The issue:**
+    - The body carries the hidden marker `proposal:<id>:<first 16 of the hash>`.
+    - `findByMarker` reads every issue the owner created, open and closed, every page, whatever its labels now, and adopts only one with no pull request, GitHub's `OWNER` association, the owner's login, a marked body and exactly that marker. A read cut short or failed throws, never "not found". One lookup at a time per marker.
+    - `PostingLimitReached` means not posted yet: the proposal stays `checked` and goes at a later poll.
+    - No server code path sets or removes a label (a test reads every source file for a label endpoint or `DELETE`).
+    - The proposal file is written with `issue`, `state: waiting` and `sentHash` the moment the issue exists, before the lock. A failed lock is retried at the next poll.
+  - **An answer** is applied only when:
+    - the owner opened the issue (`readIssue`'s `authorIsOwner`: the owner's login and GitHub's `OWNER`), and it carries the `proposal` label;
+    - the newest post of this proposal (the body, or a marked comment of the owner's account with its marker) has on line 3 exactly the hash line of `sentHash`;
+    - the proposal's current hash equals `sentHash`.
+    A stranger's issue is never read, whatever it carries.
+  - **A yes** writes `granted` (lane C's field) from the needs of the version Roman saw, once, in the same write that starts the trial; a later answer never changes it, and nothing parsed from a model ever sets it.
+  - **A failure:** one issue that cannot be read is a note, and the rest are read. On that tick the 7-day clock waits (`QuestState.answersUnread`) and nothing is sent.
+  - Roman's comments are kept with the time they were made.
+- A label counts only when the owner set it after the proposal was sent (or, for `kept` and `dropped`, after the review). A revision of a proposal Roman has already seen goes onto its issue as a comment, not as a new issue.
+- The issue body opens with what Roman needs to see first: a rule it asks to open, statements no page supports, more than one setup, what it leaves out about his part, a measure that cannot be counted, and facts that could not be checked. Then come the proposal, a mark for each fact, and the second reader's verdict.
 
 ## Schema additions
 

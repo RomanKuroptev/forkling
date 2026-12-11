@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -159,6 +159,8 @@ describe('the propose step in a tick', () => {
     expect(seen[0]).toMatchObject({ kind: 'scout', model: 'claude-opus-5-5' })
     expect(seen[0]!.tools).toBeUndefined()
     expect(seen[0]!.user).toContain('https://jam.example.org/rules')
+    // On disk before the tick's own write: a later failure never makes the call again.
+    expect(existsSync(join(dir, 'quest/ways.json'))).toBe(true)
     expect(writeV5(t)).toEqual(['quest/ways.json', 'quest/ways.md'])
     const map = WaysMap.parse(JSON.parse(readFileSync(join(dir, 'quest/ways.json'), 'utf8')))
     expect(map.ways[0]!.allowsAi).toEqual({ quote: 'AI-assisted entries are welcome', found: true })
@@ -280,6 +282,27 @@ describe('the review of #543', () => {
       expect(t.mind.thinkFailedAt).toBeUndefined()
       expect(t.mind.lastThinkAt).toBeUndefined()
     }
+  })
+
+  it('books its try on disk before the call; with nothing usable it waits an hour, and makes at most 3 a day', async () => {
+    cpSync(sampleWorldDir('day-7'), dir, { recursive: true, force: true })
+    let calls = 0
+    const llm: LlmClient = { ...noBatch, complete: async () => (calls++, { parsed: null, stopReason: 'refusal' as const, usage: { input: 3000, cacheRead: 0, cacheWrite: 0, output: 10 } }) }
+    const at = async (iso: string) => {
+      const t = createTick(dir, deps(llm, { now: new Date(iso) }))
+      t.pendingPropose = { step: step('ways'), index: 0 }
+      await proposeStep(t)
+      // No tick write: the try must already be on disk.
+      return t
+    }
+    await at('2026-12-16T10:00:00+01:00')
+    expect(JSON.parse(readFileSync(join(dir, 'mind/state.json'), 'utf8')).quest.tries.scout).toMatchObject({ total: 1 })
+    await at('2026-12-16T10:30:00+01:00')
+    expect(calls).toBe(1)
+    for (const h of ['11', '12', '13', '14']) await at(`2026-12-16T${h}:01:00+01:00`)
+    expect(calls).toBe(3)
+    await at('2026-12-17T10:00:00+01:00')
+    expect(calls).toBe(4)
   })
 
   it('refuses a new proposal while one waits for Roman, without a call', async () => {
