@@ -9,8 +9,9 @@ import { quoteOnPage } from './match.ts'
 import { buildProposeUser, buildScoutUser } from './prompts.ts'
 import { knownAddress, questSources, type QuestSource } from './sources.ts'
 import { mapDue, latestTrialEnd, romanCommented } from './state.ts'
-import { updateProposal } from './steps.ts'
-import { useFetch } from './quest-mind.ts'
+import { updateProposal, updateProposalNow } from './steps.ts'
+import { writeV5Now } from '../tick/v5-seams.ts'
+import { clearTry, mayTry, recordQuestTry, useFetch, type TryRule } from './quest-mind.ts'
 import { V5_PATHS } from '../world.ts'
 
 /** What the propose call answers (structured output). Plain strings, checked again by `Proposal` before anything is written. */
@@ -226,6 +227,9 @@ function endTrial(t: Tick, p: Proposal, step: PlanStep): void {
   t.parts.push(`ended trial ${p.id}`)
 }
 
+/** The Opus calls (propose, scout): booked before the call and on disk at once; with no usable answer, an hour's wait and 3 a day. */
+export const OPUS_TRIES: TryRule = { perDay: 3, total: 1000, waitMs: 3_600_000 }
+
 async function propose(t: Tick, step: PlanStep, index: number, known: Proposal | null): Promise<void> {
   const quest = t.quest!
   // The plan check allowed this step when it was made; the state may have moved since (a label, the clock). Check again in code.
@@ -243,9 +247,12 @@ async function propose(t: Tick, step: PlanStep, index: number, known: Proposal |
     map: quest.ways,
     powers,
   })
+  if (!mayTry(t, 'propose', OPUS_TRIES)) return tell(t, 'I did not write the proposal: my last tries gave nothing usable, so I wait a while before the next.')
+  recordQuestTry(t, 'propose', OPUS_TRIES)
   const result = await t.ask('propose', modelFor('propose', t.budget, t.credits), user, ProposeOutput, PROPOSE_MAX_TOKENS)
   if (!result) return
   const out = ProposeOutput.safeParse(result.parsed)
+  if (out.success) clearTry(t, 'propose')
   if (!out.success) {
     t.notes.push(`propose: no usable answer (stopped: ${result.stopReason ?? 'unknown'})`)
     return
@@ -262,7 +269,7 @@ async function propose(t: Tick, step: PlanStep, index: number, known: Proposal |
     return tell(t, `My proposal could not be written down: ${clampText(made.problems[0] ?? 'it did not fit its form', 160)}.`)
   }
   for (const d of made.dropped) t.notes.push(`propose: ${d}`)
-  updateProposal(t, made.proposal)
+  updateProposalNow(t, made.proposal)
   t.remember.push({ at: t.nowIso, kind: 'made', text: `${known ? 'revised' : 'wrote'} the proposal "${made.proposal.title}"`, verb: 'propose', goalRef: `today:${index}` })
   t.justNow.push(`I ${known ? 'revised' : 'wrote'} my proposal "${clampText(made.proposal.title, 60)}". Code checks its facts next.${made.dropped.length > 0 ? ` ${made.dropped.length} part(s) were left out: ${clampText(made.dropped[0]!, 140)}.` : ''}`)
   t.parts.push(`${known ? 'revised' : 'wrote'} proposal ${id}`)
@@ -273,9 +280,12 @@ async function scout(t: Tick, step: PlanStep, index: number): Promise<void> {
   const sources = questSources(t)
   const due = !quest.ways ? 'first' : latestTrialEnd(quest.proposals) !== null && mapDue(quest.ways, quest.proposals) ? 'trial-ended' : null
   const user = buildScoutUser({ reason: step.reason, due, sources, map: quest.ways })
+  if (!mayTry(t, 'scout', OPUS_TRIES)) return tell(t, 'I did not redraw my map: my last tries gave nothing usable, so I wait a while before the next.')
+  recordQuestTry(t, 'scout', OPUS_TRIES)
   const result = await t.ask('scout', modelFor('scout', t.budget, t.credits), user, ScoutOutput, SCOUT_MAX_TOKENS)
   if (!result) return
   const out = ScoutOutput.safeParse(result.parsed)
+  if (out.success) clearTry(t, 'scout')
   if (!out.success) {
     t.notes.push(`scout: no usable answer (stopped: ${result.stopReason ?? 'unknown'})`)
     return
@@ -286,8 +296,8 @@ async function scout(t: Tick, step: PlanStep, index: number): Promise<void> {
   const dropped = made.dropped
   for (const d of dropped) t.notes.push(`scout: ${d}`)
   quest.ways = map
-  t.v5Writes.push({ path: V5_PATHS.ways, text: `${JSON.stringify(map, null, 2)}\n` })
-  t.v5Writes.push({ path: V5_PATHS.waysPage, text: renderWays(map) })
+  writeV5Now(t, { path: V5_PATHS.ways, text: `${JSON.stringify(map, null, 2)}\n` })
+  writeV5Now(t, { path: V5_PATHS.waysPage, text: renderWays(map) })
   const unread = map.ways.filter((w) => w.allowsAi.quote && w.allowsAi.found === null).length
   t.remember.push({ at: t.nowIso, kind: 'made', text: `my map of ways: ${map.ways.length} rows`, verb: 'propose', goalRef: `today:${index}` })
   t.justNow.push(`I wrote my map of ways: ${map.ways.length} rows, ${map.ways.filter((w) => w.verdict === 'propose').length} worth a proposal.${unread > 0 ? ` ${unread} page(s) could not be read to check their words.` : ''}${dropped.length > 0 ? ` ${dropped.length} row(s) were left out.` : ''}`)
