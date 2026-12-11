@@ -1,5 +1,7 @@
 ## The plan
+<data source="plan">
 Make a pool that fills.
+</data>
 
 ## Its files in src/
 - index.html (300 bytes)
