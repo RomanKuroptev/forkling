@@ -92,9 +92,10 @@ export function applyAnswer(p: Proposal, label: { name: string; at: string }, no
     case 'later':
       return { ...withState(p, nowIso, 'later', 'Roman said later'), answeredAt: label.at }
     case 'kept':
-      return { ...withState(p, nowIso, 'kept', 'Roman kept it: another 30 days'), trial: { startedOn: today, endsOn: addDays(today, PROPOSAL_LIMITS.trialDays) } }
+      // The review is cleared: a written review on a running trial means one not yet posted (trials.ts).
+      return { ...withState(p, nowIso, 'kept', 'Roman kept it: another 30 days'), review: null, trial: { startedOn: today, endsOn: addDays(today, PROPOSAL_LIMITS.trialDays) } }
     case 'dropped':
-      return { ...withState(p, nowIso, 'dropped', 'Roman dropped it'), endReason: 'Roman dropped it after the review' }
+      return { ...withState(p, nowIso, 'dropped', 'Roman dropped it'), endReason: p.state === 'review' ? 'Roman dropped it after the review' : 'Roman dropped it during the trial' }
     default:
       return p
   }
@@ -354,19 +355,25 @@ async function readAnswer(t: Tick, issues: IssueClient, p: Proposal): Promise<vo
   const comments = ownerComments(issue).map((c) => ({ id: c.id, at: c.at, text: clampText(c.body.trim(), 1000) })).filter((c) => c.text)
   let next = keepComments(p, comments)
   const since = p.state === 'review' ? (p.history.filter((h) => h.state === 'review').at(-1)?.at ?? null) : p.sentAt
-  // Waiting and review read their labels; every other state that is not a running trial reads only an owner `no` (the second review
-  // of #542: a no set while the proposal was later, checked or being revised closes it).
+  // Waiting and review read their labels; a running trial reads Roman's `dropped` at any poll; every other state reads only an owner
+  // `no` (the second review of #542: a no set while the proposal was later, checked or being revised closes it).
   const ownerNo = isRunningTrial(p.state) ? null : (ownerLabels(issue).find((l) => l.name === 'no') ?? null)
   // A close by the owner decides first: it is newer than any yes it does not yield to (closedAsNo).
   if (closedAsNo(t, next, issue)) return
   // In review, a `dropped` set before the review was posted still counts (the fourth review of #547); a `kept` newer than it still wins.
   const label =
-    p.state === 'review' ? (droppedDuringTrial(issue, p) ?? answerLabel(issue, p.state, since)) : p.state === 'waiting' ? answerLabel(issue, p.state, since) : ownerNo && { name: ownerNo.name, at: ownerNo.at }
+    p.state === 'review'
+      ? (droppedDuringTrial(issue, p) ?? answerLabel(issue, p.state, since))
+      : p.state === 'waiting'
+        ? answerLabel(issue, p.state, since)
+        : p.state === 'trial' || p.state === 'kept'
+          ? droppedDuringTrial(issue, p)
+          : ownerNo && { name: ownerNo.name, at: ownerNo.at }
   // A failed notice is a note: it never makes the issue unread.
   if (!label) await lateYes(t, issues, p, issue).catch((e: unknown) => t.notes.push(`issues: could not tell Roman on #${issue.number} that his yes came late: ${clampText(e instanceof Error ? e.message : String(e), 120)}`))
   if (label) {
     const hash = proposalHash(p)
-    // A yes or a kept binds only the version Roman saw; a no or a later is taken on any version.
+    // A yes or a kept binds only the version Roman saw; ending (`no`, `dropped`) or `later` is taken on any version.
     const binds = label.name === 'yes' || label.name === 'kept'
     if (binds && (!p.sentHash || hash !== p.sentHash || posted !== hashLine(p.sentHash))) {
       // A yes binds only the version Roman saw.

@@ -634,35 +634,38 @@ describe('the queue in the tick', () => {
   })
 })
 
-describe('dropped around the review (the fourth review of #547)', () => {
-  it('a dropped Roman set before the review was posted still ends the trial in review; a kept newer than it still counts', async () => {
+describe("Roman's dropped ends a trial at any poll (the coordinator's decision)", () => {
+  it('ends a running trial and its powers on the owner\'s dropped, not on a stranger\'s', async () => {
     const gh = memoryIssues()
-    put(proposal())
+    put(proposal({ needs: [] }))
     await poll('2026-12-10T12:00:00Z', gh.client)
     gh.label(100, owner('yes', '2026-12-10T12:01:00Z'))
-    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
-    const inReview = (extra: object = {}) =>
-      put({ ...read(), state: 'review', history: [...read().history, { at: '2027-01-09T12:00:00.000Z', state: 'review', reason: 'the review is with Roman' }], ...extra } as Proposal, null)
-    inReview()
-    gh.label(100, owner('dropped', '2027-01-09T11:59:00Z'))
-    await poll('2027-01-09T12:10:00Z', gh.client)
-    expect(read()).toMatchObject({ state: 'dropped' })
+    await poll('2026-12-10T12:05:00Z', gh.client)
+    expect(read().state).toBe('trial')
+    gh.label(100, { name: 'dropped', by: 'stranger', byOwner: false, at: '2026-12-12T09:00:00Z' })
+    await poll('2026-12-12T09:05:00Z', gh.client)
+    expect(read().state).toBe('trial')
+    gh.label(100, owner('dropped', '2026-12-12T10:00:00Z'))
+    await poll('2026-12-12T10:05:00Z', gh.client)
+    expect(read()).toMatchObject({ state: 'dropped', endReason: 'Roman dropped it during the trial' })
   })
-  it('in review, a kept newer than an older dropped counts', async () => {
+
+  it('on a kept trial, a dropped newer than the last kept wins, and an older one does not', async () => {
     const gh = memoryIssues()
     put(proposal())
     await poll('2026-12-10T12:00:00Z', gh.client)
     gh.label(100, owner('yes', '2026-12-10T12:01:00Z'))
-    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
-    put({ ...read(), state: 'review', history: [...read().history, { at: '2027-01-09T12:00:00.000Z', state: 'review', reason: 'the review is with Roman' }] } as Proposal, null)
-    gh.label(100, owner('dropped', '2027-01-09T11:00:00Z'))
-    gh.unlabel(100, 'yes')
-    gh.label(100, owner('kept', '2027-01-09T12:05:00Z'))
-    await poll('2027-01-09T12:10:00Z', gh.client)
+    await poll('2026-12-10T12:05:00Z', gh.client)
+    put({ ...read(), state: 'kept' })
+    gh.label(100, owner('dropped', '2026-12-20T09:00:00Z'))
+    gh.label(100, owner('kept', '2026-12-21T09:00:00Z'))
+    await poll('2026-12-21T09:05:00Z', gh.client)
     expect(read().state).toBe('kept')
+    gh.label(100, owner('dropped', '2026-12-22T09:00:00Z'))
+    await poll('2026-12-22T09:05:00Z', gh.client)
+    expect(read().state).toBe('dropped')
   })
 })
-
 describe('a closed issue (the coordinator\'s rule on #542)', () => {
   it('RACE: a yes set during the tick that posts v2, before its comment, never starts a trial on v2', async () => {
     const gh = memoryIssues()
@@ -806,3 +809,32 @@ describe('a closed issue (the coordinator\'s rule on #542)', () => {
     expect(read().state).toBe('trial')
   })
 })
+describe('dropped around the review (the fourth review of #547)', () => {
+  it('a dropped Roman set before the review was posted still ends the trial in review; a kept newer than it still counts', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('yes', '2026-12-10T12:01:00Z'))
+    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
+    const inReview = (extra: object = {}) =>
+      put({ ...read(), state: 'review', history: [...read().history, { at: '2027-01-09T12:00:00.000Z', state: 'review', reason: 'the review is with Roman' }], ...extra } as Proposal, null)
+    inReview()
+    gh.label(100, owner('dropped', '2027-01-09T11:59:00Z'))
+    await poll('2027-01-09T12:10:00Z', gh.client)
+    expect(read()).toMatchObject({ state: 'dropped' })
+  })
+  it('in review, a kept newer than an older dropped counts', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('yes', '2026-12-10T12:01:00Z'))
+    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
+    put({ ...read(), state: 'review', history: [...read().history, { at: '2027-01-09T12:00:00.000Z', state: 'review', reason: 'the review is with Roman' }] } as Proposal, null)
+    gh.label(100, owner('dropped', '2027-01-09T11:00:00Z'))
+    gh.unlabel(100, 'yes')
+    gh.label(100, owner('kept', '2027-01-09T12:05:00Z'))
+    await poll('2027-01-09T12:10:00Z', gh.client)
+    expect(read().state).toBe('kept')
+  })
+})
+
