@@ -23,7 +23,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The world checks drive Chromium (SwiftShader); same browser and same userns note as ci.yml's browser job.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: pnpm --filter @forkling/qa exec playwright install --with-deps chromium
+      # Microsoft's apt mirror sometimes answers 403 for a while: up to 3 tries, 20 s apart.
+      - run: |
+          for try in 1 2 3; do
+            pnpm --filter @forkling/qa exec playwright install --with-deps chromium && exit 0
+            if [ "$try" -lt 3 ]; then echo "playwright install failed (try $try of 3); waiting 20 s"; sleep 20; fi
+          done
+          exit 1
       - run: pnpm qa fast
       - if: always()
         uses: actions/upload-artifact@v4
@@ -45,7 +51,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: pnpm --filter @forkling/qa exec playwright install --with-deps chromium
+      # Microsoft's apt mirror sometimes answers 403 for a while: up to 3 tries, 20 s apart.
+      - run: |
+          for try in 1 2 3; do
+            pnpm --filter @forkling/qa exec playwright install --with-deps chromium && exit 0
+            if [ "$try" -lt 3 ]; then echo "playwright install failed (try $try of 3); waiting 20 s"; sleep 20; fi
+          done
+          exit 1
       # The planted tests that need the browser (apps/qa/test/browser), skipped in ci.yml's check job where none is installed.
       - run: pnpm vitest run apps/qa/test/browser
         env:
