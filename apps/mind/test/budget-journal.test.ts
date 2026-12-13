@@ -243,7 +243,7 @@ describe('foldBudgetJournal', () => {
     expect('journalProblem' in l).toBe(false)
   })
 
-  describe('an entry for another month than the ledger (the rule: later months roll the ledger forward, earlier months are dropped)', () => {
+  describe('an entry for another month than the ledger (the rule: later months roll the ledger forward, earlier months are booked in the ledger\'s month)', () => {
     it('folds an entry of the next month into that month: the ledger rolls first, the old month goes to history', () => {
       writeFileSync(journalPath(), line(1, call(0.1, '2026-12-31T20:00:00.000Z')) + line(2, call(0.2, '2026-12-31T23:30:00.000Z')))
       // 23:30Z on 31 December is 00:30 on 1 January in Stockholm.
@@ -254,12 +254,22 @@ describe('foldBudgetJournal', () => {
       expect(l.journalN).toBe(2)
     })
 
-    it('drops an entry of a month before the ledger (that month is closed and cannot move this month cap), but counts it as seen', () => {
+    it('books an entry of a month before the ledger in the ledger\'s month: the money was spent, and the closed month cannot take it', () => {
       writeFileSync(journalPath(), line(1, call(5, '2026-11-30T10:00:00.000Z')) + line(2, call(0.2)))
       const l = foldBudgetJournal(dir, ledger({ spentUsd: 1 }), tz)
       expect(l.month).toBe('2026-12')
-      expect(l.spentUsd).toBe(1.2)
+      expect(l.spentUsd).toBe(6.2)
       expect(l.journalN).toBe(2)
+      expect(l.history).toEqual([])
+    })
+
+    it('a call made just before midnight whose line lands after the first tick of the new month read the journal is not lost', () => {
+      // The first January tick read the journal while it was empty and wrote a January budget.json counting nothing.
+      writeFileSync(join(dir, 'brain/budget.json'), JSON.stringify(ledger({ month: '2027-01', spentUsd: 0, journalN: 0, history: [{ month: '2026-12', spentUsd: 3, calls: 1 }] })))
+      writeFileSync(journalPath(), line(1, call(0.4, '2026-12-31T22:59:59.000Z')))
+      const l = readBudgetNow(dir, '2027-01', tz)
+      expect(l.spentUsd).toBe(0.4)
+      expect(l.journalN).toBe(1)
     })
   })
 })

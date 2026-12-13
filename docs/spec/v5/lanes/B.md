@@ -55,9 +55,9 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 8. The actcheck reader is Sonnet from `modelFor('actcheck')`, with no fallback, no tools, the neutral system prompt (not Merge's), and everything in data blocks. A non-empty `unreadable` list, or a missing or unparseable verdict, is a return. It returns `null` only when no call was made.
 9. Error text from the issue client, `commit` or an adapter is never logged where a token could show.
 
-## The budget journal wired into the tick (lane C's nine rules, `claude/v5-B-journal`)
+## The budget journal wired into the tick (lane C's nine rules)
 
-Lane C's nine rules (C.md, "Needs from other lanes") as wired, in order:
+`claude/v5-B-journal` was parked: lane C took the wiring over and merged it in #571 (`claude/v5-C-journal-wiring`). C.md is where the nine rules are kept now; the list below is how lane B had wired them, kept as history. Lane C's nine rules (C.md, "Needs from other lanes") as wired, in order:
 1. `readWorld` reads `brain/budget.json` and folds the journal into it (`foldBudgetJournal`) before anything else; `WorldFiles.budgetOnDisk` keeps the stored ledger. `readWorld` also reads `readMoney` (C.md's swap): `WorldFiles.credits` is `Money`.
 2. `createTick` reads the config first, prunes once right after `readWorld` (a throw is a note, never fatal), and books the server's outside calls with `recordJournaled`. **The field is `Tick.budgetJournal`, not `Tick.journal`:** `journal` is already the day's journal page (context.ts), so C.md's name could not be used; the coordinator was told. It is `{ dir }` under v5 and null with v5 off, and also null in a dry run, which writes nothing.
 3. `ask.ts`, `sleep.ts` and `wander.ts` book each paid call with `recordJournaled(t.budget, call, t.budgetJournal)` straight after it, before anything else.
