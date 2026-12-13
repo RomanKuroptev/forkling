@@ -44,3 +44,7 @@
 - Other jobs at night: expand, found and tinker jobs have no night check of their own (only the session handler has one, under v5). And the build worker takes the oldest job it has a handler for: a session job that waits (`later`) for the morning holds back every later job behind it all night.
 - A session that is stopped by bedtime before its first turn returns `later`. A plan call booked before that (a bedtime that falls between the plan and the first turn) is not returned, because a `later` result books nothing. The window is a few milliseconds.
 - `builds/complete.ts:28` (the full-work worker's calls) builds the system prompt with `buildSystem({ seed, page })`: with v5 on it still says the v4 things. Waiting on lane B's #550, which adds `v5` to `buildSystem`; then pass it there when `config.v5.on`, with a test that v5 off is byte for byte unchanged.
+
+## A fix in the live engine (not behind v5.on)
+
+- `settleJobs` (`tick/jobs.ts`) rebooked old build results once there were more than 100: `mind.jobs.seen` keeps the last 100 ids, but `readResults` reads every `mind/builds/*.result.json` and nothing deletes them. Fixed with a watermark, `mind.jobs.seenUntil` (optional): when ids are cut from `seen`, it becomes the newest `at` among them, and a result with `at` at or before it is seen. A state with no `seenUntil` behaves as before. Limit: a result that arrives with exactly the same `at` as the watermark, and an id not in `seen`, would count as seen (times are in milliseconds, so this needs two results in the same millisecond across the cut).

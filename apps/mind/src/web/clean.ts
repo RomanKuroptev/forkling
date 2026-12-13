@@ -8,7 +8,8 @@ const NAMED: Record<string, string> = {
   lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', eacute: 'é', egrave: 'è', aacute: 'á', oacute: 'ó', uuml: 'ü', ouml: 'ö', auml: 'ä', copy: '©',
 }
 
-function decode(text: string): string {
+/** HTML entities decoded: numeric ones and a few named ones. */
+export function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, code: string) => {
     if (code[0] === '#') {
       const n = code[1] === 'x' || code[1] === 'X' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10)
@@ -23,13 +24,17 @@ function decode(text: string): string {
  * paragraphs kept apart by a blank line. Plain text passes through with only its whitespace tidied.
  */
 export function htmlToText(html: string): string {
-  let s = html
+  const s = html
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<(script|style|noscript|head|nav|footer|svg|form|button|template)\b[\s\S]*?<\/\1\s*>/gi, ' ')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/?(p|div|h[1-6]|li|ul|ol|tr|table|section|article|blockquote|pre|dd|dt|figure|figcaption|header|main)\b[^>]*>/gi, '\n\n')
     .replace(/<[^>]+>/g, '')
-  s = decode(s)
+  return tidyText(decodeEntities(s))
+}
+
+/** Whitespace tidied: paragraphs apart by one blank line, lines trimmed, runs of spaces made one. */
+export function tidyText(s: string): string {
   return s
     .split(/\n{2,}/)
     .map((para) =>
