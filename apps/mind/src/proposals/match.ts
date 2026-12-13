@@ -46,8 +46,8 @@ const NUMBER_CAME_BEFORE = /(?:\p{N}[.,' ]?|(?<![\p{L}\p{N}])[-−])$/u
 /** Before a quote that starts with a number or a currency sign and a digit: the start of a range ("5-10 points", "$5 - $10"). */
 const RANGE_CAME_BEFORE = /\p{N} *- *$/u
 
-/** Where the quote stands on its own in normalised text, or -1. */
-function boundedIndex(text: string, q: string): number {
+/** Where the quote stands on its own in normalised text, or -1. `accept` may refuse a place, and the next one is tried. */
+function boundedIndex(text: string, q: string, accept: (at: number) => boolean = () => true): number {
   const endsInDigit = DIGIT.test(q.at(-1)!)
   const startsWithNumber = DIGIT.test(q[0]!) || (/[.,]/.test(q[0]!) && DIGIT.test(q[1] ?? ''))
   const startsWithAmount = startsWithNumber || (/\p{Sc}/u.test(q[0]!) && DIGIT.test(q[1] ?? ''))
@@ -61,7 +61,7 @@ function boundedIndex(text: string, q: string): number {
     // A number is never cut short: "$0" is not "$0.50", "5" not "5 000 kr", "5k" or "5 million", "1" not "1%".
     const cutNumber = endsInDigit && (NUMBER_GOES_ON.test(rest) || (!q.includes('%') && /^ *%/.test(rest)))
     const edgeEnd = (!WORD_CHAR.test(q.at(-1)!) || !after || !WORD_CHAR.test(after)) && !cutNumber
-    if (edgeStart && edgeEnd) return at
+    if (edgeStart && edgeEnd && accept(at)) return at
   }
   return -1
 }
@@ -70,6 +70,27 @@ function boundedIndex(text: string, q: string): number {
 export function quoteOnPage(quote: string, page: string): boolean {
   const q = matchable(quote)
   return q !== null && boundedIndex(normalizeForMatch(page), q) >= 0
+}
+
+/** A digit, a currency sign or `%`: an amount's character. */
+const AMOUNT_CHAR = /[\p{N}\p{Sc}%]/u
+/** A scale word or abbreviation standing alone ("thousand", "millions", "5k" ends in "k" after a digit, "mkr"). */
+const SCALE_WORD = /^(?:(?:thousand|million|milliard|billion|trillion|miljon|miljard|tusen|lakh|crore)\p{L}*|k|m|b|t|bn|tn|mn|mln|mio|mrd|md|mkr|mnkr|tkr|mdkr|msek|tsek)$/iu
+
+/**
+ * Whether `quote` is in a line Merge holds (a souvenir's words, a quote it read), as `quoteOnPage` says, with one more rule (the
+ * fourth review of #548): a line is a piece of its page, and its edge is not the page's edge, so a number at the line's edge may have
+ * been cut ("earn $5" from "earn $5 000"). A match that touches the start or the end of the line where that edge is a digit, a currency
+ * sign, `%` or a scale word is refused.
+ */
+export function quoteInHeldLine(quote: string, line: string): boolean {
+  const q = matchable(quote)
+  if (q === null) return false
+  const text = normalizeForMatch(line)
+  const words = text.split(' ')
+  const unsafeStart = AMOUNT_CHAR.test(text[0] ?? '') || SCALE_WORD.test(words[0] ?? '')
+  const unsafeEnd = AMOUNT_CHAR.test(text.at(-1) ?? '') || SCALE_WORD.test((words.at(-1) ?? '').replace(/[.,;:!?)]+$/, ''))
+  return boundedIndex(text, q, (at) => !(at === 0 && unsafeStart) && !(at + q.length === text.length && unsafeEnd)) >= 0
 }
 
 /**

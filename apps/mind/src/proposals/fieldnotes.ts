@@ -1,5 +1,7 @@
+import { existsSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { z } from 'zod'
-import { FIELD_NOTE_WORDS, FieldNote, formatFieldNote, PROPOSE_WAYS, type PlanStep, type Proposal, type ProposalCheck, type WaysMap } from '@forkling/schema'
+import { FIELD_NOTE_WORDS, FieldNote, MAX_FIELD_NOTES_PER_WEEK, formatFieldNote, PROPOSE_WAYS, type PlanStep, type Proposal, type ProposalCheck, type WaysMap } from '@forkling/schema'
 import { canSpend, estimateCallUsd, modelFor } from '../budget.ts'
 import { clampText } from '../decision.ts'
 import { claimsHuman, wordCount } from '../honesty.ts'
@@ -7,10 +9,10 @@ import { defang } from '../prompts/shared.ts'
 import type { Tick } from '../tick/context.ts'
 import { readProposalCheck, V5_PATHS } from '../world.ts'
 import { proposalHash } from './hash.ts'
-import { quoteOnPage } from './match.ts'
+import { quoteInHeldLine } from './match.ts'
 import { newProposalId } from './propose.ts'
 import { questSources, type QuestSource } from './sources.ts'
-import { clearQuestTry, clearTry, mayTry, questMind, recordQuestTry, type TryRule } from './quest-mind.ts'
+import { clearQuestTry, clearTry, mayTry, questMind, recordQuestTry, recordTry, type TryRule } from './quest-mind.ts'
 import { questWaits } from './steps.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
 
@@ -66,15 +68,16 @@ export function questEvent(from: string, proposals: readonly Proposal[], ways: W
       ...(p.review ? [`review: ${p.review}`] : []),
       ...(p.endReason ? [`ended: ${p.endReason}`] : []),
     ],
-    sources: foundFacts(p, checkOf(p.id)).map((f) => ({ url: f.url, title: f.claim, lines: [f.quote], from: 'read' as const })),
+    sources: foundFacts(p, checkOf(p.id)).map((f) => ({ url: f.url, title: f.claim, lines: [f.quote], from: 'fact' as const })),
   }
 }
 
 /** The facts whose words the proposal's own check found on their pages. */
 function foundFacts(p: Proposal, check: ProposalCheck | null) {
   if (!check || check.hash !== proposalHash(p)) return []
-  // A fact whose quote was found but that the second reader said it does not support is not a finding to cite (the third review of #548).
-  return p.facts.filter((_, i) => check.facts[i]?.found === true && check.review?.facts[i]?.supports !== 'no')
+  // Only a fact the second reader said the page supports, `yes`: not `partly`, and nothing when there is no review (the fourth review
+  // of #548).
+  return p.facts.filter((_, i) => check.facts[i]?.found === true && check.review?.facts[i]?.supports === 'yes')
 }
 
 const safeCheck = (dir: string) => (id: string): ProposalCheck | null => {
@@ -88,7 +91,20 @@ const safeCheck = (dir: string) => (id: string): ProposalCheck | null => {
 /** Whether a note's source quote is in what Merge holds, word for word: the words it has of that address. */
 export function sourceHeld(source: { url: string; quote: string }, pool: readonly QuestSource[]): boolean {
   const key = (u: string) => u.trim().replace(/#.*$/, '').replace(/\/$/, '')
-  return pool.some((s) => key(s.url) === key(source.url) && s.lines.some((l) => quoteOnPage(source.quote, l)))
+  // A held line is a piece of its page: a number at its edge may be cut, so a match there is refused (the fourth review of #548).
+  return pool.some((s) => key(s.url) === key(source.url) && s.lines.some((l) => quoteInHeldLine(source.quote, l)))
+}
+
+/** The rule on quotes (decided 16.1, the fourth review of #548), word for word in both note prompts. */
+export const QUOTE_RULE = 'A quote shows only that its site says it, never that it is true. A statement that gives what a site says as a fact about the world is unsupported.'
+
+/** The host of an address, for "<host> says"; the address itself when it does not parse. */
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
 }
 
 export function buildFieldNoteUser(i: { from: string; reason: string; event: string[]; pool: readonly QuestSource[] }): string {
@@ -100,6 +116,7 @@ export function buildFieldNoteUser(i: { from: string; reason: string; event: str
     '- It starts from something that happened in your quest (the record below).',
     '- It ends in one finding a stranger would repeat: one sentence.',
     '- Every statement rests on a source: a quote you hold, from the pages below, copied character for character. Code looks for each quote in what you hold; no page is read again.',
+    `- ${QUOTE_RULE} So say who says it ("the jam's rules page says...").`,
     '',
     'Say what really happened, a failure as plainly as a success; no selling and no hype.',
     '',
@@ -118,12 +135,18 @@ export function buildFieldNoteUser(i: { from: string; reason: string; event: str
 
 export function buildNoteCheckUser(note: Pick<FieldNote, 'title' | 'finding' | 'body' | 'sources'>, event: string[], pool: readonly QuestSource[] = []): string {
   const key = (u: string) => u.trim().replace(/#.*$/, '').replace(/\/$/, '')
-  const held = (url: string) => pool.filter((s) => key(s.url) === key(url)).flatMap((s) => s.lines)
+  // A proposal's checked fact is shown as before; every other held line is only what its site says (decided 16.1).
+  const held = (url: string) => pool.filter((s) => key(s.url) === key(url)).flatMap((s) => s.lines.map((l) => ({ line: l, fact: s.from === 'fact' })))
+  const shown = (u: string, h: { line: string; fact: boolean }) => {
+    const quoted = `"${clampText(h.line.replace(/\s+/g, ' '), 300)}"`
+    return h.fact ? `${u} | ${quoted}` : `${u} | ${hostOf(u)} says: ${quoted}`
+  }
   return [
     'You are the second reader of a field note that Merge, an AI, wants to publish. You did not write it. Check its three rules:',
     '- startsFromQuest: does it start from the quest event in the record below?',
     '- oneFinding: does it end in one finding a stranger would repeat?',
     '- unsupported: every statement that neither the record nor a source quote supports. Quote each briefly. When you are not sure a statement is supported, list it as unsupported. A money amount or number that no source or record gives is unsupported. The record supports only what happened in the quest, not facts about the world.',
+    `  ${QUOTE_RULE}`,
     "- verdict: publish only when it starts from the quest, has one finding and every statement is supported; otherwise drop. Also drop it when it says anything about Roman's tax, payment or account details. why: one sentence.",
     '',
     '<data source="note">',
@@ -133,7 +156,7 @@ export function buildNoteCheckUser(note: Pick<FieldNote, 'title' | 'finding' | '
     ...note.sources.map((s) => defang(`${s.url} | "${s.quote}"`)),
     '</data>',
     '<data source="what-merge-holds-of-those-pages">',
-    ...[...new Set(note.sources.map((s) => key(s.url)))].flatMap((u) => held(u).map((l) => defang(`${u} | "${clampText(l.replace(/\s+/g, ' '), 300)}"`))),
+    ...[...new Set(note.sources.map((s) => key(s.url)))].flatMap((u) => held(u).map((h) => defang(shown(u, h)))),
     '</data>',
     '<data source="quest-record">',
     ...event.map((l) => defang(l.replace(/\s+/g, ' '))),
@@ -157,6 +180,13 @@ export const NOTE_PAUSE_MS = 7 * 86_400_000
 /** Every paid note call of a local day, usable or not, under a key of that day that is never cleared: at most 2 a day. */
 export const NOTE_DAY: TryRule = { perDay: 2, total: 2, waitMs: 0 }
 const dayKey = (t: Tick) => `fieldnote:day:${t.today}`
+/**
+ * At least 12 hours between two note write calls, across midnight too (the fourth review of #548), under one key that is never
+ * cleared; it reaches disk with the call's other tries, before the call.
+ */
+export const NOTE_GAP_MS = 12 * 3_600_000
+const NOTE_GAP: TryRule = { perDay: 2, total: Number.MAX_SAFE_INTEGER, waitMs: NOTE_GAP_MS }
+const NOTE_GAP_KEY = 'fieldnote:gap'
 /** One write call per plan step: a step whose call was made never calls again, even after a restart. */
 const STEP_TRIES: TryRule = { perDay: 1, total: 1, waitMs: 0 }
 /** A note's check: one try, then (nothing usable) the note is dropped. */
@@ -198,6 +228,9 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
   if (failed && failed.total >= NOTE_TRIES.total && t.nowMs - Date.parse(failed.lastAt) >= NOTE_PAUSE_MS) clearTry(t, 'fieldnote')
   if (!mayTry(t, 'fieldnote', NOTE_TRIES))
     return tell(t, (questMind(t).tries.fieldnote?.total ?? 0) >= NOTE_TRIES.total ? 'I did not write the field note: my last three tries gave nothing usable, so field notes rest for a week.' : 'I did not write the field note: my last try gave nothing usable, so I wait a day.')
+  // 12 hours between note calls, across midnight too (the fourth review of #548): the day key alone allowed 4 calls in 20 minutes.
+  if (!mayTry(t, NOTE_GAP_KEY, NOTE_GAP)) return tell(t, 'I did not write the field note: my last one was less than 12 hours ago.')
+  recordTry(t, NOTE_GAP_KEY, NOTE_GAP)
   recordQuestTry(t, key, STEP_TRIES)
   recordQuestTry(t, dayKey(t), NOTE_DAY)
   recordQuestTry(t, 'fieldnote', NOTE_TRIES)
@@ -206,7 +239,8 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
   const out = FieldNoteOutput.safeParse(result.parsed)
   if (!out.success) return void t.notes.push(`fieldnote: no usable answer (stopped: ${result.stopReason ?? 'unknown'})`)
   clearQuestTry(t, 'fieldnote')
-  const id = newProposalId(out.data.title || 'field note', t.quest.fieldNotes.map((n) => n.id))
+  // Every note file on disk takes its id, also one that does not parse: a new note never overwrites it (the fourth review of #548).
+  const id = newProposalId(out.data.title || 'field note', [...t.quest.fieldNotes.map((n) => n.id), ...noteFilesOnDisk(t.dir)])
   const sources = out.data.sources.filter((s) => sourceHeld(s, pool)).slice(0, 8)
   const lost = out.data.sources.length - sources.length
   const base = {
@@ -245,12 +279,22 @@ async function checkNote(t: Tick, note: FieldNote, event: string[], pool: readon
     // Code's own words: the checker's text stays out of Merge's memory.
     return drop(!v.startsFromQuest ? 'its check says it does not start from my quest' : !v.oneFinding ? 'its check says it has no single finding' : v.unsupported.length > 0 ? `its check found ${v.unsupported.length} statement(s) no source supports` : 'it did not pass its check')
   }
+  // The 2-in-7-days cap is checked again right before publishing (the fourth review of #548): the plan check counted at plan time.
+  const weekAgo = t.nowMs - 7 * 86_400_000
+  const thisWeek = t.quest!.fieldNotes.filter((n) => n.id !== note.id && n.state === 'published' && n.checkedAt !== null && Date.parse(n.checkedAt) > weekAgo).length
+  if (thisWeek >= MAX_FIELD_NOTES_PER_WEEK) return drop(`${MAX_FIELD_NOTES_PER_WEEK} field notes were already published in the last 7 days`)
   const published = FieldNote.safeParse({ ...note, state: 'published', checkedAt: t.nowIso })
   if (!published.success) return drop(published.error.issues[0]?.message ?? 'it did not fit its form')
   save(t, published.data)
   t.remember.push({ at: t.nowIso, kind: 'made', text: `field note: ${published.data.title}`, verb: 'write', goalRef: `today:${index}` })
   t.justNow.push(`I published a field note: "${published.data.title}". ${published.data.finding}`)
   t.parts.push(`field note ${published.data.id}`)
+}
+
+/** The ids of every `fieldnotes/*.md` on disk, whether or not it parses. */
+function noteFilesOnDisk(dir: string): string[] {
+  const folder = join(dir, 'fieldnotes')
+  return existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)) : []
 }
 
 /** A dropped note is kept as a record when it fits its form; one with no source held is only told. */

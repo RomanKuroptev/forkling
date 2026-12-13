@@ -77,7 +77,8 @@ describe('the third review of #548', () => {
   it('P3: at most 2 note calls a day, also when the calls answer', async () => {
     const seen: LlmRequest<unknown>[] = []
     const llm = seq((r) => (r.kind === 'fieldnote' ? { ...note, title: `Note ${seen.length}` } : drop), seen)
-    for (const [i, at] of ['2026-12-16T08:00:00Z', '2026-12-16T09:00:00Z', '2026-12-16T10:00:00Z', '2026-12-16T11:00:00Z', '2026-12-16T12:00:00Z'].entries())
+    // All on local 16 December, spread so the 12-hour gap (the fourth review of #548) lets two through: the day's key stops the third.
+    for (const [i, at] of ['2026-12-15T23:10:00Z', '2026-12-16T09:00:00Z', '2026-12-16T11:20:00Z', '2026-12-16T12:00:00Z', '2026-12-16T22:00:00Z'].entries())
       await fieldNoteStep(mk(llm, at), step('ways', i))
     expect(seen.filter((r) => r.kind === 'fieldnote')).toHaveLength(2)
     expect(seen.filter((r) => r.kind === 'notecheck').length).toBeLessThanOrEqual(2)
@@ -151,7 +152,8 @@ describe('the third review of #548', () => {
     const check = (supports: 'yes' | 'partly' | 'no') =>
       ProposalCheck.parse({ proposal: p.id, checkedAt: '2026-12-10T12:00:00.000Z', facts: p.facts.map((f) => ({ url: f.url, found: true, readError: null })), review: review(supports), hash: proposalHash(p) })
     expect(questEvent(p.id, t.quest!.proposals, t.quest!.ways, () => check('yes'))!.sources).toHaveLength(p.facts.length)
-    expect(questEvent(p.id, t.quest!.proposals, t.quest!.ways, () => check('partly'))!.sources).toHaveLength(p.facts.length)
+    // Only `yes` counts since the fourth review of #548.
+    expect(questEvent(p.id, t.quest!.proposals, t.quest!.ways, () => check('partly'))!.sources).toHaveLength(0)
     expect(questEvent(p.id, t.quest!.proposals, t.quest!.ways, () => check('no'))!.sources).toEqual([])
   })
 })

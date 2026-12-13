@@ -86,6 +86,8 @@ describe('the map from the scout (decided 4.1.4)', () => {
   const row = (over: Partial<ScoutOutput['ways'][number]> = {}): ScoutOutput['ways'][number] => ({ kind: 'Small game jams', place: 'Pocket Jam', url: 'https://jam.example.org/rules', allowsAi: 'AI-assisted entries are welcome', pay: 'unknown', evidenceUrl: null, romanPart: 'An account.', needs: 'none', verdict: 'propose', reason: 'It welcomes my kind.', ...over })
   it('checks each "allows AI" quote: in what it has, then on the page, and "page not read" when it cannot', async () => {
     const reader = fakePageReader({ 'https://tiny.example.org/about': 'We take work made with any tools, AI included.' })
+    // A page's own words that Merge holds (a souvenir) count; a search result's snippet does not (below).
+    const held: QuestSource[] = [{ ...sources[0]!, from: 'souvenir' }, sources[1]!]
     const { map, dropped } = await mapFrom(
       {
         ways: [
@@ -96,7 +98,7 @@ describe('the map from the scout (decided 4.1.4)', () => {
         ],
       },
       '2026-12-10T13:00:00.000Z',
-      sources,
+      held,
       async (url) => {
         const r = await reader.readFull(url)
         return r.ok ? r.text : null
@@ -109,8 +111,11 @@ describe('the map from the scout (decided 4.1.4)', () => {
     ])
     expect(dropped).toHaveLength(1)
     expect(reader.reads).toEqual(['https://tiny.example.org/about', 'https://tiny.example.org/about'])
-    const unread = await mapFrom({ ways: [row({ url: 'https://tiny.example.org/about', allowsAi: 'a quote it cannot check' })] }, '2026-12-10T13:00:00.000Z', sources, null)
+    const unread = await mapFrom({ ways: [row({ url: 'https://tiny.example.org/about', allowsAi: 'a quote it cannot check' })] }, '2026-12-10T13:00:00.000Z', held, null)
     expect(unread.map.ways[0]!.allowsAi.found).toBeNull()
+    // A search result's snippet is the search engine's words: the quote in it is not "found" without the page (the fourth review of #548).
+    const snippetOnly = await mapFrom({ ways: [row()] }, '2026-12-10T13:00:00.000Z', sources, null)
+    expect(snippetOnly.map.ways[0]!.allowsAi.found).toBeNull()
     expect(() => WaysMap.parse(map)).not.toThrow()
   })
 })
@@ -152,7 +157,9 @@ const step = (targetId: string): PlanStep => ({ verb: 'propose', targetId, reaso
 describe('the propose step in a tick', () => {
   it('writes the map from one scout call on Opus, its rows checked', async () => {
     const seen: LlmRequest<unknown>[] = []
-    const t = createTick(dir, deps(answering({ ways: [{ kind: 'Small game jams', place: 'Pocket Jam', url: 'https://jam.example.org/rules', allowsAi: 'AI-assisted entries are welcome', pay: 'unknown', evidenceUrl: null, romanPart: 'An account.', needs: 'none', verdict: 'propose', reason: 'It welcomes my kind.' }] }, seen)))
+    // The jam is known only from a search result, so its page is read to check the quote (the fourth review of #548).
+    const pageReader = fakePageReader({ 'https://jam.example.org/rules': 'AI-assisted entries are welcome if you say so on the page.' })
+    const t = createTick(dir, deps(answering({ ways: [{ kind: 'Small game jams', place: 'Pocket Jam', url: 'https://jam.example.org/rules', allowsAi: 'AI-assisted entries are welcome', pay: 'unknown', evidenceUrl: null, romanPart: 'An account.', needs: 'none', verdict: 'propose', reason: 'It welcomes my kind.' }] }, seen), { pageReader }))
     t.pendingPropose = { step: step('ways'), index: 0 }
     await proposeStep(t)
     expect(seen).toHaveLength(1)

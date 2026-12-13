@@ -5,6 +5,7 @@ Three rules, checked before it is published:
 - It starts from something that happened in your quest (the record below).
 - It ends in one finding a stranger would repeat: one sentence.
 - Every statement rests on a source: a quote you hold, from the pages below, copied character for character. Code looks for each quote in what you hold; no page is read again.
+- A quote shows only that its site says it, never that it is true. A statement that gives what a site says as a fact about the world is unsupported. So say who says it ("the jam's rules page says...").
 
 Say what really happened, a failure as plainly as a success; no selling and no hype.
 
