@@ -301,13 +301,16 @@ async function lateYes(t: Tick, issues: IssueClient, p: Proposal, issue: IssueSt
 
 /**
  * An issue the owner closed counts as `no` (the coordinator's rule on #542's second review) for a proposal that is waiting or later
- * and carries no owner `yes`, `no` or `later` set since it was sent. Closed by anyone else it changes nothing and is noted; a closed
+ * and carries no owner `yes` or `no` set since it was sent, when the close is newer than any owner `later`. Closed by anyone else it changes nothing and is noted; a closed
  * issue under a running trial changes nothing (Roman uses `dropped`). True when it closed the proposal.
  */
 function closedAsNo(t: Tick, p: Proposal, issue: IssueState): boolean {
   if (issue.open || (p.state !== 'waiting' && p.state !== 'later')) return false
   const after = p.sentAt ? Date.parse(p.sentAt) : -Infinity
-  if (ownerLabels(issue).some((l) => ['yes', 'no', 'later'].includes(l.name) && Date.parse(l.at) > after)) return false
+  const labels = ownerLabels(issue)
+  if (labels.some((l) => (l.name === 'yes' || l.name === 'no') && Date.parse(l.at) > after)) return false
+  // A close newer than Roman's own `later` counts (he said later, then decided he was done); an older one does not.
+  if (issue.closedBy && labels.some((l) => l.name === 'later' && Date.parse(l.at) >= Date.parse(issue.closedBy!.at))) return false
   if (!issue.closedBy?.byOwner) {
     t.notes.push(`issues: #${issue.number} (${p.id}) is closed, not by the owner${issue.closedBy ? '' : ' as far as its events say'}; nothing changes`)
     return false

@@ -1,6 +1,7 @@
 import { QuestMindState, type QuestTry } from '@forkling/schema'
 import type { Tick } from '../tick/context.ts'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { renameOver } from './rename.ts'
 import { dirname, join } from 'node:path'
 import { localDate } from '@forkling/sim'
 
@@ -115,7 +116,7 @@ export function writeQuestNow(t: Pick<Tick, 'mind' | 'dir' | 'deps' | 'config'>)
   let done = false
   try {
     writeFileSync(tmp, text)
-    renameSync(tmp, full)
+    renameOver(tmp, full)
     done = true
   } finally {
     if (!done) rmSync(tmp, { force: true })
