@@ -107,6 +107,13 @@ describe('field notes and hints', () => {
 })
 
 describe('what time alone does (decided 3.2.7, 3.2.9)', () => {
+  it('counts a review with no review entry in its history as due now (the fourth review of #547)', () => {
+    const lost = proposal({ state: 'review', sentAt: '2026-12-01T10:00:00Z', issue: 4, trial: { startedOn: '2026-12-01', endsOn: '2026-12-31' }, history: [] } as never)
+    const now = Date.parse('2027-01-02T10:00:00Z')
+    const change = clockChange(lost, now)
+    expect(change?.proposal).toMatchObject({ state: 'ended' })
+    expect(change?.proposal.history.at(-1)!.at).toBe('2027-01-02T10:00:00.000Z')
+  })
   it('treats a proposal with no label after 7 days as later, from the day the 7 days ran out', () => {
     const waiting = proposal({ state: 'waiting', sentAt: '2026-12-01T10:00:00Z', issue: 4 })
     expect(clockChange(waiting, Date.parse('2026-12-08T09:59:00Z'))).toBeNull()

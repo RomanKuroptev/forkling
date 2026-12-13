@@ -13,6 +13,7 @@ import type { Tick } from '../tick/context.ts'
 import { rememberScored } from '../tick/importance.ts'
 import { readActs } from '../world.ts'
 import { mayTry, pollDue, recordQuestTry, triesSpent, type TryRule } from './quest-mind.ts'
+import { applyAnswer, droppedDuringTrial } from './queue.ts'
 import { DAY_MS } from './state.ts'
 import { questWaits, updateProposalNow } from './steps.ts'
 
@@ -212,16 +213,26 @@ async function postReview(t: Tick, p: Proposal, review: string, mayPost: () => b
   }
   // A post that failed is tried again at most every 5 minutes, with no new call.
   if (!mayPost()) return
+  let dropped: { name: string; at: string } | null = null
   try {
     // Code's own lines as fixed parts; the title and the review (a model's words, with code's counts) as code parts, shown raw in a fence.
     const marker = reviewMarker(p)
     const body = bodyOf([{ fixed: `### Day ${PROPOSAL_LIMITS.trialDays}: the review of my trial` }, { code: p.title }, { code: review }, { fixed: reviewQuestion(p) }], marker)
     // A post that went through but whose answer was lost is adopted, never posted twice: this cycle's marker is looked for first.
     const onIssue = await issues.readIssue(p.issue)
+    // Roman dropped it before the review went up (the fourth review of #547): the trial ends now, and nothing is posted.
+    dropped = droppedDuringTrial(onIssue, p)
     const posted = onIssue.comments.some((c) => c.authorAssociation === 'OWNER' && isMarkedBody(c.body) && bodyMarker(c.body) === marker)
-    if (!posted) await issues.comment(p.issue, body)
+    if (!dropped && !posted) await issues.comment(p.issue, body)
   } catch (e) {
     t.notes.push(`trialreview ${p.id}: the review could not be posted yet (${clampText(e instanceof Error ? e.message : String(e), 120)}); tried again next tick`)
+    return
+  }
+  if (dropped) {
+    updateProposalNow(t, applyAnswer(p, dropped, t.nowIso, t.today))
+    rememberScored(t, { at: t.nowIso, kind: 'event', text: `Roman dropped my trial "${clampText(p.title, 60)}" before its review went up; its powers end.`, verb: 'propose' }, 'requestAnswered')
+    t.justNow.push(`Roman dropped my trial "${clampText(p.title, 60)}". Its powers end.`)
+    t.parts.push(`Roman: dropped on ${p.id}`)
     return
   }
   // The fact that it was posted reaches disk at once: a later failure in the tick never posts it again.
