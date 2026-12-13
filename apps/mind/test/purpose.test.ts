@@ -11,6 +11,8 @@ import { buildReviewUser } from '../src/proposals/check.ts'
 import { buildTrialReviewUser } from '../src/proposals/trials.ts'
 import { buildFieldNoteUser, buildNoteCheckUser } from '../src/proposals/fieldnotes.ts'
 import { buildHintReplyUser, hintsBlock } from '../src/proposals/hints.ts'
+import { ACTCHECK_SYSTEM, buildActCheckUser, shownFiles } from '../src/proposals/actcheck.ts'
+import { actOfferLine } from '../src/proposals/actdraft.ts'
 import type { TickDeps } from '../src/tick/context.ts'
 import { sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -109,8 +111,8 @@ describe('no v5 prompt names a way to earn (one word list, ways-to-earn.ts)', ()
   })
   const hint = Hint.parse({ id: 11, at: '2026-12-14T19:00:00Z', text: 'A thought.', passedAt: '2026-12-15T08:00:00Z' })
   const note = { title: 't', finding: 'f', body: 'b', sources: [{ url: 'https://a.example/page', quote: 'a thing the page says' }] }
-  // The second reader of a proposal keeps limit 1 of spec v5 section 5 in full, with its examples (rules.ts: "The second reader keeps
-  // the full words"); it is not Merge. Reported in the review of #550's update; Roman decides.
+  // The second readers (of a proposal and of an act) keep limit 1 of spec v5 section 5 in full, with its examples, in one wording
+  // (rules.ts: "The second reader keeps the full words"); they are not Merge. Reported in the review of #550's update; Roman decides.
   const SECOND_READER_LIMIT_1 = 'a front door (an entry form, a bounty, a sign-up)'
   const CLOSED_RULE_2 = 'real-money prediction markets'
   const prompts: [string, string, string[]][] = [
@@ -122,6 +124,12 @@ describe('no v5 prompt names a way to earn (one word list, ways-to-earn.ts)', ()
     ['field note', buildFieldNoteUser({ from: 'ways', reason: 'r', event: ['e'], pool: [] }), []],
     ['note check', buildNoteCheckUser(note, ['e'], []), []],
     ['hint reply', buildHintReplyUser(hint, 'r', []), []],
+    ['act check (second reader)', [ACTCHECK_SYSTEM, buildActCheckUser({ act: { targets: [{ place: 'p', text: 't' }], link: null, files: ['projects/a/b.txt'] }, adapter: { id: 'x', describe: 'd' }, proposal: { title: 't', want: 'w', need: 'n' }, facts: [{ claim: 'c', url: 'https://a.example/page', quote: 'q' }], files: shownFiles([{ path: 'projects/a/b.txt', bytes: new TextEncoder().encode('b') }]) })].join('\n'), [SECOND_READER_LIMIT_1]],
+    ...([[true], [false], [true, false], [false, false]] as const).map((asks): [string, string, string[]] => [
+      `act line (${asks.join(', ')})`,
+      actOfferLine({ proposal: 'p', adapters: asks.map((a, i) => ({ id: `x${i}` as never, describe: 'd', asks: a })) }),
+      [],
+    ]),
     ['hints block', describeV5Blocks([hintsBlock({ quest: { hints: [hint] }, thinkKind: 'decide', tz: 'Europe/Stockholm', mind: {} } as never)!]).join('\n'), []],
   ]
   for (const [name, text, allowed] of prompts) it(name, () => expect(waysToEarnIn(text, allowed)).toEqual([]))
