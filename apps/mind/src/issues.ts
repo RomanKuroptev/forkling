@@ -12,7 +12,7 @@ import { FORKLING_MARK, MERGE_WRITES, type AnswerLabel, type AuthorAssociation, 
  * - post text that is not marked (decided 2.4), that could notify a person (`@login`) or cross-reference another repo
  *   (`owner/repo#n`), or that could hide part of itself (`<`, `>` other than the marks);
  * - post more than 10 issues or 40 comments in one local day (Europe/Stockholm);
- * - follow a redirect, or call GitHub again while it has asked to wait (403 or 429 with `retry-after` or a reset time);
+ * - follow a redirect (a redirect is an answer with its status, read as such), or call GitHub again while it has asked to wait (403 or 429 with `retry-after` or a reset time);
  * - put the token anywhere but the `Authorization` header.
  * Everything it reads is checked with Zod; an answer that does not fit throws, which a caller treats as "no answer yet".
  */
@@ -378,6 +378,34 @@ export class PostingLimitReached extends Error {
   }
 }
 
+/** GitHub's answer was not OK; `status` is its HTTP status (a redirect is not followed, so 301 arrives as itself). */
+export class GitHubAnswered extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(`GitHub answered ${status}: ${message}`)
+    this.name = 'GitHubAnswered'
+  }
+}
+
+/**
+ * The issue reads as gone (the second review of #542): GitHub answered 404, 410 or a redirect (deleted, or transferred to another
+ * repo) for the issue, while the repo itself still reads. A network failure, a 5xx or a repo that cannot be read is never this.
+ */
+export class IssueGone extends Error {
+  constructor(
+    readonly number: number,
+    readonly status: number,
+  ) {
+    super(`#${number} is gone (GitHub answered ${status})`)
+    this.name = 'IssueGone'
+  }
+}
+
+/** The statuses that say an issue is no longer where it was. */
+const GONE_STATUSES: readonly number[] = [301, 302, 307, 308, 404, 410]
+
 /** Every request gives up after this long, so a hung connection cannot hold the loop. */
 const REQUEST_TIMEOUT_MS = 30_000
 
@@ -431,7 +459,7 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
     try {
       res = await fetchImpl(`${API}/repos/${opts.repo}${path}`, {
         method,
-        redirect: 'error',
+        redirect: 'manual',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${opts.token}`,
@@ -468,7 +496,7 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
         }
       }
       const message = typeof (json as { message?: unknown } | null)?.message === 'string' ? (json as { message: string }).message : text
-      throw new Error(`GitHub answered ${res.status}: ${clampText(scrub(message), 200)}`)
+      throw new GitHubAnswered(res.status, clampText(scrub(message), 200))
     }
     strikes = 0
     const parsed = schema.safeParse(json)
@@ -533,7 +561,15 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
     lockIssue: lock,
     async readIssue(n) {
       checkNumber(n)
-      const issue = await api('GET', `/issues/${n}`, GhIssue)
+      let issue: GhIssue
+      try {
+        issue = await api('GET', `/issues/${n}`, GhIssue)
+      } catch (e) {
+        if (!(e instanceof GitHubAnswered) || !GONE_STATUSES.includes(e.status)) throw e
+        // Gone only while the repo itself reads: a lost token or a renamed repo is a failure to read, never a gone issue.
+        await api('GET', '', z.unknown())
+        throw new IssueGone(n, e.status)
+      }
       if (issue.pull_request !== undefined) throw new Error(`#${n} is a pull request, not an issue`)
       const events = await all(`/issues/${n}/events`, GhEvent)
       const ghComments = await all(`/issues/${n}/comments`, GhComment)

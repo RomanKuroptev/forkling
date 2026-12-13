@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { formatProposal, parseProposal, Proposal, ProposalCheck, type ProposalInput } from '@forkling/schema'
-import { bodyMarker, bodyProblem, isMarkedBody, PostingLimitReached } from '../src/issues.ts'
+import { bodyMarker, bodyProblem, isMarkedBody, IssueGone, PostingLimitReached } from '../src/issues.ts'
 import type { IssueClient, IssueComment, IssueLabel, IssueState } from '../src/issues-types.ts'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { proposalHash } from '../src/proposals/hash.ts'
@@ -48,7 +48,9 @@ function memoryIssues(opts: { failLock?: number; failRead?: boolean } = {}) {
     async readIssue(n) {
       log.push(`read ${n}`)
       if (client.failRead) throw new Error('GitHub answered 502')
-      const i = issues.get(n)!
+      const i = issues.get(n)
+      // A deleted or transferred issue: what the real client throws for 404, 410 or a redirect while the repo reads.
+      if (!i) throw new IssueGone(n, 404)
       return { number: n, open: i.open, locked: i.locked, author: i.author, authorIsOwner: i.authorIsOwner, body: i.body, labels: [...i.labels], comments: [...i.comments] }
     },
     async comment(n, body) {
@@ -116,6 +118,22 @@ describe('labels (decided 2.2, 3.2)', () => {
     expect(answerLabel(issue([owner('kept', '2026-12-11T12:00:00Z')]), 'waiting', null)).toBeNull()
     expect(answerLabel(issue([owner('kept', '2026-12-11T12:00:00Z')]), 'review', null)?.name).toBe('kept')
   })
+  it("counts an owner no that is on the issue now whenever it was set; other labels only after the send", () => {
+    const labels = [owner('no', '2026-12-01T12:00:00Z'), owner('yes', '2026-12-11T12:00:00Z')]
+    expect(answerLabel(issue(labels), 'waiting', '2026-12-10T12:00:00Z')).toEqual({ name: 'no', at: '2026-12-01T12:00:00Z' })
+    expect(answerLabel(issue([owner('later', '2026-12-01T12:00:00Z')]), 'waiting', '2026-12-10T12:00:00Z')).toBeNull()
+  })
+  it('a trial in review whose issue cannot be read ends at twice the limit after its review, never at the limit', () => {
+    const reviewAt = '2027-01-09T12:00:00.000Z'
+    const p = proposal({ state: 'review', issue: 100, sentAt: '2026-12-10T12:00:00Z', trial: { startedOn: '2026-12-10', endsOn: '2027-01-09' }, history: [{ at: reviewAt, state: 'review', reason: 'the trial is reviewed' }] } as never)
+    const at = (ms: number) => {
+      const t = { quest: { proposals: [p], ways: null, fieldNotes: [], hints: [], unread: new Set([p.id]) }, nowMs: ms, nowIso: new Date(ms).toISOString(), tz: 'Europe/Stockholm', remember: [], justNow: [], notes: [], v5Writes: [] }
+      proposalClockStep(t as never)
+      return t.quest.proposals[0]!.state
+    }
+    expect(at(Date.parse(reviewAt) + 8 * 86_400_000)).toBe('review')
+    expect(at(Date.parse(reviewAt) + 14 * 86_400_000)).toBe('ended')
+  })
   it('lets no win over yes, and dropped over kept, whatever the order', () => {
     for (const [a, b] of [['2026-12-11T12:00:00Z', '2026-12-11T13:00:00Z'], ['2026-12-11T13:00:00Z', '2026-12-11T12:00:00Z']] as const) {
       expect(answerLabel(issue([owner('yes', a), owner('no', b)]), 'waiting', null)?.name).toBe('no')
@@ -142,8 +160,9 @@ describe('labels (decided 2.2, 3.2)', () => {
     expect(body).toContain('how prizes are paid')
     expect(body).toContain('Code: words found on the page. Second reader: yes, because:')
     expect(bodyMarker(body)).toBe(proposalMarker(p))
-    // Line 3 is code's hash line for the text shown.
+    // Line 3 is code's hash line for the text shown; line 4, directly under it, what a yes grants.
     expect(body.split('\n')[2]).toBe(hashLine(proposalHash(p)))
+    expect(body.split('\n')[3]).toBe('A `yes` starts a 30-day trial and grants: no powers.')
     expect(hashLine('x')).not.toMatch(/^What would be sent/)
   })
   it('defangs everything a model wrote: no hidden text, no mention, no cross-reference', () => {
@@ -439,7 +458,9 @@ describe('the queue in the tick', () => {
     expect(read().state).toBe('waiting')
     expect(t.notes.join(' ')).toMatch(/could not be read/)
     gh.client.failRead = false
-    await poll(after(day7, 10_000), gh.client)
+    await poll(after(day7, 10_000), gh.client) // not read yet: the due re-poll waits a minute, and the clock waits for it
+    expect(read().state).toBe('waiting')
+    await poll(after(day7, 60_000), gh.client)
     expect(read().state).toBe('trial')
   })
 
@@ -451,6 +472,143 @@ describe('the queue in the tick', () => {
     gh.label(100, owner('yes', '2026-12-17T11:59:00Z'))
     await poll('2026-12-17T12:00:10Z', gh.client)
     expect(read().state).toBe('trial')
+  })
+
+  it('a gone issue holds only its own proposal: the others are sent, it is read at most once a minute, and after 7 days it fails', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+    gh.issues.delete(100)
+    const before = gh.log.filter((l) => l === 'read 100').length
+    // Day 7 is due: six ticks 10 seconds apart read the issue once (the due re-poll is bounded at 60 s on disk).
+    for (let i = 0; i < 6; i++) await poll(after('2026-12-17T12:00:00Z', i * 10_000), gh.client)
+    expect(gh.log.filter((l) => l === 'read 100').length - before).toBe(1)
+    expect(read().state).toBe('waiting')
+    // Gone since day 7 (12:00): 7 days on, the proposal ends with a plain reason, and stays ended.
+    const t = await poll('2026-12-24T12:01:00Z', gh.client)
+    expect(read()).toMatchObject({ state: 'failed', endReason: 'its issue is gone' })
+    expect(t.justNow.join(' ')).toMatch(/issue was gone for 7 days/)
+    const reads = gh.log.filter((l) => l === 'read 100').length
+    await poll('2026-12-24T12:10:00Z', gh.client)
+    expect(gh.log.filter((l) => l === 'read 100').length).toBe(reads)
+  })
+
+  it('a trial whose issue is gone blocks no other proposal, and after 7 days it ends with its powers', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('yes', '2026-12-10T12:01:00Z'))
+    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
+    expect(read().state).toBe('trial')
+    gh.issues.delete(100)
+    put(proposal({ id: 'second-idea', title: 'Second idea', createdAt: '2026-12-11T12:00:00.000Z' }))
+    await poll('2026-12-12T12:00:00Z', gh.client)
+    expect(read('second-idea').state).toBe('waiting')
+    expect(gh.log.filter((l) => l.startsWith('open')).length).toBe(2)
+    expect(read().state).toBe('trial')
+    await poll('2026-12-19T12:05:00Z', gh.client)
+    expect(read()).toMatchObject({ state: 'ended', endReason: 'its issue is gone' })
+  })
+
+  it('a network failure never counts toward gone, and a read that goes through starts the count again', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.client.failRead = true
+    for (const d of ['2026-12-11', '2026-12-13', '2026-12-16']) await poll(`${d}T12:00:00Z`, gh.client)
+    expect(read().state).toBe('waiting')
+    const stored = gh.issues.get(100)!
+    gh.client.failRead = false
+    gh.issues.delete(100)
+    await poll('2026-12-16T12:10:00Z', gh.client) // gone from here
+    gh.issues.set(100, stored)
+    await poll('2026-12-16T12:20:00Z', gh.client) // read again: the count ends
+    gh.issues.delete(100)
+    await poll('2026-12-22T12:00:00Z', gh.client) // gone again from here, not from the 16th
+    await poll('2026-12-23T12:15:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+    await poll('2026-12-29T12:01:00Z', gh.client)
+    expect(read().state).toBe('failed')
+  })
+
+  it("an owner no set while the proposal was later still closes it: it is never sent again, and a yes cannot start it", async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('later', '2026-12-10T12:01:00Z'))
+    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
+    expect(read().state).toBe('later')
+    gh.label(100, owner('no', '2026-12-12T09:00:00Z'))
+    await poll('2026-12-12T09:10:00Z', gh.client)
+    expect(read()).toMatchObject({ state: 'no', answeredAt: '2026-12-12T09:00:00Z' })
+    // Even a revision written before the no was read is refused while the issue carries it.
+    const revised = proposal({ ...read(), want: 'I want to enter one small game, revised.', state: 'checked', history: [] } as never)
+    put(revised, checkOf(revised))
+    const t = await poll('2026-12-30T12:00:00Z', gh.client)
+    expect(read().state).toBe('no')
+    expect(gh.log.filter((l) => l === 'comment 100')).toEqual([])
+    expect(t.notes.join(' ')).not.toMatch(/sent proposal/)
+  })
+
+  it('posts a revision once: a comment whose answer was lost is found by its marker and adopted', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('later', '2026-12-10T12:01:00Z'))
+    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
+    const revised = proposal({ ...read(), want: 'Revised want.', state: 'checked' } as never)
+    put(revised, checkOf(revised))
+    const real = gh.client.comment
+    gh.client.comment = async (n, body) => {
+      await real(n, body)
+      throw new Error('socket hang up')
+    }
+    await poll('2026-12-30T12:00:00Z', gh.client)
+    gh.client.comment = real
+    expect(read().state).toBe('checked')
+    await poll(after('2026-12-30T12:00:00Z', POLL_MS), gh.client)
+    expect(gh.log.filter((l) => l === 'comment 100').length).toBe(1)
+    expect(read()).toMatchObject({ state: 'waiting', issue: 100 })
+  })
+
+  it('never comments a revision onto a closed issue, nor adopts a closed one', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('later', '2026-12-10T12:01:00Z'))
+    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
+    gh.issues.get(100)!.open = false
+    const revised = proposal({ ...read(), want: 'Revised want.', state: 'checked' } as never)
+    put(revised, checkOf(revised))
+    const t = await poll('2026-12-30T12:00:00Z', gh.client)
+    expect(read().state).toBe('checked')
+    expect(gh.log.filter((l) => l.startsWith('comment'))).toEqual([])
+    expect(t.notes.join(' ')).toMatch(/issue #100 is closed/)
+    // A lost number whose issue Roman closed is not adopted, and no second issue is opened.
+    const fresh = proposal({ id: 'other-thing', title: 'Other thing' })
+    put(fresh)
+    gh.issues.set(200, { ...gh.issues.get(100)!, number: 200, body: issueBody(fresh, checkOf(fresh)), open: false })
+    const t2 = await poll('2026-12-30T12:10:00Z', gh.client)
+    expect(read('other-thing').state).toBe('checked')
+    expect(gh.log.filter((l) => l.startsWith('open')).length).toBe(1)
+    expect(t2.notes.join(' ')).toMatch(/not sending other-thing: its issue #200 is closed/)
+  })
+
+  it('says once, on the issue, that a yes set after the 7-day clock came too late', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    await poll('2026-12-17T12:00:30Z', gh.client)
+    expect(read().state).toBe('later')
+    gh.label(100, owner('yes', '2026-12-18T09:00:00Z'))
+    await poll('2026-12-18T09:10:00Z', gh.client)
+    await poll('2026-12-18T09:20:00Z', gh.client)
+    expect(read().state).toBe('later')
+    const late = gh.issues.get(100)!.comments.filter((c) => bodyMarker(c.body)?.startsWith('late:enter-the-jam:'))
+    expect(late).toHaveLength(1)
+    expect(late[0]!.body).toMatch(/came after the proposal had ended/)
+    expect(bodyProblem(late[0]!.body)).toBeNull()
   })
 
   it('makes no request at all without an issue client', async () => {

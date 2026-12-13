@@ -7,7 +7,7 @@ import { modelFor } from '../budget.ts'
 import { readProjects } from '../builds/projects.ts'
 import { readCredits } from '../credits.ts'
 import { clampText } from '../decision.ts'
-import { bodyOf } from '../issues.ts'
+import { bodyMarker, bodyOf, isMarkedBody } from '../issues.ts'
 import { defang } from '../prompts/shared.ts'
 import type { Tick } from '../tick/context.ts'
 import { rememberScored } from '../tick/importance.ts'
@@ -109,6 +109,8 @@ const TRIAL_REVIEW_MAX_TOKENS = 6000
 export const TRIAL_REVIEW_TRIES: TryRule = { perDay: 1, total: 3, waitMs: 86_400_000 }
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
 const tryKey = (p: Proposal) => `trialreview:${p.id}:${p.trial?.startedOn ?? ''}`
+/** The hidden marker of one cycle's review (the third review of #547): unique per trial start, looked for before posting. */
+export const reviewMarker = (p: Proposal): string => `review:${p.id}:${p.trial?.startedOn ?? 'none'}`
 
 /** The trial review's prompt (spec v5 3.5.2). The evidence is counted by code; names, captions and Roman's words are data. */
 export function buildTrialReviewUser(p: Proposal, e: TrialEvidence): string {
@@ -142,7 +144,7 @@ export function reviewQuestion(p: Proposal): string {
   // Only what Roman's yes granted (lane C's `granted`), never the needs as they stand now.
   const granted = p.granted ?? []
   const powers = granted.length > 0 ? granted.join(', ') : 'none'
-  return `Answer with a label. \`kept\`: the trial and its powers (${powers}) go on ${PROPOSAL_LIMITS.trialDays} more days, then another review. \`dropped\`, or no label in ${PROPOSAL_LIMITS.noAnswerDays} days: it ends and its powers (${powers}) go.`
+  return `Answer with a label. \`kept\`: the trial and its powers (${powers}) go on ${PROPOSAL_LIMITS.trialDays} more days, then another review. \`dropped\`, or no label in ${PROPOSAL_LIMITS.noAnswerDays} days: it ends and its powers (${powers}) go. A \`kept\` set before this review does not count. Set it again (remove it and add it).`
 }
 
 /**
@@ -162,10 +164,12 @@ export async function trialReviewStep(t: Tick): Promise<void> {
   for (const p of t.quest.proposals) {
     if (!reviewDue(p, t.today)) continue
     if (p.trial && addDays(p.trial.endsOn, PROPOSAL_LIMITS.noAnswerDays) < t.today) {
-      const ended = { ...p, state: 'ended' as const, endReason: 'its review could not reach Roman', history: [...p.history, { at: t.nowIso, state: 'ended' as const, reason: 'its review could not reach Roman, so the trial ended' }].slice(-30) }
+      // What truly happened (the third review of #547): no review was written in time, or one was written and never posted.
+      const why = p.review === null ? 'no review was made in time' : 'its review could not be posted in time'
+      const ended = { ...p, state: 'ended' as const, endReason: why, history: [...p.history, { at: t.nowIso, state: 'ended' as const, reason: `${why}, so the trial ended` }].slice(-30) }
       updateProposalNow(t, ended)
-      rememberScored(t, { at: t.nowIso, kind: 'event', text: `My trial "${clampText(p.title, 60)}" ended: its review could not reach Roman, so its powers go.`, verb: 'propose' }, 'requestAnswered')
-      t.justNow.push(`My trial "${clampText(p.title, 60)}" ended: its review could not reach Roman.`)
+      rememberScored(t, { at: t.nowIso, kind: 'event', text: `My trial "${clampText(p.title, 60)}" ended: ${why}, so its powers go.`, verb: 'propose' }, 'requestAnswered')
+      t.justNow.push(`My trial "${clampText(p.title, 60)}" ended: ${why}.`)
       continue
     }
     const evidence = trialEvidence(t, p)
@@ -210,8 +214,12 @@ async function postReview(t: Tick, p: Proposal, review: string, mayPost: () => b
   if (!mayPost()) return
   try {
     // Code's own lines as fixed parts; the title and the review (a model's words, with code's counts) as code parts, shown raw in a fence.
-    const body = bodyOf([{ fixed: `### Day ${PROPOSAL_LIMITS.trialDays}: the review of my trial` }, { code: p.title }, { code: review }, { fixed: reviewQuestion(p) }], `review:${p.id}`)
-    await issues.comment(p.issue, body)
+    const marker = reviewMarker(p)
+    const body = bodyOf([{ fixed: `### Day ${PROPOSAL_LIMITS.trialDays}: the review of my trial` }, { code: p.title }, { code: review }, { fixed: reviewQuestion(p) }], marker)
+    // A post that went through but whose answer was lost is adopted, never posted twice: this cycle's marker is looked for first.
+    const onIssue = await issues.readIssue(p.issue)
+    const posted = onIssue.comments.some((c) => c.authorAssociation === 'OWNER' && isMarkedBody(c.body) && bodyMarker(c.body) === marker)
+    if (!posted) await issues.comment(p.issue, body)
   } catch (e) {
     t.notes.push(`trialreview ${p.id}: the review could not be posted yet (${clampText(e instanceof Error ? e.message : String(e), 120)}); tried again next tick`)
     return
