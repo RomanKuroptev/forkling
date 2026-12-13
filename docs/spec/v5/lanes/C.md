@@ -14,6 +14,7 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 3b. The act frame follow-up: hard links, the file read, granted at draft, the honesty read | `claude/v5-C-acts2` | #558 | merged |
 | 4. The act queue and the send | `claude/v5-C-send` | #530 | merged (fourth check passed) |
 | 4b. The queue follow-up: open tries, an empty owner, unreadable act files | `claude/v5-C-send2` | #562 | merged |
+| 4c. Act issues and comments built from parts by the issue client's `bodyOf` (after #554) | `claude/v5-C-bodyof` | (this PR) | draft |
 | 5. The budget journal: no paid call is lost when a tick throws | `claude/v5-C-journal` | #560 | merged (second check passed) |
 | 5b. The journal follow-up: a lost append heals by itself, no append after a failed one, a torn config | `claude/v5-C-journal2` | #563 | open |
 
