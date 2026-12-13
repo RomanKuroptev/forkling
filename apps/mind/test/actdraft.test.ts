@@ -62,7 +62,7 @@ const setV5 = (on: boolean) => {
 describe('actOffer: code checks before the paid call', () => {
   it('a write or tinker on a running trial with a granted adapter the engine has', () => {
     const t = tickWith(null)
-    expect(actOffer(t, step())).toEqual({ proposal: 'jam', adapters: [{ id: 'fake', describe: fakeAdapter().describe }] })
+    expect(actOffer(t, step())).toEqual({ proposal: 'jam', adapters: [{ id: 'fake', describe: fakeAdapter().describe }], asks: true })
     expect(actOffer(t, step({ verb: 'tinker' }))).not.toBeNull()
   })
 
@@ -123,7 +123,7 @@ describe('the write step', () => {
   })
 
   it('a draft code refuses is told to Merge with the reason, and nothing is written', async () => {
-    const { llm } = llmAnswering({ ...page, act: { adapter: 'fake', targets: [{ place: 'jam-page', text: 'A toy.' }], files: ['mind/state.json'], link: null } })
+    const { llm } = llmAnswering({ ...page, act: { adapter: 'fake', targets: [{ place: 'jam-page', text: 'A toy by Merge (an AI).' }], files: ['mind/state.json'], link: null } })
     const t = tickWith(llm)
     t.pendingNote = { step: step(), index: 0 }
     await noteStep(t)
@@ -139,6 +139,48 @@ describe('the write step', () => {
       await noteStep(t)
       expect(readActs(dir)).toHaveLength(0)
     }
+  })
+})
+
+describe("the line says whether Roman's yes is needed (#576)", () => {
+  const setWithout = (ids: string[]) => {
+    const path = join(dir, 'mind/config.json')
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), actsWithoutAsking: ids }))
+  }
+  it('asks unless the adapter is in actsWithoutAsking, and asks again after the end day', () => {
+    expect(actOfferLine(actOffer(tickWith(null), step())!)).toContain('Roman sees it before anything is sent.')
+    setWithout(['fake'])
+    const line = actOfferLine(actOffer(tickWith(null), step())!)
+    expect(line).toContain('It is checked before it is sent; Roman has said this adapter may go without asking him each time.')
+    expect(line).not.toContain('Roman sees it')
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal(trial({ trial: { startedOn: '2026-11-12', endsOn: '2026-12-10' } })))
+    expect(actOffer(tickWith(null), step())!.asks).toBe(true)
+  })
+})
+
+describe('code checks of a draft before draftAct', () => {
+  const offerNow = () => actOffer(tickWith(null), step())
+  it('a file not on disk yet is told plainly, so Merge learns the order', () => {
+    const t = tickWith(null)
+    landActDraft(t, offerNow(), { act: { adapter: 'fake', targets: [{ place: 'jam-page', text: 'A toy by Merge (an AI).' }], files: ['works/new-one/index.html'], link: null } })
+    expect(readActs(dir)).toHaveLength(0)
+    expect(t.justNow.join('\n')).toContain('works/new-one/index.html is not in my world yet; an act can carry it once it is')
+  })
+
+  it('a text that does not say an AI made it is refused', () => {
+    const t = tickWith(null)
+    landActDraft(t, offerNow(), { act: { adapter: 'fake', targets: [{ place: 'jam-page', text: 'A small toy I made.' }], files: ['projects/toy/index.html'], link: null } })
+    expect(readActs(dir)).toHaveLength(0)
+    expect(t.justNow.join('\n')).toContain('it does not say plainly that an AI made it')
+  })
+
+  it('with no text on any target, one of its files must say it', () => {
+    const t = tickWith(null)
+    writeFileSync(join(dir, 'projects/toy/plain.html'), '<p>a toy</p>')
+    landActDraft(t, offerNow(), { act: { adapter: 'fake', targets: [{ place: 'jam-page', text: null }], files: ['projects/toy/plain.html'], link: null } })
+    expect(readActs(dir)).toHaveLength(0)
+    landActDraft(t, offerNow(), { act: { adapter: 'fake', targets: [{ place: 'jam-page', text: null }], files: ['projects/toy/index.html'], link: null } })
+    expect(readActs(dir).map((a) => a.state)).toEqual(['drafted'])
   })
 })
 
@@ -178,7 +220,6 @@ describe('the tinker step (a sketch)', () => {
 
 describe('the act line names no way to earn (decided 17.27)', () => {
   it('built with neutral data', () => {
-    const line = actOfferLine({ proposal: 'p', adapters: [{ id: 'x' as never, describe: 'd' }] })
-    expect(waysToEarnIn(line)).toEqual([])
+    for (const asks of [true, false]) expect(waysToEarnIn(actOfferLine({ proposal: 'p', adapters: [{ id: 'x' as never, describe: 'd' }], asks }))).toEqual([])
   })
 })

@@ -1,8 +1,10 @@
+import { lstatSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { z } from 'zod'
 import { ActTarget, AdapterId, isRunningTrial, type PlanStep } from '@forkling/schema'
 import type { Adapter } from '../acts/adapter.ts'
-import { ACT_FILE_ROOTS, draftAct, OPEN_ACT_STATES } from '../acts/draft.ts'
-import { datesTrusted, isGrantedFor, pastBackstop, todayIn } from '../acts/powers.ts'
+import { ACT_FILE_ROOTS, asText, draftAct, OPEN_ACT_STATES } from '../acts/draft.ts'
+import { datesTrusted, isGrantedFor, pastBackstop, pastEnd, todayIn } from '../acts/powers.ts'
 import { clampText } from '../decision.ts'
 import type { Tick } from '../tick/context.ts'
 import { v5On } from '../tick/v5-seams.ts'
@@ -21,6 +23,8 @@ export type ActDraftAnswer = z.infer<typeof ActDraftAnswer>
 export interface ActOffer {
   proposal: string
   adapters: Pick<Adapter, 'id' | 'describe'>[]
+  /** Whether Roman's yes is needed before a send: false only when every offered adapter is in `actsWithoutAsking` and the trial is not past its end day (#576). */
+  asks: boolean
 }
 
 /**
@@ -43,16 +47,40 @@ export function actOffer(t: Pick<Tick, 'config' | 'dir' | 'nowIso' | 'deps'>, st
     if (readActs(t.dir).some((a) => a.proposal === p.id && OPEN_ACT_STATES.has(a.state))) return null
     const powers = readPowers(t.dir)
     const adapters = (p.granted ?? []).filter((id) => Object.hasOwn(engine, id) && isGrantedFor(powers, id, p.id)).map((id) => ({ id, describe: engine[id]!.describe }))
-    return adapters.length > 0 ? { proposal: p.id, adapters } : null
+    if (adapters.length === 0) return null
+    const without = t.config.actsWithoutAsking ?? []
+    const asks = pastEnd(p, today) || adapters.some((a) => !without.includes(a.id))
+    return { proposal: p.id, adapters, asks }
   } catch {
     return null
   }
 }
 
-/** The one line the step's prompt gets when it may carry an act (for Roman to see). */
+/** The one line the step's prompt gets when it may carry an act (for Roman to see). Code picks the last sentence: whether Roman's yes is needed. */
 export function actOfferLine(o: ActOffer): string {
   const adapters = o.adapters.map((a) => `${a.id}: ${clampText(a.describe, 160)}`).join('; ')
-  return `This step serves the trial ${o.proposal}. If something you already made should go out as part of that trial, add \`act\`: the adapter (${adapters}), where it goes and the words that go with it, and the files of your own work it carries, as paths of files already in your world under ${ACT_FILE_ROOTS.join(', ')}. Say plainly in it that an AI made it. Roman sees it before anything is sent. Otherwise leave \`act\` null.`
+  const who = o.asks ? 'Roman sees it before anything is sent.' : 'It is checked before it is sent; Roman has said this adapter may go without asking him each time.'
+  return `This step serves the trial ${o.proposal}. If something you already made should go out as part of that trial, add \`act\`: the adapter (${adapters}), where it goes and the words that go with it, and the files of your own work that are already in your world, as paths under ${ACT_FILE_ROOTS.join(', ')}. Say plainly in it that an AI made it. ${who} Otherwise leave \`act\` null.`
+}
+
+/** Words that say plainly an AI made a text: "an AI", "AI-made", "made by AI", "artificial intelligence". */
+const SAYS_AI = /\b(?:an AI\b|AI[- ](?:made|written|generated)\b|(?:made|written|generated) by (?:an )?AI\b|artificial intelligence\b)/i
+
+/**
+ * Whether the act says, where a reader meets it, that an AI made it (autonomy rule 6; the safety check of the actcheck slice): every
+ * target's text when it has one, else at least one of its text files. Code's own check before the second reader reads it.
+ */
+export function saysAi(draft: Pick<ActDraftAnswer, 'targets' | 'files'>, dir: string): boolean {
+  const texts = draft.targets.map((t) => t.text).filter((x): x is string => x !== null && x.trim() !== '')
+  if (texts.length > 0) return texts.every((x) => SAYS_AI.test(x))
+  return draft.files.some((f) => {
+    try {
+      const text = asText(readFileSync(join(dir, f)))
+      return text !== null && SAYS_AI.test(text)
+    } catch {
+      return false
+    }
+  })
 }
 
 /** A step's answer schema with the act field, when it is offered; the schema as it was otherwise. */
@@ -67,9 +95,7 @@ export function withAct<T extends z.ZodRawShape>(schema: z.ZodObject<T>, offer: 
 export function landActDraft(t: Tick, offer: ActOffer | null, answer: unknown): void {
   if (!offer || answer === null || typeof answer !== 'object' || !('act' in answer) || answer.act == null) return
   const draft = ActDraftAnswer.safeParse(answer.act)
-  const r = draft.success
-    ? draftAct({ dir: t.dir, proposal: offer.proposal, draft: draft.data, adapters: t.deps.adapters ?? {}, nowIso: t.nowIso })
-    : { ok: false as const, reason: 'the act did not fit its form' }
+  const r = draft.success ? checkedDraft(t, offer, draft.data) : { ok: false as const, reason: 'the act did not fit its form' }
   if (r.ok) {
     t.notes.push(`act ${r.act.id} drafted for ${offer.proposal}`)
     t.parts.push(`drafted an act for ${offer.proposal}`)
@@ -78,4 +104,21 @@ export function landActDraft(t: Tick, offer: ActOffer | null, answer: unknown): 
   }
   t.notes.push(`act for ${offer.proposal} refused: ${clampText(r.reason, 160)}`)
   t.justNow.push(`The act I drafted for the trial ${offer.proposal} was refused: ${clampText(r.reason, 160)}.`)
+}
+
+/** Code's checks of the lane's own, then `draftAct`'s. A file not on disk yet is said plainly, so Merge learns the order (decided with the coordinator, 13 December). */
+function checkedDraft(t: Tick, offer: ActOffer, draft: ActDraftAnswer): ReturnType<typeof draftAct> {
+  const missing = draft.files.find((f) => !onDisk(t.dir, f))
+  if (missing) return { ok: false, reason: `${clampText(missing, 120)} is not in my world yet; an act can carry it once it is` }
+  if (!saysAi(draft, t.dir)) return { ok: false, reason: 'it does not say plainly that an AI made it' }
+  return draftAct({ dir: t.dir, proposal: offer.proposal, draft, adapters: t.deps.adapters ?? {}, nowIso: t.nowIso })
+}
+
+const onDisk = (dir: string, path: string): boolean => {
+  try {
+    lstatSync(join(dir, path))
+    return true
+  } catch {
+    return false
+  }
 }
