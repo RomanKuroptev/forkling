@@ -1,6 +1,7 @@
 import { QuestMindState, type QuestTry } from '@forkling/schema'
 import type { Tick } from '../tick/context.ts'
-import { writeJson } from '../world.ts'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { localDate } from '@forkling/sim'
 
 /**
@@ -80,10 +81,45 @@ export function recordTry(t: Pick<Tick, 'mind' | 'today' | 'nowMs' | 'nowIso'>, 
  * `recordTry`, then `mind/state.json` written at once (not in a dry run), so a call that throws or a process that dies before the
  * tick's own write still leaves the try booked. Every paid quest call books its try with this (the review of #545).
  */
-export function recordQuestTry(t: Pick<Tick, 'mind' | 'today' | 'nowMs' | 'nowIso' | 'dir' | 'deps'>, key: string, rule: TryRule): QuestTry {
+export function recordQuestTry(t: Pick<Tick, 'mind' | 'today' | 'nowMs' | 'nowIso' | 'dir' | 'deps' | 'config'>, key: string, rule: TryRule): QuestTry {
   const tr = recordTry(t, key, rule)
-  if (!t.deps.dryRun) writeJson(t.dir, 'mind/state.json', t.mind)
+  writeQuestNow(t)
   return tr
+}
+
+/**
+ * The one mid-tick write of mind state (the third check of #545): `mind/state.json` as it is on disk, with ONLY `quest` replaced by
+ * the tick's, written whole or not at all (a temporary file renamed over it). No other field of the in-memory mind reaches the disk
+ * before the tick's own write, so a booked job id, say, never lands without the cost the budget booked for it. Not in a dry run, never
+ * with v5 off. A file that is missing or does not parse is left for the tick's own write.
+ */
+export function writeQuestNow(t: Pick<Tick, 'mind' | 'dir' | 'deps' | 'config'>): void {
+  if (t.deps.dryRun || !t.config.v5.on || !t.mind.quest) return
+  const full = join(t.dir, 'mind/state.json')
+  // A temporary file left by a process that died mid-write is never committed or read.
+  rmSync(`${full}.tmp`, { force: true })
+  let onDisk: Record<string, unknown> = {}
+  if (existsSync(full)) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(readFileSync(full, 'utf8'))
+    } catch {
+      return
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+    onDisk = parsed as Record<string, unknown>
+  }
+  const text = `${JSON.stringify({ ...onDisk, quest: t.mind.quest }, null, 2)}\n`
+  mkdirSync(dirname(full), { recursive: true })
+  const tmp = `${full}.tmp`
+  let done = false
+  try {
+    writeFileSync(tmp, text)
+    renameSync(tmp, full)
+    done = true
+  } finally {
+    if (!done) rmSync(tmp, { force: true })
+  }
 }
 
 /** Ends a round of tries under `key`: its total starts again, but the day's count and the wait stay, so a revision buys no extra try. */
