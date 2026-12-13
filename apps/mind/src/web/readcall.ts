@@ -60,14 +60,15 @@ export interface ReadOutcome {
  * One read call for one item: skip rules first (no model call), then the picture of a record, then Haiku at low effort with
  * the page as a data block, then the code's own judgement of the souvenir it offered. Never throws on a model failure.
  */
-export async function performRead(deps: ReadDeps, item: Item): Promise<ReadOutcome> {
-  const skipped = skipReason(item, deps.readRecently)
+export async function performRead(deps: ReadDeps, item: Item, options: { choosing?: boolean } = {}): Promise<ReadOutcome> {
+  // A search's results (decided 7.10) are read only to choose where to go: they are short by nature, so the skip rules do not apply.
+  const skipped = options.choosing ? null : skipReason(item, deps.readRecently)
   if (skipped) return { answer: null, souvenir: {}, skipped, usd: 0 }
   if (!deps.llm) return { answer: null, souvenir: {}, usd: 0, note: 'no model' }
 
   const picture = deps.showPicture === true && item.kind === 'record' ? await pictureOf(deps.fetcher, item) : null
   const system = readSystem(deps.seed, item.open === true)
-  const user = buildReadPrompt({ item, purpose: deps.purpose, interests: deps.interests, withImage: picture !== null })
+  const user = buildReadPrompt({ item, purpose: deps.purpose, interests: deps.interests, withImage: picture !== null, choosing: options.choosing === true })
   const estimate = estimateCallUsd(HAIKU, estimateTokens(system + user) + (picture ? IMAGE_TOKENS * 6 : 0), READ_MAX_TOKENS)
   if (deps.mayCall && !deps.mayCall(estimate)) return { answer: null, souvenir: {}, usd: 0, note: 'over the budget' }
 
@@ -75,7 +76,8 @@ export async function performRead(deps: ReadDeps, item: Item): Promise<ReadOutco
     const r = await deps.llm.complete({ kind: 'read', model: HAIKU, system, user, images: picture ? [picture] : [], maxTokens: READ_MAX_TOKENS, effort: 'low', thinking: thinkingFor(HAIKU, 'low'), schema: ReadAnswer })
     const usd = costUsd(HAIKU, r.usage)
     if (!r.parsed) return { answer: null, souvenir: {}, usd, usage: r.usage, note: `no usable answer (stopped: ${r.stopReason ?? 'unknown'})` }
-    return { answer: r.parsed, souvenir: judgeSouvenir(r.parsed, item), usd, usage: r.usage }
+    // A choosing call only picks a page: nothing is kept from a list of results.
+    return { answer: r.parsed, souvenir: options.choosing ? {} : judgeSouvenir(r.parsed, item), usd, usage: r.usage }
   } catch (error) {
     return { answer: null, souvenir: {}, usd: 0, note: `the call failed: ${(error as Error).message}` }
   }
