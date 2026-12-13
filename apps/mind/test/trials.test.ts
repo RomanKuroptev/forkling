@@ -3,10 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { formatProposal, parseProposal, type Proposal } from '@forkling/schema'
-import { bodyProblem, isMarkedBody } from '../src/issues.ts'
+import { bodyMarker, bodyProblem, isMarkedBody } from '../src/issues.ts'
 import type { IssueClient } from '../src/issues-types.ts'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
-import { applyAnswer } from '../src/proposals/queue.ts'
+import { proposalHash } from '../src/proposals/hash.ts'
+import { applyAnswer, issueBody, queueStep } from '../src/proposals/queue.ts'
+import { proposalClockStep } from '../src/proposals/steps.ts'
 import { buildTrialReviewUser, codeReview, forProposal, reviewDue, reviewQuestion, trialEvidence, trialReviewStep } from '../src/proposals/trials.ts'
 import { runTick } from '../src/tick.ts'
 import { writeWorld } from '../src/tick/write.ts'
@@ -35,14 +37,22 @@ function writer(seen: LlmRequest<unknown>[]): LlmClient {
     },
   }
 }
-function comments(failing = 0) {
+function comments(failing = 0, loseAnswer = false) {
   const posted: { n: number; body: string }[] = []
   let fails = failing
+  let lose = loseAnswer
   const client: IssueClient = {
     openIssue: async () => ({ number: 1, url: '' }),
     lockIssue: async () => undefined,
-    readIssue: async (n) => ({ number: n, open: true, locked: true, labels: [], comments: [] }),
+    // The comments it holds are those that went through, so a lost answer can be looked up by its marker.
+    readIssue: async (n) => ({ number: n, open: true, locked: true, labels: [], comments: posted.map((p, i) => ({ id: i + 1, authorAssociation: 'OWNER' as const, at: '2027-01-12T10:00:00Z', updatedAt: '2027-01-12T10:00:00Z', body: p.body })) }),
     comment: async (n, body) => {
+      if (lose) {
+        // The post goes through, but its answer is lost.
+        posted.push({ n, body })
+        lose = false
+        throw new Error('socket hang up')
+      }
       if (fails-- > 0) throw new Error('GitHub answered 502')
       posted.push({ n, body })
       return { id: 1 }
@@ -122,7 +132,7 @@ function refusing(seen: LlmRequest<unknown>[]): LlmClient {
 describe('the review, safely', () => {
   it('says what each label does to the powers, by name', () => {
     expect(reviewQuestion({ ...read(), granted: ['email'], needs: [] } as Proposal)).toBe(
-      'Answer with a label. `kept`: the trial and its powers (email) go on 30 more days, then another review. `dropped`, or no label in 7 days: it ends and its powers (email) go.',
+      'Answer with a label. `kept`: the trial and its powers (email) go on 30 more days, then another review. `dropped`, or no label in 7 days: it ends and its powers (email) go. A `kept` set before this review does not count. Set it again (remove it and add it).',
     )
     // Only what the yes granted, never the needs as they stand now.
     expect(reviewQuestion({ ...read(), granted: undefined, needs: ['email'] } as Proposal)).toContain('its powers (none)')
@@ -235,6 +245,61 @@ describe('the second review of #547', () => {
     expect(read().state).toBe('review')
   })
 
+  it('posts the review once: a post whose answer was lost is found by its cycle marker and adopted', async () => {
+    const seen: LlmRequest<unknown>[] = []
+    const gh = comments(0, true)
+    await trialReviewStep(tickAt('2027-01-12T10:00:00Z', writer(seen), gh.client))
+    expect(read().state).toBe('trial')
+    await trialReviewStep(tickAt('2027-01-12T10:06:00Z', writer(seen), gh.client))
+    expect(gh.posted).toHaveLength(1)
+    expect(bodyMarker(gh.posted[0]!.body)).toBe(`review:${read().id}:${read().trial!.startedOn}`)
+    expect(read().state).toBe('review')
+  })
+
+  it('says "no review was made in time" when the review was never written', async () => {
+    const seen: LlmRequest<unknown>[] = []
+    await step('2027-01-12T10:00:00Z', refusing(seen))
+    expect(read().review).toBeNull()
+    // Merge was asleep or away for the rest of the week: the next tick is past day 30 plus 7, with no review written.
+    const t = await step('2027-01-20T10:00:00Z', refusing(seen))
+    expect(read()).toMatchObject({ state: 'ended', endReason: 'no review was made in time' })
+    expect(t.justNow.join(' ')).toMatch(/no review was made in time/)
+  })
+
+  it('a trial in review whose issue can never be read again ends at twice the limit after its review (the third review of #547)', async () => {
+    writeFileSync(join(dir, `proposals/${ID}.md`), formatProposal({ ...read(), sentHash: proposalHash(read()) }))
+    let readFails = false
+    const client: IssueClient = {
+      openIssue: async () => ({ number: 3, url: '' }),
+      lockIssue: async () => undefined,
+      readIssue: async (n) => {
+        if (readFails) throw new Error('GitHub answered 502')
+        return { number: n, open: true, locked: true, authorIsOwner: true, body: issueBody(read(), null), labels: [{ name: 'proposal', by: 'roman', byOwner: true, at: '2026-12-11T14:00:00Z' }], comments: [] }
+      },
+      comment: async () => ({ id: 1 }),
+      pinned: async () => ({ number: 1 }),
+    }
+    const full = async (iso: string) => {
+      const t = tickAt(iso, writer([]), client)
+      await queueStep(t)
+      proposalClockStep(t)
+      await trialReviewStep(t)
+      writeWorld(t)
+      writeV5(t)
+    }
+    await full('2027-01-12T10:00:00Z')
+    expect(read().state).toBe('review')
+    readFails = true
+    // Unreadable from the day after the review: a short outage near day 7 never ends it...
+    for (let d = 13; d <= 25; d++) {
+      await full(`2027-01-${d}T10:00:00Z`)
+      expect(read().state).toBe('review')
+    }
+    // ...but at twice the limit it ends whatever the failure, and its powers with it.
+    await full('2027-01-26T10:00:00Z')
+    expect(read().state).toBe('ended')
+  })
+
   it('ends the trial, and its powers, when its review cannot reach Roman by day 30 plus 7', async () => {
     const seen: LlmRequest<unknown>[] = []
     await step('2027-01-12T10:00:00Z', writer(seen))
@@ -242,8 +307,9 @@ describe('the second review of #547', () => {
     await step('2027-01-19T10:00:00Z', writer(seen))
     expect(read().state).toBe('trial')
     const t = await step('2027-01-20T10:00:00Z', writer(seen))
-    expect(read()).toMatchObject({ state: 'ended', endReason: 'its review could not reach Roman' })
-    expect(t.justNow.join(' ')).toMatch(/could not reach Roman/)
+    // No issue client here: the review was written but never posted, and the end says so.
+    expect(read()).toMatchObject({ state: 'ended', endReason: 'its review could not be posted in time' })
+    expect(t.justNow.join(' ')).toMatch(/its review could not be posted in time/)
     expect(seen).toHaveLength(1)
   })
 

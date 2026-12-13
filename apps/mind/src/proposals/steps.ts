@@ -4,7 +4,8 @@ import { clampText } from '../decision.ts'
 import type { Tick } from '../tick/context.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
 import { proposalWrite } from './quest-state.ts'
-import { clockChange } from './state.ts'
+import { clockChange, DAY_MS } from './state.ts'
+import { PROPOSAL_LIMITS } from '@forkling/schema'
 
 /** Puts a changed proposal into the tick's quest and queues its file. */
 export function updateProposal(t: Tick, p: Proposal): void {
@@ -24,12 +25,17 @@ export function updateProposalNow(t: Tick, p: Proposal): void {
  * What time alone does to proposals (decided 3.2.7, 3.2.9), in code, once per tick: a proposal with no label for 7 days counts as
  * later; a trial in review with no label for 7 days ends. Merge is told in its next prompt and the stream keeps it.
  */
+const reviewedAt = (p: Proposal) => Date.parse(p.history.filter((h) => h.state === 'review').at(-1)?.at ?? '')
+
 export function proposalClockStep(t: Tick): void {
-  // A tick that could not read Roman's answers leaves the clock alone: an API failure must never turn a yes into a later.
-  if (!t.quest || t.quest.answersUnread) return
+  if (!t.quest) return
   for (const p of t.quest.proposals) {
     const change = clockChange(p, t.nowMs)
     if (!change) continue
+    // A proposal whose issue this tick could not read keeps its state: an API failure must never turn a yes into a later. A trial in
+    // review is the one exception: twice the limit after its review it ends whatever the read failure, so lost powers cannot live on
+    // (the third review of #547); a short outage near day 7 never ends one Roman kept.
+    if (t.quest.unread?.has(p.id) && !(p.state === 'review' && t.nowMs >= reviewedAt(p) + 2 * PROPOSAL_LIMITS.noAnswerDays * DAY_MS)) continue
     updateProposal(t, change.proposal)
     const text = `"${clampText(p.title, 60)}": ${change.reason}.`
     t.remember.push({ at: t.nowIso, kind: 'event', text, verb: 'propose' })
