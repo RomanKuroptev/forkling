@@ -20,7 +20,8 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 6. Temporary files are never committed to a world | `claude/v5-C-tmp-ignore` | #566 | merged |
 | 7. The budget journal and the money wired into the tick (taken over from lane B's parked `claude/v5-B-journal`) | `claude/v5-C-journal-wiring` | #571 | merged |
 | 7b. The wiring follow-up: an earlier month's entry is booked, a sleep batch is booked once, the session gap written down | `claude/v5-C-journal3` | #580 | merged |
-| 4d. Acts: a proposal file counts only under its own name, an unreadable one waits at most 7 days, powers end by date | `claude/v5-C-acts-backstop` | #576 | draft, waiting for the safety check |
+| 4d. Acts: a proposal file counts only under its own name, an unreadable one waits at most 7 days, powers end by date | `claude/v5-C-acts-backstop` | #576 | merged |
+| 4e. The act queue in the server's loop | `claude/v5-C-acts-wiring` | (draft) | waiting for the safety check |
 
 ## The Opus price (decided 9.2)
 
@@ -95,6 +96,19 @@ These must be done before Roman switches `v5.on` for Merge:
 - Roman has the journal's recovery steps ([`docs/ops/budget-journal.md`](../../../ops/budget-journal.md)).
 - **Open: a build session's calls are not journaled.** They live in the build worker's memory until the job's result file is written (under v5 also the Opus plan and review). A server crash mid-session loses up to $1.50 plus 2 × $0.30 of cost the guard never sees. This is the same as v4 today. To be closed by journaling session calls, or accepted by Roman.
 - **Rollback note:** `Power` is `.strict()`, so an engine older than #576 cannot read a `mind/powers.json` that holds `unreadableSince`. A rollback of a v5 engine past #576 needs that field removed from the file first.
+
+## The act queue in the loop (slice 4e)
+
+- `acts/step.ts` `actQueueStep` is the last step of `V5_WORK`, so an act drafted in this tick is read in the same poll. It runs only while `v5.on` (`runV5`), only when the tick has `TickDeps.actQueue` and an issue client (only `serve.ts` sets them, with git and the world repo; the Actions tick, the fast-forward and a dry run never run it), and at most once in 5 minutes (`pollDue(t, 'acts', POLL_MS)`, kept in `mind/state.json`), awake or asleep.
+- The second reader is not built yet (lane B's `actcheck` call, a prompt for review): until it lands the step passes a reader that makes no call, so every act waits at `drafted`. When it lands it is made with `t.ask`, which books each paid call with `recordJournaled`, and returns null while Merge sleeps.
+- No production adapter exists: `TickDeps.adapters` is set only by tests and fast-forward runs (the fake adapter), so on the server any act fails with "there is no adapter called …". No step drafts an act yet either (lane B's propose answer).
+- Before the queue runs, every `proposals/` write this tick queued (`t.v5Writes`) is written to disk (`flushProposalWrites`): the queue and `granted()` read the disk, and a `dropped`, a review ended by the 7-day clock or a closed issue read by this tick's intake is otherwise only on disk at the tick's end (the safety check of #582). If one cannot be written (a file the quest could not read is never overwritten), the queue does not run this tick. The end-of-tick `writeV5` then writes the same text, which changes nothing.
+- The reader the step is given is wrapped (`guardedReader`): it makes no call and returns null (the act waits at `drafted`) while Merge sleeps or while the budget guard says no for the `actcheck` model.
+- `actQueueCommit(git)` stages, commits and pushes (trying the push again even with nothing new), then checks that `git status --porcelain -- acts/ mind/powers.json` is empty and that `HEAD` is `@{u}`, and throws otherwise (a `git add` that failed under an `index.lock` held by a build session's commit pushes nothing new). So `sending` is never followed by a send that was not pushed.
+- Act files and `mind/powers.json` are written whole or not at all (a `.tmp` file renamed over them).
+- `serve.ts` runs `recoverActs(dir)` before the first tick, only while `v5.on`, and commits what it changed.
+- **Gate before a real adapter:** the act issue's author is checked against the repo's owner (the first part of `FORKLING_WORLD_REPO`). The server's `GITHUB_TOKEN` must belong to that owner: a token of another account opens act issues that are never read as Roman's, so every act fails closed.
+- A failure is a note (`acts: …`), never a crash: a queue that throws (the push of `sending` failed, an act folder that cannot be listed) stops that run, and an act left `sending` is made `unknown` by the next run and never sent.
 
 ## What slice 3 does
 

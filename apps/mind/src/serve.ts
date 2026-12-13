@@ -29,6 +29,9 @@ import { createLoop } from './tick/loop.ts'
 import { createVisitCounter } from './visits.ts'
 import { cloneRunner, ensureWorld } from './world-dir.ts'
 import { readTools } from './world.ts'
+import { recoverActs } from './acts/queue.ts'
+import { v5OnIn } from './acts/adapter.ts'
+import { actQueueCommit, type ActQueueSeam } from './acts/step.ts'
 
 const USAGE = `usage: pnpm --filter @forkling/mind serve --world <dir> --pages-origin <origin> [--repo <url>] [--port ${DEFAULT_PORT}] [--no-git] [--no-llm]
 
@@ -100,6 +103,14 @@ async function main(): Promise<void> {
   } catch (e) {
     console.log(`issues are off: ${e instanceof Error ? e.message : e}`)
   }
+  // The act queue (spec v5 4, C.md): only here, with git, an issue client and the world repo. Before the first tick, an act left
+  // `sending` by a crash is made `unknown` (it may have gone out, so it is never sent again) and that is committed.
+  const actQueue: ActQueueSeam | null = git && issues && repo ? { commit: actQueueCommit(git), repoUrl: `https://github.com/${repo}`, owner: repo.split('/')[0]! } : null
+  const recovered = v5OnIn(dir) ? recoverActs(dir) : []
+  if (recovered.length > 0) {
+    console.log(`acts: ${recovered.join(', ')} were sending when the server stopped; now unknown, never sent again`)
+    if (git) console.log(`acts: ${await commitAndPush(git, `act: ${recovered.length} found sending at start, now unknown`)}`)
+  }
   // The site follows Merge: after a push of something Merge made, the server asks GitHub to rebuild it (at most every 30 minutes).
   let pages: PagesDispatcher | null = null
   const loop = createLoop({
@@ -122,6 +133,7 @@ async function main(): Promise<void> {
       outsideCalls: () => intake?.drainCalls() ?? [],
       visits,
       ...(issues ? { issues } : {}),
+      ...(actQueue ? { actQueue } : {}),
       engine: env.FORKLING_REF ?? 'dev',
     },
   })

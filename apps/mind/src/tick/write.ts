@@ -17,7 +17,10 @@ import {
   type SearchDay,
   type WaysMap,
 } from '@forkling/schema'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { toRepoIntention } from '@forkling/sim'
+import { renameOver } from '../proposals/rename.ts'
 import { renderPlan } from '../plan-page.ts'
 import { pruneBudgetJournal } from '../budget.ts'
 import { appendStream, appendTimeline, prune } from '../stream.ts'
@@ -173,8 +176,30 @@ export function writeWorld(t: Tick): TickResult {
  */
 export const writeProposal = (dir: string, p: Proposal): boolean => writeText(dir, V5_PATHS.proposal(p.id), formatProposal(p))
 export const writeProposalCheck = (dir: string, c: ProposalCheck): boolean => writeJson(dir, V5_PATHS.proposalCheck(c.proposal), c)
-export const writeAct = (dir: string, a: Act): boolean => writeJson(dir, V5_PATHS.act(a.id), a)
-export const writePowers = (dir: string, powers: Powers): boolean => writeJson(dir, V5_PATHS.powers, powers)
+/**
+ * A JSON file written whole or not at all: a temporary file (`.tmp`, never staged) renamed over it, so a crash mid-write leaves the old
+ * file and never one cut short. For the files a send depends on: acts and powers. Returns whether the content changed.
+ */
+function writeJsonWhole(dir: string, rel: string, value: unknown): boolean {
+  const full = join(dir, rel)
+  const text = `${JSON.stringify(value, null, 2)}\n`
+  if (existsSync(full) && readFileSync(full, 'utf8').replace(/\r\n/g, '\n') === text) return false
+  mkdirSync(dirname(full), { recursive: true })
+  const tmp = `${full}.tmp`
+  rmSync(tmp, { force: true })
+  let done = false
+  try {
+    writeFileSync(tmp, text)
+    renameOver(tmp, full)
+    done = true
+  } finally {
+    if (!done) rmSync(tmp, { force: true })
+  }
+  return true
+}
+
+export const writeAct = (dir: string, a: Act): boolean => writeJsonWhole(dir, V5_PATHS.act(a.id), a)
+export const writePowers = (dir: string, powers: Powers): boolean => writeJsonWhole(dir, V5_PATHS.powers, powers)
 export const writeWays = (dir: string, map: WaysMap): boolean => writeJson(dir, V5_PATHS.ways, map)
 /** `mind/reviews/<date>.md` (decided 8.3): what the 3-day review said had moved. One a day; a second the same day replaces the first. */
 export const writeReviewNote = (dir: string, n: ReviewNote): boolean => writeText(dir, `${REVIEW_NOTES_DIR}/${n.date}.md`, formatReviewNote(n))

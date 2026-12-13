@@ -48,6 +48,7 @@ import type { IssueClient } from '../issues-types.ts'
 import type { FullPageReader } from '../proposals/reader.ts'
 import type { QuestState, V5Write } from '../proposals/quest-state.ts'
 import type { AdapterSeam, SearchSource } from './v5-seams.ts'
+import type { ActQueueSeam } from '../acts/step.ts'
 
 export interface TickDeps {
   now: Date
@@ -105,6 +106,8 @@ export interface TickDeps {
   search?: SearchSource
   /** The granted kinds of act (spec v5 4.1), by adapter id. The fake adapter is passed only by tests and fast-forward runs (decided 5.9). */
   adapters?: Readonly<Record<AdapterId, AdapterSeam>>
+  /** The act queue's commit, repo address and owner (`acts/step.ts`). Only the server's loop sets it: absent, the queue never runs. */
+  actQueue?: ActQueueSeam
   /** The loop's clock (ms), for work that outlives the tick (the fact check, decided 3.4.5). Absent, the tick's `now`. Never `Date.now()` in a test. */
   clock?: () => number
 }
