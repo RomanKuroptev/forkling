@@ -356,7 +356,9 @@ describe('the points', () => {
     await go(fake([[write('index.html')], [finish]]).model)
     expect(existsSync(docs().plan)).toBe(true)
     mkdirSync(join(world, 'brain'), { recursive: true })
-    writeFileSync(join(world, 'brain/budget.json'), JSON.stringify(BudgetLedger.parse({ month: '2026-12', capUsd: 15, spentUsd: 14.99 })))
+    // The first session's journalled calls (4 lines) counted in this budget.json, and the journal pruned, as a tick would leave them.
+    writeFileSync(join(world, 'brain/budget.json'), JSON.stringify(BudgetLedger.parse({ month: '2026-12', capUsd: 15, spentUsd: 14.99, journalN: 4 })))
+    rmSync(join(world, 'brain/budget-journal.jsonl'), { force: true })
     const f = fake([[write('main.js', 'x')], [finish]])
     await go(f.model)
     expect(f.of('buildreview')).toHaveLength(0)

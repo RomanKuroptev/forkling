@@ -4,7 +4,7 @@ import { join, relative } from 'node:path'
 import { BudgetLedger, Forkling, Goals, SessionJob, type BudgetCall } from '@forkling/schema'
 import { isAsleepAt } from '@forkling/sim'
 import type { BuildHandler } from '../build-worker.ts'
-import { guardLedger, monthOf, readBudgetNow, recordCall, sessionPoints } from '../budget.ts'
+import { guardLedger, journalSessionCall, monthOf, readBudgetNow, recordCall, sessionPoints } from '../budget.ts'
 import { readMoney } from '../credits.ts'
 import { clampText } from '../decision.ts'
 import { DEFAULT_SEED } from '../seed.ts'
@@ -13,6 +13,7 @@ import { createProject, findProject, PROJECTS_DIR, readProject, readProjects } f
 import { makeTimelapse, type TimelapseOptions } from './timelapse.ts'
 import type { Sandbox } from './sandbox-run.ts'
 import { readMindConfig } from '../tick/variety.ts'
+import { treeBusy } from '../tree-busy.ts'
 import { BUILD_CALL_LIMIT_USD, changedFiles, isPlainFile, mattersProject, PLAN_FILE, readPlan, readReview, snapshotSrc, writePlan, writeReview } from './build-plan.ts'
 import { commitSession, runSession, SESSION_LIMITS_V5, type SessionModel } from './session.ts'
 
@@ -105,6 +106,9 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
     const world = ctx.dir
     // Under v5 no session starts while Merge is in bed (decided 8.9); the job waits for the morning. With v5 off, nothing changes.
     if (readMindConfig(world).config.v5.on && asleepAt(world, o.now())) return { status: 'later', reason: 'asleep' }
+    // Under v5 a session does not start while git may be rewriting the world's tree (tree-busy.ts): its guard would read a budget.json
+    // that is older, or about to be reset. The job waits for the worker's next run.
+    if (readMindConfig(world).config.v5.on && treeBusy()) return { status: 'later', reason: 'the world is being synced' }
 
     // The project: one that is building, or a new one, made in the scratch copy beside the others' project.json.
     const { projects } = readProjects(world)
@@ -149,7 +153,22 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       const config = readMindConfig(world).config
       v5 = config.v5.on
       const month = monthOf(o.timezone, o.now())
-      const ledger = () => calls.reduce(recordCall, ledgerOnDisk(world, month, o.timezone))
+      // A call journalled as it was booked (v5) is in the ledger on disk already, folded from the journal: only the others are added.
+      // Under v5, while git may be rewriting the tree (tree-busy.ts) the files on disk are not read: the last ledger read from disk is
+      // used, with every call booked since that read added (marked or not, as none of them is in it).
+      // The first read is here, in the same synchronous run as the start's check that git is not busy (no await since).
+      let lastRead = { ledger: ledgerOnDisk(world, month, o.timezone), calls: 0 }
+      const ledger = () => {
+        if (!v5 || !treeBusy()) lastRead = { ledger: ledgerOnDisk(world, month, o.timezone), calls: calls.length }
+        const since = lastRead.calls
+        return calls.filter((c, i) => c.job === undefined || i >= since).reduce((l, c) => recordCall(l, c), lastRead.ledger)
+      }
+      // Under v5 each paid call of the session (its turns, the plan, the review) goes to the budget journal the moment it is booked, so
+      // a crash mid-session loses nothing; marked with the job's id, it is not booked again when the result is settled.
+      const book = (call: BudgetCall) => {
+        const marked = { ...call, job: req.id }
+        calls.push(v5 && journalSessionCall(world, marked) ? marked : call)
+      }
       // Plan, build, review (spec v5 6.3): for the big work and for a trial's project.
       const projDir = join(scratch, PROJECTS_DIR, project.id)
       planDir = projDir
@@ -157,7 +176,7 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       planProject = found ? project.id : null
       const matters = v5 && mattersProject(project, bigWorkOf(world))
       // The night rule (decided 8.9): no plan or review call while Merge is in bed.
-      const calling = { dir: projDir, model: o.model, ledger, money: readMoney(world), book: (call: BudgetCall) => calls.push(call), now: o.now, asleep: () => asleepAt(world, o.now()) }
+      const calling = { dir: projDir, model: o.model, ledger, money: readMoney(world), book, now: o.now, asleep: () => asleepAt(world, o.now()) }
       // Under v5 the allowance is read now, at pickup: a job that waited for the morning has the day's count, not the one it was written with.
       const startPoints = v5 ? pointsAtPickup(world, req.pointsInHand) : req.pointsInHand
       let points = startPoints
@@ -182,7 +201,7 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         sandbox: o.sandbox,
         requireSandbox: o.requireSandbox,
         ledger,
-        book: (call) => calls.push(call),
+        book,
         pointsInHand: points,
         now: o.now,
         ...(v5 ? { asleep: () => asleepAt(world, o.now()) } : {}),

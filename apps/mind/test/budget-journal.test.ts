@@ -49,8 +49,8 @@ describe('recordCall without a journal (v5 off: nothing changes)', () => {
 describe('recordJournaled with a journal (v5)', () => {
   it('appends each call as one numbered line the moment it is booked', () => {
     let l = ledger()
-    l = recordJournaled(l, call(0.25), { dir })
-    l = recordJournaled(l, call(0.5), { dir })
+    l = recordJournaled(l, call(0.25), { dir, timezone: tz })
+    l = recordJournaled(l, call(0.5), { dir, timezone: tz })
     expect(l.journalN).toBe(2)
     expect(l.spentUsd).toBe(0.75)
     const lines = journalText().split('\n')
@@ -61,7 +61,7 @@ describe('recordJournaled with a journal (v5)', () => {
   })
 
   it('numbers from the ledger journalN, so numbers never repeat after a prune', () => {
-    const l = recordJournaled(ledger({ journalN: 41 }), call(0.1), { dir })
+    const l = recordJournaled(ledger({ journalN: 41 }), call(0.1), { dir, timezone: tz })
     expect(l.journalN).toBe(42)
     expect(JSON.parse(journalText()).n).toBe(42)
   })
@@ -70,7 +70,7 @@ describe('recordJournaled with a journal (v5)', () => {
     const start = ledger({ journalN: 0 })
     writeLedger(start)
     const tick = () => {
-      recordJournaled(start, call(0.4), { dir })
+      recordJournaled(start, call(0.4), { dir, timezone: tz })
       throw new Error('the tick broke after the call')
     }
     expect(tick).toThrow()
@@ -82,7 +82,7 @@ describe('recordJournaled with a journal (v5)', () => {
 
   it('cuts a torn tail off before appending, so it never becomes an unreadable middle line', () => {
     writeFileSync(journalPath(), line(1, call(0.1)) + '{"n":2,"call":{"at":"2026-12-10')
-    const l = recordJournaled(ledger({ journalN: 1 }), call(0.2), { dir })
+    const l = recordJournaled(ledger({ journalN: 1 }), call(0.2), { dir, timezone: tz })
     expect(l.journalN).toBe(2)
     expect(journalText()).toBe(line(1, call(0.1)) + line(2, call(0.2)))
     expect(readBudgetJournal(dir).problem).toBeUndefined()
@@ -91,7 +91,7 @@ describe('recordJournaled with a journal (v5)', () => {
   it('once the ledger has a journal problem, later calls are booked in memory only and nothing is appended', () => {
     writeFileSync(journalPath(), line(1, call(0.1)))
     for (const journalProblem of ['unwritable', 'unreadable', 'too long'] as const) {
-      const l = recordJournaled(ledger({ journalN: 2, journalProblem }), call(0.3), { dir })
+      const l = recordJournaled(ledger({ journalN: 2, journalProblem }), call(0.3), { dir, timezone: tz })
       expect(l.spentUsd).toBe(0.3)
       expect(l.journalN).toBe(2)
       expect(l.journalProblem).toBe(journalProblem)
@@ -101,7 +101,7 @@ describe('recordJournaled with a journal (v5)', () => {
 
   it('creates brain/ when a world has none yet (a fresh world before its first budget.json)', () => {
     rmSync(join(dir, 'brain'), { recursive: true, force: true })
-    const l = recordJournaled(ledger(), call(0.3), { dir })
+    const l = recordJournaled(ledger(), call(0.3), { dir, timezone: tz })
     expect(l.journalProblem).toBeUndefined()
     expect(l.journalN).toBe(1)
     expect(journalText()).toBe(line(1, call(0.3)))
@@ -109,9 +109,10 @@ describe('recordJournaled with a journal (v5)', () => {
 
   it('when the line cannot be written, the call is still booked and the guard stops', () => {
     mkdirSync(journalPath()) // a folder where the file should be: the append fails
-    const l = recordJournaled(ledger(), call(0.3), { dir })
+    const l = recordJournaled(ledger(), call(0.3), { dir, timezone: tz })
     expect(l.spentUsd).toBe(0.3)
-    expect(l.journalProblem).toBe('unwritable')
+    // The catch-up read before the append (a build session's lines) already fails on the folder, so it is `unreadable`; either stops the guard.
+    expect(l.journalProblem).toBe('unreadable')
     expect(canSpend(l, 0.001)).toBe(false)
   })
 })
@@ -119,8 +120,8 @@ describe('recordJournaled with a journal (v5)', () => {
 describe('foldBudgetJournal', () => {
   it('applies only entries above the ledger journalN (a crash between the budget write and the prune does not double-count)', () => {
     let l = ledger({ journalN: 0 })
-    l = recordJournaled(l, call(0.25), { dir })
-    l = recordJournaled(l, call(0.5), { dir })
+    l = recordJournaled(l, call(0.25), { dir, timezone: tz })
+    l = recordJournaled(l, call(0.5), { dir, timezone: tz })
     writeLedger(l) // the budget write happened; the prune did not
     const again = foldBudgetJournal(dir, l, tz)
     expect(again.spentUsd).toBe(0.75)
@@ -277,8 +278,8 @@ describe('foldBudgetJournal', () => {
 describe('pruneBudgetJournal', () => {
   it('drops the lines the written budget.json already counts and deletes an empty journal', () => {
     let l = ledger({ journalN: 0 })
-    l = recordJournaled(l, call(0.1), { dir })
-    l = recordJournaled(l, call(0.2), { dir })
+    l = recordJournaled(l, call(0.1), { dir, timezone: tz })
+    l = recordJournaled(l, call(0.2), { dir, timezone: tz })
     writeLedger(l)
     pruneBudgetJournal(dir)
     expect(existsSync(journalPath())).toBe(false)

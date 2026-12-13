@@ -53,7 +53,7 @@ export function createTick(dir: string, deps: TickDeps): Tick {
   // A note screened by the server since the last tick is booked here, once, so the loop is the only writer of the ledger.
   const outside = deps.dryRun ? [] : (deps.outsideCalls?.() ?? [])
   // Under v5 each paid call is appended to the budget journal the moment it is booked; with v5 off it is exactly recordCall.
-  const budgetJournal = v5On && !deps.dryRun ? { dir } : null
+  const budgetJournal = v5On && !deps.dryRun ? { dir, timezone: tz } : null
   for (const call of outside) budget = recordJournaled(budget, call, budgetJournal)
   if (asleep !== forkling.asleep) remember.push({ at: nowIso, kind: asleep ? 'sleep' : 'wake', text: asleep ? 'Went to bed.' : 'Woke up.' })
 

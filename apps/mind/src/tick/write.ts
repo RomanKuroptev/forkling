@@ -22,7 +22,7 @@ import { dirname, join } from 'node:path'
 import { toRepoIntention } from '@forkling/sim'
 import { renameOver } from '../proposals/rename.ts'
 import { renderPlan } from '../plan-page.ts'
-import { pruneBudgetJournal } from '../budget.ts'
+import { catchUpJournal, pruneBudgetJournal } from '../budget.ts'
 import { appendStream, appendTimeline, prune } from '../stream.ts'
 import { formatReviewNote, REVIEW_NOTES_DIR, V5_PATHS, writeBytes, writeJson, writeText, type ReviewNote } from '../world.ts'
 import type { Tick, TickResult } from './context.ts'
@@ -47,6 +47,10 @@ const withoutBrokenOff = (m: MindState): Omit<MindState, 'brokenOff'> => {
 
 /** Wake, bedtime and the body: written when something happened, or once per half hour so the repo stays fresh. */
 export function writeWorld(t: Tick): TickResult {
+  // Under v5 a build session may have journalled calls since this tick's last booking: they are folded in before budget.json is written,
+  // so it is current and its journal lines can be pruned (a line left above journalN is folded by the next tick anyway). After a failed
+  // append, this passes its number, so the budget.json written counts it and appends start again after the prune.
+  if (t.budgetJournal) t.budget = catchUpJournal(t.budgetJournal, t.budget)
   const { dir, deps, w, forkling, goals, mind, budget, beliefs, interests, asleep, nowMs, nowIso, today, parts } = t
   if (asleep !== forkling.asleep) parts.push(asleep ? 'went to bed' : 'woke up')
   const goalsChanged = !same(withoutWorked(goals), withoutWorked(w.goals))
