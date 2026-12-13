@@ -29,19 +29,33 @@ export interface QuestState {
 /** The folders and files of the quest, as `unreadable` names them. */
 export const QUEST_FILES = { proposals: 'proposals/', fieldNotes: 'fieldnotes/', ways: V5_PATHS.ways, hints: V5_PATHS.hints } as const
 
-/** Whether any of the quest's `which` did not read this tick (a folder: any file in it). */
-export function questUnreadable(quest: QuestState | null | undefined, which: keyof typeof QUEST_FILES): boolean {
+/**
+ * Whether the quest's `which` did not read this tick. A folder counts only when it could not be listed (the fourth review of #549):
+ * one proposal or note that does not parse holds only itself, as it is not in the tick's list and no write goes over it. `anyFile`
+ * also counts every file in the folder (the propose step, which may write any new id).
+ */
+export function questUnreadable(quest: QuestState | null | undefined, which: keyof typeof QUEST_FILES, anyFile = false): boolean {
   const name = QUEST_FILES[which]
-  return [...(quest?.unreadable ?? [])].some((p) => (name.endsWith('/') ? p.startsWith(name) : p === name))
+  return [...(quest?.unreadable ?? [])].some((p) => p === name || (anyFile && name.endsWith('/') && p.startsWith(name)))
 }
 
-/** Each `.md` of a folder that parses; one that does not is named in `broken`, never dropped silently. */
-function readEach<T>(dir: string, folder: string, parse: (text: string) => T | null, broken: Set<string>): T[] {
+/** A quest file's name: an id (`proposals/<id>.md`, `fieldnotes/<id>.md`). Any other `.md` there is not Merge's, and is ignored. */
+const QUEST_FILE_NAME = /^[a-z0-9][a-z0-9-]{0,47}\.md$/
+
+/**
+ * Each `.md` of a folder that parses; one that does not is named in `broken`, never dropped silently. A file whose name is not an id
+ * (a README.md) is named in `ignored`: it is not a quest file, so it holds nothing (the fourth review of #549).
+ */
+function readEach<T>(dir: string, folder: string, parse: (text: string) => T | null, broken: Set<string>, ignored: string[] = []): T[] {
   const full = join(dir, folder)
   if (!existsSync(full)) return []
   const out: T[] = []
   for (const f of readdirSync(full).filter((x) => x.endsWith('.md')).sort()) {
     const rel = `${folder}/${f}`
+    if (!QUEST_FILE_NAME.test(f)) {
+      ignored.push(rel)
+      continue
+    }
     let item: T | null = null
     try {
       item = parse(readFileSync(join(full, f), 'utf8'))
@@ -70,17 +84,19 @@ export function readQuest(dir: string): { quest: QuestState; problems: string[] 
       return fallback
     }
   }
-  const brokenFiles = (folder: string, what: string, read: (broken: Set<string>) => unknown[]) => {
+  const brokenFiles = (folder: string, what: string, read: (broken: Set<string>, ignored: string[]) => unknown[]) => {
     const broken = new Set<string>()
-    const out = attempt(what, `${folder}/`, () => read(broken), [])
+    const ignored: string[] = []
+    const out = attempt(what, `${folder}/`, () => read(broken, ignored), [])
+    for (const p of ignored) problems.push(`${what}: ${p} is not named like one, so it is ignored`)
     for (const p of broken) {
       problems.push(`${what}: ${p} does not fit, so it is left as it is`)
       unreadable.add(p)
     }
     return out
   }
-  const proposals = brokenFiles('proposals', 'proposals', (b) => readEach(dir, 'proposals', parseProposal, b)) as Proposal[]
-  const fieldNotes = brokenFiles('fieldnotes', 'field notes', (b) => readEach(dir, 'fieldnotes', parseFieldNote, b)) as FieldNote[]
+  const proposals = brokenFiles('proposals', 'proposals', (b, i) => readEach(dir, 'proposals', parseProposal, b, i)) as Proposal[]
+  const fieldNotes = brokenFiles('fieldnotes', 'field notes', (b, i) => readEach(dir, 'fieldnotes', parseFieldNote, b, i)) as FieldNote[]
   return {
     quest: {
       proposals,

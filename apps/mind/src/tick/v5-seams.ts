@@ -3,7 +3,7 @@ import type { Usage } from '../budget.ts'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { renameOver } from '../proposals/rename.ts'
 import { dirname, join } from 'node:path'
-import { proposalClockStep } from '../proposals/steps.ts'
+import { proposalClockStep, questFilesStep } from '../proposals/steps.ts'
 import { proposeStep } from '../proposals/propose.ts'
 import { checkStep } from '../proposals/check.ts'
 import { queueStep } from '../proposals/queue.ts'
@@ -34,6 +34,8 @@ export const V5_INTAKE: V5Step[] = [
   hintsStep,
   // Lane B: what time alone does to proposals (decided 3.2.7, 3.2.9).
   proposalClockStep,
+  // Lane B: a quest file that does not read is said to Merge once a day (the fourth review of #549).
+  questFilesStep,
 ]
 
 /** Steps that do the work of a step that landed (after the reply step): propose, the map, field notes, acts. */
@@ -82,6 +84,8 @@ function writeV5File(t: V5Writer, path: string, text: string): boolean {
   if (existsSync(full) && readFileSync(full, 'utf8').replace(/\r\n/g, '\n') === text) return false
   mkdirSync(dirname(full), { recursive: true })
   const tmp = `${full}.tmp`
+  // A temporary file left by a process that died mid-write goes first (the fourth review of #549).
+  rmSync(tmp, { force: true })
   let done = false
   try {
     writeFileSync(tmp, text)

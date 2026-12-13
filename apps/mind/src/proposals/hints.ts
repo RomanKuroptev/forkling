@@ -11,7 +11,8 @@ import { rememberScored } from '../tick/importance.ts'
 import { readStream } from '../stream.ts'
 import { V5_PATHS } from '../world.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
-import { clearQuestTry, mayTry, pollDue, recordQuestTry, type TryRule } from './quest-mind.ts'
+import { NO_CALL_REASONS } from '../tick/ask.ts'
+import { clearQuestTry, mayTry, pollDue, questMind, recordQuestTry, recordTry, triesSpent, writeQuestNow, type TryRule } from './quest-mind.ts'
 import { questWaits } from './steps.ts'
 import { DAY_MS } from './state.ts'
 
@@ -92,6 +93,16 @@ export async function hintsStep(t: Tick): Promise<void> {
     }
   }
   if (changed) saveHints(t, hints)
+  // A hint whose reply tries are spent leaves the prompts (`hintsBlock`); Merge is told once that it went unanswered (the fourth
+  // review of #549).
+  if (!t.asleep)
+    for (const h of t.quest.hints.filter((x) => x.passedAt !== null && x.answer === null && hintSpent(t, x.id))) {
+      if (!mayTry(t, `told:${hintTryKey(h.id)}`, TOLD_ONCE)) continue
+      recordTry(t, `told:${hintTryKey(h.id)}`, TOLD_ONCE)
+      const text = `My tries to answer Roman's hint (${hintTarget(h.id)}) gave nothing usable, so it stays unanswered.`
+      t.remember.push({ at: t.nowIso, kind: 'event', text, verb: 'reply' })
+      t.justNow.push(text)
+    }
   // Answers written but not yet posted (a post failed, or the tick died after the call): only the post is tried again.
   if (issues && t.quest.hints.some(unposted) && pollDue(t, 'hintpost', ANSWER_POST_MS)) for (const h of t.quest.hints.filter(unposted)) await postAnswer(t, h)
 }
@@ -100,6 +111,9 @@ export async function hintsStep(t: Tick): Promise<void> {
 export const hintMarker = (id: number): string => `hint:${id}`
 /** The key of a hint's reply tries in `MindState.quest.tries`. */
 export const hintTryKey = (id: number): string => `hint:${id}`
+/** Whether a hint's reply tries are used up for good. */
+const hintSpent = (t: Pick<Tick, 'mind'>, id: number) => triesSpent(t, hintTryKey(id), HINT_REPLY_TRIES)
+const TOLD_ONCE: TryRule = { perDay: 1, total: 1, waitMs: 0 }
 
 /** An answer Merge wrote that has not reached the issue yet. */
 const unposted = (h: Hint) => h.answer !== null && h.answeredAt === null
@@ -140,9 +154,10 @@ async function postAnswer(t: Tick, hint: Hint): Promise<boolean> {
  * The waiting hints, for the decide and morning calls only (decided 4.3.4): the user blocks go only to those (`tick/think.ts`), and a
  * tick that is not thinking gets none. Never a thought, a session, a search, a scout or a build plan.
  */
-export function hintsBlock(t: Pick<Tick, 'quest' | 'thinkKind' | 'tz'>): UserBlock | null {
+export function hintsBlock(t: Pick<Tick, 'quest' | 'thinkKind' | 'tz' | 'mind'>): UserBlock | null {
   if (!t.quest || t.thinkKind === null) return null
-  const waiting = t.quest.hints.filter((h) => h.passedAt !== null && h.answer === null)
+  // A hint whose reply tries are spent is not asked for again (the fourth review of #549).
+  const waiting = t.quest.hints.filter((h) => h.passedAt !== null && h.answer === null && !hintSpent(t, h.id))
   if (waiting.length === 0) return null
   return {
     tag: 'roman-hints',
@@ -214,9 +229,21 @@ export async function hintReplyStep(t: Tick): Promise<void> {
     t.notes.push(`hint ${hint.id}: the last try gave nothing usable; it waits before the next`)
     return
   }
+  const before = questMind(t).tries[key]
+  const attempts = t.attempts.length
   recordQuestTry(t, key, HINT_REPLY_TRIES)
   const result = await t.ask('reply', 'claude-haiku-5-5', buildHintReplyUser(hint, pending.step.reason, linesSince(t, hint.passedAt!)), HintAnswer, HINT_REPLY_MAX_TOKENS)
-  if (!result) return
+  if (!result) {
+    // No call was made (the budget, the key, the credit wait, a prompt too long): the try is given back (the fourth review of #549).
+    const made = t.attempts.slice(attempts)
+    if (made.every((a) => !a.ok && NO_CALL_REASONS.has(a.error ?? ''))) {
+      const tries = questMind(t).tries
+      if (before) tries[key] = before
+      else delete tries[key]
+      writeQuestNow(t)
+    }
+    return
+  }
   const out = HintAnswer.safeParse(result.parsed)
   const answer = out.success ? clampText(firstWords(out.data.answer, HINT_LIMITS.answerWords), HINT_LIMITS.answerChars) : ''
   if (!answer) return void t.notes.push(`hint ${hint.id}: no usable answer (stopped: ${result.stopReason ?? 'unknown'})`)

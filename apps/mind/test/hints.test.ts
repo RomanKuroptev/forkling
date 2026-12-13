@@ -354,3 +354,48 @@ describe('hints after the third review of #549', () => {
     expect(saved()[0]!.answeredAt).toBe('2026-12-15T10:06:00.000Z')
   })
 })
+
+describe('hints after the fourth review of #549', () => {
+  const tries = () => JSON.parse(readFileSync(join(dir, 'mind/state.json'), 'utf8')).quest?.tries ?? {}
+  async function replyWith(llm: LlmClient | undefined, at = '2026-12-15T10:00:00Z') {
+    const t = createTick(dir, { now: new Date(at), llm: llm as LlmClient, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, issues: hintsIssue([]).client })
+    await landMindStep(t, { verb: 'reply', targetId: 'hint:11', reason: 'Roman asked.', minutes: 10 }, 0)
+    await hintReplyStep(t)
+    writeV5(t)
+    return t
+  }
+
+  it('a reply with no call made (no key, or the budget) uses none of the 3 tries; a call that failed does', async () => {
+    withHint()
+    await replyWith(undefined)
+    expect(tries()['hint:11']).toBeUndefined()
+    const failing: LlmClient = { ...noBatch, complete: async () => Promise.reject(new Error('GitHub of models answered 529')) }
+    await replyWith(failing)
+    expect(tries()['hint:11']).toMatchObject({ total: 1 })
+  })
+
+  it('a hint whose tries are spent leaves the prompts, and Merge is told once that it went unanswered', async () => {
+    withHint()
+    const t = tick('2026-12-17T10:00:00Z')
+    t.mind.quest = { polls: {}, fetches: null, tries: { 'hint:11': { day: '2026-12-17', today: 1, total: 3, lastAt: '2026-12-17T09:00:00.000Z', nextAt: '2026-12-18T09:00:00.000Z' } } }
+    t.thinkKind = 'decide'
+    expect(hintsBlock(t)).toBeNull()
+    await hintsStep(t)
+    expect(t.justNow.join(' ')).toMatch(/Roman's hint \(hint:11\) gave nothing usable, so it stays unanswered/)
+    writeWorld(t)
+    const next = tick('2026-12-18T10:00:00Z')
+    await hintsStep(next)
+    expect(next.justNow.join(' ')).not.toMatch(/stays unanswered/)
+    next.thinkKind = 'decide'
+    expect(hintsBlock(next)).toBeNull()
+  })
+
+  it('a leftover temporary file is removed before hints.json is written, and none is left', async () => {
+    writeFileSync(join(dir, 'mind/hints.json.tmp'), 'left by a process that died')
+    const t = tick('2026-12-15T10:00:00Z', hintsIssue([owner(11, '2026-12-14T19:00:00Z', 'Past winners?')]).client)
+    await hintsStep(t)
+    writeV5(t)
+    expect(saved().map((h) => h.id)).toEqual([11])
+    expect(existsSync(join(dir, 'mind/hints.json.tmp'))).toBe(false)
+  })
+})

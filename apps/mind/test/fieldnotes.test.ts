@@ -314,8 +314,7 @@ describe('field notes: the fourth review of #548', () => {
     writeFileSync(join(dir, 'fieldnotes/who-lets-an-ai-in.md'), 'not a note')
     await fieldNoteStep(tick(answering([note, pass], [])), step('ways'))
     expect(readFileSync(join(dir, 'fieldnotes/who-lets-an-ai-in.md'), 'utf8')).toBe('not a note')
-    // With the quest's own reads (questWaits), a note file that does not parse makes the field notes unreadable: the step waits and writes nothing.
-    expect(existsSync(join(dir, 'fieldnotes/who-lets-an-ai-in-2.md'))).toBe(false)
+    expect(existsSync(join(dir, 'fieldnotes/who-lets-an-ai-in-2.md'))).toBe(true)
   })
 
   it('12 hours between note calls, across midnight too', async () => {
