@@ -160,7 +160,10 @@ export function plainFailure(error: unknown): string {
     case 'robots': {
       // A robots file over a cap is told as it is, with its host: the site did not ask, its file was too big to read safely.
       const tooBig = /^the robots file of (\S+) is too big to read safely/.exec(error.message)
-      return tooBig ? `could not read: the robots file of ${tooBig[1]} is too big to read safely` : 'could not read: the site asks readers like me not to'
+      if (tooBig) return `could not read: the robots file of ${tooBig[1]} is too big to read safely`
+      // Nor did it ask when its robots file could not be fetched at all: that is told as it is too.
+      const unfetched = /^the robots\.txt of (\S+) could not be read/.exec(error.message)
+      return unfetched ? `could not read: the robots file of ${unfetched[1]} could not be fetched` : 'could not read: the site asks readers like me not to'
     }
     case 'paused':
       return 'could not read: the site asked me to wait'
