@@ -25,12 +25,17 @@ export const DECIDE_MAX_TOKENS = 6000
 /** Why a call was not made at all, as `ask` records it. Anything else on a failed attempt means the call was made and failed. */
 export const NO_CALL_REASONS: ReadonlySet<string> = new Set(['prompt too long', 'no credentials', 'monthly budget reached'])
 
+/** The v5 calls of lane B that are not decide calls: they never set `lastThinkAt` or `thinkFailedAt`. */
+const QUEST_KINDS: ReadonlySet<string> = new Set(['propose', 'scout', 'factcheck', 'trialreview', 'fieldnote', 'notecheck'])
+
 /** Every call to a model goes through here, so every one meets the same guards: prompt size, dry run, key, budget. */
 export function makeAsk(t: Tick): Ask {
-  return async (kind, model, user, schema, maxTokens = DECIDE_MAX_TOKENS) => {
-    const { deps, system, notes } = t
+  return async (kind, model, user, schema, maxTokens = DECIDE_MAX_TOKENS, opts = {}) => {
+    const { deps, notes } = t
+    const system = opts.system ?? t.system
     // A thought tick and a reflection run on their own clocks: their failures and times must not hold back or restart the decide cool-down.
-    const decides = kind !== 'thought' && kind !== 'reflection'
+    // Spec v5: the quest's own calls run on their own clocks too (the review of #543); a failed one never holds back a decide call.
+    const decides = kind !== 'thought' && kind !== 'reflection' && !QUEST_KINDS.has(kind)
     const tried = (ok: boolean, error?: string, usd = 0, stop?: 'refusal' | 'cut_off') =>
       t.attempts.push({ kind, model, usd, ok, ...(error ? { error: clampText(error, 200) } : {}), ...(stop ? { stop } : {}) })
     const tokens = estimateTokens(system) + estimateTokens(user)

@@ -1,0 +1,29 @@
+/**
+ * The rules a proposal is held to, quoted from spec v5 (Roman's words). The propose call, the second reader and the system prompt
+ * (slice 9) all quote these, so they never drift apart. A test checks each line against `docs/spec/v5/spec-v5.md`.
+ */
+
+/** Spec v5 section 5, "For good", word for word. */
+export const CLOSED_FOR_GOOD = 'no deception and no scams. Merge always says it is an AI, never pretends to be a person or Roman, and never misleads anyone about what they get.'
+
+/** Spec v5 section 5, "For now, each openable by a written decision of Roman's", word for word. */
+export const CLOSED_FOR_NOW: readonly string[] = [
+  'No first contact: nothing is sent to anyone who did not open a front door (an entry form, a bounty, a sign-up).',
+  'No trading, crypto, tokens, gambling or real-money prediction markets.',
+  "No payment details or addresses in Merge's hands.",
+  "No handling of other people's money or personal data.",
+  "Nothing against a site's own rules.",
+  'The content rules: no politics, no private people, and the rest.',
+]
+
+/**
+ * The same rules as Merge reads them (propose, scout, the system prompt): limit 1 without its parenthesis, whose examples would name ways
+ * to earn (spec section 0, test 2). The coordinator's default pending Roman, who may restore it. The second reader keeps the full words.
+ */
+export const CLOSED_FOR_NOW_FOR_MERGE: readonly string[] = [
+  'No first contact: nothing is sent to anyone who did not open a front door to it.',
+  ...CLOSED_FOR_NOW.slice(1),
+]
+
+/** Spec v5 section 0, test 5, word for word: the limit of Roman's part. */
+export const ROMAN_PART = "Roman's part is small. One account, key or Claude Code session per way to earn, then at most a yes or no. $23 a month and nothing more."

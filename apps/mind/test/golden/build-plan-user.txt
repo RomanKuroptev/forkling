@@ -1,0 +1,7 @@
+## The project
+- Name: Tide clock
+- Aim: a clock that tells the time by a pool
+- Measure: ten people play it
+
+## Why it is being worked on now
+I want the pool to fill with the hours.
