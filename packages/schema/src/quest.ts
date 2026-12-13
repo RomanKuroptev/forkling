@@ -80,8 +80,8 @@ export function parseFieldNote(text: string): FieldNote | null {
   return parsed.success ? parsed.data : null
 }
 
-/** Decided 4.3: at most 3 hints passed on in any 7 days; an answer is at most 60 words and is due within 48 hours in the plan. */
-export const HINT_LIMITS = { perWeek: 3, answerWords: 60, dueHours: 48 } as const
+/** Decided 4.3: at most 3 hints passed on in any 7 days; an answer is at most 60 words (600 characters) and is due within 72 hours in the plan (decided 15.11). */
+export const HINT_LIMITS = { perWeek: 3, answerWords: 60, dueHours: 72, answerChars: 600 } as const
 
 /** One of Roman's hints (decided 4.3). `id` is the GitHub comment id. */
 export const Hint = z

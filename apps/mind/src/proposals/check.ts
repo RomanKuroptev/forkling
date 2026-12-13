@@ -10,7 +10,7 @@ import { aroundQuote, quoteOnPage } from './match.ts'
 import { clearTry, endRound, fetchesLeft, mayTry, onceADay, questMind, recordQuestTry, triesSpent, useFetch, type TryRule } from './quest-mind.ts'
 import type { FullPageReader } from './reader.ts'
 import { CLOSED_FOR_GOOD, CLOSED_FOR_NOW, ROMAN_PART } from './rules.ts'
-import { updateProposal, updateProposalNow } from './steps.ts'
+import { questWaits, updateProposal, updateProposalNow } from './steps.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
 
 /**
@@ -202,7 +202,7 @@ const unusableKey = (id: string) => `factcheck-unusable:${id}`
  * outside the tick; a finished reading gets the second reader, here, and the proposal its next state.
  */
 export async function checkStep(t: Tick): Promise<void> {
-  if (!t.quest || t.asleep) return
+  if (!t.quest || t.asleep || questWaits(t, ['proposals'], 'the fact check')) return
   const reader = t.deps.pageReader
   for (const p of t.quest.proposals) {
     if (p.state === 'draft') {

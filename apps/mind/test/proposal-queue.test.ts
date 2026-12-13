@@ -8,7 +8,7 @@ import type { IssueClient, IssueComment, IssueLabel, IssueState } from '../src/i
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { proposalHash } from '../src/proposals/hash.ts'
 import { answerLabel, applyAnswer, droppedDuringTrial, hashLine, issueBody, POLL_MS, proposalMarker, queueStep } from '../src/proposals/queue.ts'
-import { proposalClockStep } from '../src/proposals/steps.ts'
+import { proposalClockStep, questFilesStep } from '../src/proposals/steps.ts'
 import { loadSpecies } from '../src/species.ts'
 import { runTick } from '../src/tick.ts'
 import { createTick } from '../src/tick/create.ts'
@@ -197,6 +197,7 @@ async function poll(iso: string, issues: IssueClient) {
   const t = createTick(dir, deps(iso, issues))
   await queueStep(t)
   proposalClockStep(t)
+  questFilesStep(t)
   writeWorld(t)
   writeV5(t)
   return t
@@ -666,6 +667,71 @@ describe("Roman's dropped ends a trial at any poll (the coordinator's decision)"
     expect(read().state).toBe('dropped')
   })
 })
+
+describe('a quest file that does not read (the third and fourth reviews of #549)', () => {
+  it('a proposal file that does not parse holds only itself: the others are sent, and nothing writes over it', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    const cut = readFileSync(join(dir, 'proposals/enter-the-jam.md'), 'utf8').slice(0, 40)
+    writeFileSync(join(dir, 'proposals/enter-the-jam.md'), cut)
+    put(proposal({ id: 'second-idea', title: 'Second idea' }))
+    const t = await poll('2026-12-17T12:05:00Z', gh.client)
+    expect(t.notes.join(' ')).toMatch(/proposals\/enter-the-jam.md does not fit/)
+    expect(t.notes.join(' ')).not.toMatch(/the issue queue waits/)
+    expect(gh.log.filter((l) => l.startsWith('open')).length).toBe(2)
+    expect(readFileSync(join(dir, 'proposals/enter-the-jam.md'), 'utf8')).toBe(cut)
+    expect(read('second-idea').state).toBe('waiting')
+    // Merge is told once a day, while awake, that Roman has to look.
+    expect(t.justNow.join(' ')).toContain('The file proposals/enter-the-jam.md cannot be read; Roman has to look.')
+    const again = await poll('2026-12-17T12:10:00Z', gh.client)
+    expect(again.justNow.join(' ')).not.toContain('cannot be read')
+    expect((await poll('2026-12-18T12:10:00Z', gh.client)).justNow.join(' ')).toContain('cannot be read')
+  })
+
+  it('a stray README.md in proposals/ is ignored with a note: the owner\'s dropped still ends the trial', async () => {
+    const gh = memoryIssues()
+    put(proposal({ needs: [] }))
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('yes', '2026-12-10T12:01:00Z'))
+    await poll('2026-12-10T12:05:00Z', gh.client)
+    expect(read().state).toBe('trial')
+    writeFileSync(join(dir, 'proposals/README.md'), '# Notes Roman keeps here\n')
+    gh.label(100, owner('dropped', '2026-12-12T10:00:00Z'))
+    const t = await poll('2026-12-12T10:05:00Z', gh.client)
+    expect(t.notes.join(' ')).toMatch(/proposals\/README.md is not named like one, so it is ignored/)
+    expect(t.justNow.join(' ')).not.toMatch(/cannot be read/)
+    expect(read().state).toBe('dropped')
+    expect(readFileSync(join(dir, 'proposals/README.md'), 'utf8')).toBe('# Notes Roman keeps here\n')
+  })
+
+  it('a review past twice its limit ends while another proposal file does not parse', async () => {
+    const gh = memoryIssues()
+    put(proposal({ needs: [] }))
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('yes', '2026-12-10T12:01:00Z'))
+    await poll('2026-12-10T12:05:00Z', gh.client)
+    const tr = read()
+    put({ ...tr, state: 'review', history: [...tr.history, { at: '2026-12-20T00:00:00.000Z', state: 'review', reason: 'day 30' }] } as Proposal, null)
+    writeFileSync(join(dir, 'proposals/old-draft.md'), '---\nid: "old-draft"\n---\n')
+    await poll('2027-02-20T12:00:00Z', gh.client)
+    expect(read().state).toBe('ended')
+    expect(readFileSync(join(dir, 'proposals/old-draft.md'), 'utf8')).toBe('---\nid: "old-draft"\n---\n')
+  })
+
+  it('a proposals folder that cannot be listed holds the queue and the clock for the tick', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    const t = createTick(dir, deps('2026-12-17T12:05:00Z', gh.client))
+    t.quest!.unreadable = new Set(['proposals/'])
+    await queueStep(t)
+    proposalClockStep(t)
+    expect(t.notes.join(' ')).toMatch(/the issue queue waits/)
+    expect(t.quest!.proposals.find((p) => p.id === 'enter-the-jam')!.state).toBe('waiting')
+  })
+})
+
 describe('a closed issue (the coordinator\'s rule on #542)', () => {
   it('RACE: a yes set during the tick that posts v2, before its comment, never starts a trial on v2', async () => {
     const gh = memoryIssues()
@@ -854,6 +920,16 @@ describe('dropped around the review (the fourth review of #547)', () => {
   })
 })
 
+
+describe('a quest file that does not read, in the health summary (the fourth review of #549)', () => {
+  it('the whole tick puts it in mind/health.json for Roman', async () => {
+    put(proposal())
+    writeFileSync(join(dir, 'proposals/old-draft.md'), '---\nid: "old-draft"\n---\n')
+    await runTick(dir, deps('2026-12-10T13:00:00Z', memoryIssues().client))
+    const health = JSON.parse(readFileSync(join(dir, 'mind/health.json'), 'utf8'))
+    expect(health.warnings).toContain('a quest file does not read: proposals/old-draft.md')
+  })
+})
 
 describe('queue follow-ups after #542', () => {
   it('a version sent again after another (v1, v2, v1) is posted again under a cycle marker, once, and a yes then binds it', async () => {
