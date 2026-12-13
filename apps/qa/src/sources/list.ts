@@ -91,6 +91,28 @@ export function checkListMatchesEngine(list: SourceList, engineHosts: readonly s
   return out
 }
 
+const NEVER_ID = 'sources.never-blocked'
+
+/** The hosts the v4 rule never reads; under v5 the engine's blocklist must refuse each of them (decided 7.3). */
+export const NEVER_HOSTS: readonly string[] = ['reddit.com', 'redd.it', 'knowyourmeme.com']
+
+// The open web (v5) keeps the "never" hosts out: each is refused by the engine's blocklist, with its subdomains.
+export function checkNeverBlocked(blockedBy: (host: string) => string | null): CheckResult[] {
+  return NEVER_HOSTS.flatMap((h) => [h, `www.${h}`])
+    .filter((h) => blockedBy(h) === null)
+    .map((h) => ({
+      id: NEVER_ID,
+      fingerprint: `${NEVER_ID}|${h}`,
+      severity: 'major' as const,
+      title: `The open web's blocklist does not refuse ${h}`,
+      what: `${h} is a host Merge never reads (v4 rule, decided 7.3), and blockedBy in apps/mind/src/web/blocklist.ts lets it through.`,
+      causes: 'Under v5 Merge could read a site it must never read.',
+      evidence: ['apps/mind/src/web/blocklist.ts'],
+      where: 'apps/mind/src/web/blocklist.ts',
+      fixKind: 'code' as const,
+    }))
+}
+
 const PROMISED_ID = 'sources.promised-missing'
 
 const severityFor = (s: Source): CheckResult['severity'] => (s.state === 'dropped by Roman' ? 'info' : s.group === 'pulse' ? 'major' : 'minor')
