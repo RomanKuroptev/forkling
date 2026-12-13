@@ -32,6 +32,7 @@ import { readTools } from './world.ts'
 import { recoverActs } from './acts/queue.ts'
 import { v5OnIn } from './acts/adapter.ts'
 import { actQueueCommit, type ActQueueSeam } from './acts/step.ts'
+import { serverWeb, serverWebHealth } from './web/server-web.ts'
 
 const USAGE = `usage: pnpm --filter @forkling/mind serve --world <dir> --pages-origin <origin> [--repo <url>] [--port ${DEFAULT_PORT}] [--no-git] [--no-llm]
 
@@ -42,7 +43,8 @@ const USAGE = `usage: pnpm --filter @forkling/mind serve --world <dir> --pages-o
   --no-git        never commit or push (a local try-out)
   --no-llm        run without ever calling the model
 
-Keys come from the environment only: ANTHROPIC_API_KEY, GITHUB_TOKEN for reading api.github.com, and TURNSTILE_SECRET to open the mailbox for visitor notes.`
+Keys come from the environment only: ANTHROPIC_API_KEY, GITHUB_TOKEN for reading api.github.com, and TURNSTILE_SECRET to open the mailbox for visitor notes.
+Under v5 (mind/config.json v5.on), FORKLING_PUBLIC_ADDRESSES (the server's own public IPv4 and IPv6, comma-separated) opens the open web; without it the open web, search and the fact check's reads stay off.`
 
 /** The always-on process (spec 2.2, 14.3): the loop, the build worker and the three routes, until it is told to stop. */
 async function main(): Promise<void> {
@@ -91,6 +93,10 @@ async function main(): Promise<void> {
   // Visitor notes (spec 10.1): the mailbox opens only with a Turnstile secret and a model to screen with. The screening calls are booked by the loop's next tick.
   let intake: NotesIntake | null = null
   const web = env.GITHUB_TOKEN ? { authorization: { 'api.github.com': `Bearer ${env.GITHUB_TOKEN}` } } : {}
+  // Spec v5 (decided 7 and 17): the open web for wander, the search and the fact check's page reader, only when the world has v5.on
+  // at the start. With v5 off this adds nothing to the deps. Without FORKLING_PUBLIC_ADDRESSES it fails closed and /health says so.
+  const openWeb = serverWeb({ dir, env, llm, base: web })
+  for (const line of openWeb.warnings) console.log(line)
   // Real visits (issue #422): the viewer's poll of now.json says when a visit starts and which place it walks into; counts only.
   const visits = createVisitCounter()
   // The world repo, for pull requests and issues. Issues in Merge's own repo (spec v5, decided 2) are read and written only while
@@ -130,6 +136,7 @@ async function main(): Promise<void> {
       // A dweet runs only inside the unit; with the unit missing or failing its self-test, dweets are read as text.
       ...(selfTest.status === 'ok' ? { dweetSandbox: unit } : {}),
       web,
+      ...openWeb.deps,
       outsideCalls: () => intake?.drainCalls() ?? [],
       visits,
       ...(issues ? { issues } : {}),
@@ -163,7 +170,7 @@ async function main(): Promise<void> {
     console.log('the mailbox is open: notes are screened before Merge reads them')
   } else console.log(`the mailbox is closed: ${env.TURNSTILE_SECRET ? 'no model to screen with' : 'no TURNSTILE_SECRET'}`)
 
-  const server = createMindServer({ now: () => loop.now(), places: () => loop.places(), health: () => buildHealthResponse(dir, Date.now(), selfTest.status), ...(intake ? { notes: { submit: (body, ip) => intake!.submit(body, ip) } } : {}), publicNotes: createPublicNotes(dir, Date.now), pagesOrigin, visits })
+  const server = createMindServer({ now: () => loop.now(), places: () => loop.places(), health: () => buildHealthResponse(dir, Date.now(), selfTest.status, serverWebHealth(dir, openWeb)), ...(intake ? { notes: { submit: (body, ip) => intake!.submit(body, ip) } } : {}), publicNotes: createPublicNotes(dir, Date.now), pagesOrigin, visits })
   await new Promise<void>((ready, fail) => {
     server.once('error', fail)
     server.listen(port, '127.0.0.1', ready)
