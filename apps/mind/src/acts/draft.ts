@@ -48,10 +48,11 @@ const isLink = (full: string): boolean | null => {
  * checked before it is read, and it is opened without following a link and must be the very file that was checked (same device, inode
  * and size), so it cannot be swapped between the check and the read.
  */
-function readMadeFile(dir: string, path: string, maxBytes: number): { ok: true; bytes: Buffer } | { ok: false; reason: string } {
+export function readMadeFile(dir: string, path: string, maxBytes: number): { ok: true; bytes: Buffer } | { ok: false; reason: string } {
   const parts = path.split('/')
-  if (path.includes('\\') || path.startsWith('/') || parts.some((p) => p === '' || p === '.' || p === '..' || p.startsWith('.'))) return { ok: false, reason: `${path} is not a plain path inside the world` }
-  if (!ACT_FILE_ROOTS.some((root) => path.startsWith(root))) return { ok: false, reason: `${path} is not something Merge made (only ${ACT_FILE_ROOTS.join(', ')})` }
+  const where = madePathProblem(path)
+  if (where === 'not plain') return { ok: false, reason: `${path} is not a plain path inside the world` }
+  if (where === 'not made') return { ok: false, reason: `${path} is not something Merge made (only ${ACT_FILE_ROOTS.join(', ')})` }
   let at = dir
   for (const part of parts) {
     at = join(at, part)
@@ -82,6 +83,18 @@ function readMadeFile(dir: string, path: string, maxBytes: number): { ok: true; 
   } finally {
     closeSync(fd)
   }
+}
+
+/**
+ * The path rule of a file an act may carry, before anything touches the disk: a plain path (no backslash, no leading slash, no empty,
+ * dot or dot-dot part, no hidden part) under `ACT_FILE_ROOTS`. Null when it may be looked at. `readMadeFile` and lane B's draft checks
+ * (`proposals/actdraft.ts`) both use it.
+ */
+export function madePathProblem(path: string): 'not plain' | 'not made' | null {
+  const parts = path.split('/')
+  if (path.includes('\\') || path.startsWith('/') || parts.some((p) => p === '' || p === '.' || p === '..' || p.startsWith('.'))) return 'not plain'
+  if (!ACT_FILE_ROOTS.some((root) => path.startsWith(root))) return 'not made'
+  return null
 }
 
 /** Decodes the entities a page may use to spell words: `&#73;`, `&#x49;` and the common named ones. */

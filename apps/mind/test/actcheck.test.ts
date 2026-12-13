@@ -13,6 +13,7 @@ import { proposalHash } from '../src/proposals/hash.ts'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { loadSpecies } from '../src/species.ts'
 import { createTick } from '../src/tick/create.ts'
+import { sentNoRequest } from '../src/tick/ask.ts'
 import { runTick } from '../src/tick.ts'
 import { draftAct } from '../src/acts/draft.ts'
 import { fakeAdapter } from '../src/acts/fake-adapter.ts'
@@ -170,7 +171,7 @@ describe('the reader', () => {
   it('a refusal or a cut-off answer returns the act', async () => {
     for (const stopReason of ['refusal', 'max_tokens']) {
       const { llm } = llmAnswering(async () => ({ parsed: null, stopReason }))
-      expect((await actCheckReader(tickWith(llm))(input()))!.verdict).toBe('return')
+      expect(await actCheckReader(tickWith(llm))(input())).toEqual({ verdict: 'return', why: stopReason === 'refusal' ? 'it refused to read the act' : 'its answer was cut off before a verdict' })
     }
   })
 
@@ -179,6 +180,17 @@ describe('the reader', () => {
       throw new Error('overloaded')
     })
     await expect(actCheckReader(tickWith(llm))(input())).rejects.toThrow(/actcheck call failed/)
+  })
+
+  it('a client that throws a message like a no-call reason after the request left still uses its try: it throws (#588)', async () => {
+    for (const message of ['monthly budget reached', 'no credentials', 'prompt too long']) {
+      const { llm } = llmAnswering(async () => {
+        throw new Error(message)
+      })
+      const t = tickWith(llm)
+      await expect(actCheckReader(t)(input())).rejects.toThrow(/actcheck call failed/)
+      expect(t.attempts.map(sentNoRequest)).toEqual([false])
+    }
   })
 
   it('no call made is null: asleep, at the cap, no key', async () => {
@@ -190,6 +202,8 @@ describe('the reader', () => {
     expect(await actCheckReader(capped)(input())).toBeNull()
     const noKey = createTick(dir, { now: new Date(NOW), llm: null, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona })
     expect(await actCheckReader(noKey)(input())).toBeNull()
+    expect(noKey.attempts.map(sentNoRequest)).toEqual([true])
+    expect(capped.attempts.map(sentNoRequest)).toEqual([true])
     expect(seen).toHaveLength(0)
   })
 

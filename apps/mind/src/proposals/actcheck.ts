@@ -6,7 +6,7 @@ import type { ActReader } from '../acts/queue.ts'
 import { clampText } from '../decision.ts'
 import { defang } from '../prompts/shared.ts'
 import type { Tick } from '../tick/context.ts'
-import { NO_CALL_REASONS } from '../tick/ask.ts'
+import { sentNoRequest } from '../tick/ask.ts'
 import { readProposalsChecked } from '../world.ts'
 import { foundFacts, QUOTE_RULE, safeCheck } from './fieldnotes.ts'
 
@@ -136,10 +136,15 @@ export function actCheckReader(t: Tick): ActReader {
     }
     const before = t.attempts.length
     const result = await t.ask('actcheck', modelFor('actcheck', t.budget, t.credits), buildActCheckUser({ act, adapter, proposal, facts, files: shown }), ActCheckOutput, ACTCHECK_MAX_TOKENS, { system: ACTCHECK_SYSTEM })
-    if (result) return verdictFrom(result.parsed)
+    if (result) {
+      // A cut-off or a refusal is told apart in the act's reason, so Roman can see a 1,500-token limit was too small.
+      if (result.stopReason === 'max_tokens') return { verdict: 'return', why: 'its answer was cut off before a verdict' }
+      if (result.stopReason === 'refusal') return { verdict: 'return', why: 'it refused to read the act' }
+      return verdictFrom(result.parsed)
+    }
     const tried = t.attempts.slice(before)
     // No attempt at all: a dry run or the credit wait, so nothing was asked.
-    if (tried.length === 0 || tried.every((a) => a.error !== undefined && NO_CALL_REASONS.has(a.error))) return null
+    if (tried.length === 0 || tried.every(sentNoRequest)) return null
     throw new Error(`the actcheck call failed (${tried[tried.length - 1]?.error ?? 'unknown'})`)
   }
 }

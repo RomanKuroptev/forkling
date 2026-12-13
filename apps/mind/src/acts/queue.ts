@@ -212,11 +212,21 @@ function readWithoutAsking(dir: string): readonly string[] {
   return config.success ? config.data.actsWithoutAsking : []
 }
 
-/** Whether this act's trial is past its current end (`pastEnd`): then `actsWithoutAsking` does not hold for it, until the review has run. */
-function trialPastEnd(dir: string, act: Act, today: string): boolean {
+/** Whether this trial is past its current end (`pastEnd`): then `actsWithoutAsking` does not hold for it, until the review has run. */
+function trialPastEnd(dir: string, proposal: string, today: string): boolean {
   const { proposals } = readProposalsChecked(dir)
-  const p = proposals.find((x) => x.id === act.proposal)
+  const p = proposals.find((x) => x.id === proposal)
   return p ? pastEnd(p, today) : true
+}
+
+/**
+ * Whether Roman's own yes is needed before an act through `adapter` for `proposal` is sent (decided 5.7, #576): the adapter is not one he
+ * switched off in `actsWithoutAsking`, or the trial is past its end day (until its review). The one rule: the queue and the act line
+ * Merge is shown (lane B's `actOffer`) both ask it.
+ */
+export function asksFirstIn(dir: string, today: string): (adapter: string, proposal: string) => boolean {
+  const withoutAsking = readWithoutAsking(dir)
+  return (adapter, proposal) => !withoutAsking.includes(adapter) || trialPastEnd(dir, proposal, today)
 }
 
 /** `acts/<id>.json` as it is on disk this moment, or null. Read synchronously, so nothing can run between it and the next write. */
@@ -327,16 +337,16 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
   // The one "today" of powers, drafts and the queue (`todayIn`): when the zone cannot be known, nothing changes and nothing is sent.
   if (timezone === null) return { changed: [], problems: ['forkling.json does not name a time zone that works, so no act moves this run'] }
   syncPowersStep(dir, d.nowIso)
-  const withoutAsking = readWithoutAsking(dir)
-  /** Roman's own yes is needed: the adapter is not one he switched off, or the act's trial is past its end (until its review). */
-  const asksFirst = (a: Act) => !withoutAsking.includes(a.adapter) || trialPastEnd(dir, a, today)
   const changed = new Set<string>()
   const problems: string[] = []
+  const today = localDateIn(timezone, Date.parse(d.nowIso))
+  /** Roman's own yes is needed: the adapter is not one he switched off, or the act's trial is past its end (until its review). */
+  const asks = asksFirstIn(dir, today)
+  const asksFirst = (a: Act) => asks(a.adapter, a.proposal)
   /**
    * Every act file that parses. One that does not is left alone and reported once a day; it never stops the other acts, but while it
    * is there nothing is sent, since the daily count cannot be trusted (fourth review of #530).
    */
-  const today = localDateIn(timezone, Date.parse(d.nowIso))
   let unreadable = false
   const readActs = (): Act[] => {
     const root = join(dir, 'acts')
