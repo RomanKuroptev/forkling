@@ -129,7 +129,7 @@ describe('field notes (spec v5 3.7, decided 4.2)', () => {
     }
   })
 
-  it('books its try on disk before the call; after nothing usable, no new call within the hour', async () => {
+  it('books its try on disk before the call; after nothing usable, no new call for 24 hours (decided 16.6)', async () => {
     const seen: LlmRequest<unknown>[] = []
     const refused: LlmClient = { ...noBatch, complete: async (req) => (seen.push(req as LlmRequest<unknown>), { parsed: null, stopReason: 'refusal', usage: { input: 1, cacheRead: 0, cacheWrite: 0, output: 1 } }) as never }
     await fieldNoteStep(tick(refused), step('ways'))
@@ -139,6 +139,12 @@ describe('field notes (spec v5 3.7, decided 4.2)', () => {
     await fieldNoteStep(later, step('ways', 1))
     expect(seen).toHaveLength(1)
     expect(later.justNow.join(' ')).toMatch(/so I wait/)
+    const at = (iso: string, i: number) => fieldNoteStep(createTick(dir, { now: new Date(iso), llm: refused, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona }), step('ways', i))
+    // A new local day, but not yet 24 hours: still no call.
+    await at('2026-12-17T10:00:00Z', 2)
+    expect(seen).toHaveLength(1)
+    await at('2026-12-17T13:01:00Z', 3)
+    expect(seen).toHaveLength(2)
   })
 
   it('makes no call at all when the check cannot be paid for', async () => {
@@ -223,12 +229,12 @@ describe('field notes (spec v5 3.7, decided 4.2)', () => {
     expect(seen).toHaveLength(2)
   })
 
-  it('writes at most 2 notes a day, whatever the steps', async () => {
+  it('after a refused call makes no second call that day (one try in 24 hours); usable calls are capped at 2 a day in review548c', async () => {
     const seen: LlmRequest<unknown>[] = []
     const refused: LlmClient = { ...noBatch, complete: async (req) => (seen.push(req as LlmRequest<unknown>), { parsed: null, stopReason: 'refusal', usage: { input: 1, cacheRead: 0, cacheWrite: 0, output: 1 } }) as never }
     for (const [i, at] of ['2026-12-16T09:00:00Z', '2026-12-16T11:00:00Z', '2026-12-16T13:00:00Z', '2026-12-16T15:00:00Z'].entries())
       await fieldNoteStep(createTick(dir, { now: new Date(at), llm: refused, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona }), step('ways', i))
-    expect(seen).toHaveLength(2)
+    expect(seen).toHaveLength(1)
   })
 
   it('does nothing while v5 is off: a fieldnote step is a plain write, and the whole tick makes no note call', async () => {

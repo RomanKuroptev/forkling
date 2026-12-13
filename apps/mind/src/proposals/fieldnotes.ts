@@ -72,7 +72,8 @@ export function questEvent(from: string, proposals: readonly Proposal[], ways: W
 /** The facts whose words the proposal's own check found on their pages. */
 function foundFacts(p: Proposal, check: ProposalCheck | null) {
   if (!check || check.hash !== proposalHash(p)) return []
-  return p.facts.filter((_, i) => check.facts[i]?.found === true)
+  // A fact whose quote was found but that the second reader said it does not support is not a finding to cite (the third review of #548).
+  return p.facts.filter((_, i) => check.facts[i]?.found === true && check.review?.facts[i]?.supports !== 'no')
 }
 
 const safeCheck = (dir: string) => (id: string): ProposalCheck | null => {
@@ -145,8 +146,14 @@ const tell = (t: Tick, text: string) => {
   t.remember.push({ at: t.nowIso, kind: 'event', text, verb: 'write' })
 }
 
-/** The note's call: an hour's wait after one with nothing usable, and at most 2 a day (the second review of #548). */
-export const NOTE_TRIES: TryRule = { perDay: 2, total: 1000, waitMs: 3_600_000 }
+/**
+ * The note's call after one with nothing usable (decided 16.6): one try in 24 hours, and at most 3 such in a row; a usable answer clears
+ * it (the third review of #548).
+ */
+export const NOTE_TRIES: TryRule = { perDay: 1, total: 3, waitMs: 86_400_000 }
+/** Every paid note call of a local day, usable or not, under a key of that day that is never cleared: at most 2 a day. */
+export const NOTE_DAY: TryRule = { perDay: 2, total: 2, waitMs: 0 }
+const dayKey = (t: Tick) => `fieldnote:day:${t.today}`
 /** One write call per plan step: a step whose call was made never calls again, even after a restart. */
 const STEP_TRIES: TryRule = { perDay: 1, total: 1, waitMs: 0 }
 /** A note's check: one try, then (nothing usable) the note is dropped. */
@@ -181,8 +188,10 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
   if (waiting) return checkNote(t, waiting, event.lines, pool, checkModel, index)
   const key = stepKey(t, index)
   if (!mayTry(t, key, STEP_TRIES)) return tell(t, 'I already tried to write this field note today.')
-  if (!mayTry(t, 'fieldnote', NOTE_TRIES)) return tell(t, 'I did not write the field note: my last try gave nothing usable, or I tried twice today, so I wait.')
+  if (!mayTry(t, dayKey(t), NOTE_DAY)) return tell(t, 'I did not write the field note: I already wrote two today.')
+  if (!mayTry(t, 'fieldnote', NOTE_TRIES)) return tell(t, 'I did not write the field note: my last try gave nothing usable, so I wait a day.')
   recordQuestTry(t, key, STEP_TRIES)
+  recordQuestTry(t, dayKey(t), NOTE_DAY)
   recordQuestTry(t, 'fieldnote', NOTE_TRIES)
   const result = await t.ask('fieldnote', modelFor('fieldnote', t.budget, t.credits), buildFieldNoteUser({ from, reason: step.reason, event: event.lines, pool }), FieldNoteOutput, NOTE_MAX_TOKENS)
   if (!result) return
