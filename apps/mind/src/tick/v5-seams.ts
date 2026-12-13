@@ -1,6 +1,7 @@
 import type { SearchResult } from '@forkling/schema'
 import type { Usage } from '../budget.ts'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { renameOver } from '../proposals/rename.ts'
 import { dirname, join } from 'node:path'
 import { proposalClockStep } from '../proposals/steps.ts'
 import { proposeStep } from '../proposals/propose.ts'
@@ -84,7 +85,7 @@ function writeV5File(t: V5Writer, path: string, text: string): boolean {
   let done = false
   try {
     writeFileSync(tmp, text)
-    renameSync(tmp, full)
+    renameOver(tmp, full)
     done = true
   } finally {
     if (!done) rmSync(tmp, { force: true })
