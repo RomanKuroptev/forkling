@@ -90,6 +90,8 @@ describe('the full-text mode for the fact check (decided 3.4 item 1)', () => {
     expect(plainFailure(e)).toBe('could not read: 410')
     expect(plainFailure(new WebError('robots', 'the robots file of a.example is too big to read safely, so https://a.example/x is not read'))).toBe('could not read: the robots file of a.example is too big to read safely')
     expect(plainFailure(new WebError('robots', 'the robots.txt of a.example does not allow /x'))).toBe('could not read: the site asks readers like me not to')
+    // The site never asked: its robots file could not be fetched at all.
+    expect(plainFailure(new WebError('robots', 'the robots.txt of a.example could not be read, so https://a.example/x is not read'))).toBe('could not read: the robots file of a.example could not be fetched')
     const blocked = await readFullText(fetcher, 'https://www.reddit.com/r/x').catch((err: unknown) => err)
     expect(plainFailure(blocked)).toBe('could not read: the address may not be read')
   })
