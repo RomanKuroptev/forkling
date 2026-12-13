@@ -186,8 +186,12 @@ export async function readFullText(f: Fetcher, url: string): Promise<FullText> {
 
 /**
  * About `tokens` tokens of a full text around a quote (for lane B's second reader): the quote's first place in the text (any
- * case, any spacing), with the same room before and after, cut at spaces. Null when the quote is not in the text.
+ * case, any spacing), with the same room before and after, cut at spaces. Null when the quote is not in the text, or is longer
+ * than the window may be. The window is at most `MAX_WINDOW_CHARS`, whatever `tokens` asks for.
  */
+/** The longest window `quoteWindow` gives: about 1,500 tokens. */
+export const MAX_WINDOW_CHARS = 6_000
+
 export function quoteWindow(text: string, quote: string, tokens = 1500): string | null {
   // Lower case that keeps every index: a character whose lower case is longer (`İ` gives two units) is kept as it is, so
   // the place found in the lowered text is the same place in the text that is sliced.
@@ -201,10 +205,10 @@ export function quoteWindow(text: string, quote: string, tokens = 1500): string 
   }
   const flat = text.replace(/\s+/g, ' ')
   const q = lower(quote.replace(/\s+/g, ' ')).trim()
-  if (!q) return null
+  if (!q || q.length > MAX_WINDOW_CHARS) return null
   const at = lower(flat).indexOf(q)
   if (at < 0) return null
-  const room = Math.max(0, tokens * 4 - q.length)
+  const room = Math.max(0, Math.min(tokens * 4, MAX_WINDOW_CHARS) - q.length)
   let from = Math.max(0, at - Math.floor(room / 2))
   let to = Math.min(flat.length, at + q.length + Math.ceil(room / 2))
   if (from > 0) from = Math.min(at, flat.indexOf(' ', from) + 1 || from)

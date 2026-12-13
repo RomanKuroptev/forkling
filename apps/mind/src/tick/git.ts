@@ -14,6 +14,13 @@ export function gitRunner(dir: string): GitRunner {
     })
 }
 
+/**
+ * What every commit of the world stages: everything, except temporary files. The v5 writers write a `*.tmp` beside a file and
+ * rename it over (the budget journal's prune, `mind/state.json`, hints, acts); one a crash left behind is never committed. The
+ * exclusion is here, not only in the world's `.gitignore`, so a world made before the template had one (Merge's) needs no edit.
+ */
+export const STAGE_ALL = ['add', '-A', '--', '.', ':(exclude)*.tmp'] as const
+
 export type PushOutcome = 'clean' | 'pushed' | 'push-failed'
 
 /** A push is tried this many times, each after a pull with rebase, before the loop carries on without it (spec 2.2). */
@@ -26,7 +33,7 @@ export const MAX_PUSH_TRIES = 3
  * call with `retryPush` sends it.
  */
 export async function commitAndPush(git: GitRunner, message: string, opts: { retryPush?: boolean } = {}): Promise<PushOutcome> {
-  await git(['add', '-A'])
+  await git(STAGE_ALL)
   const clean = (await git(['diff', '--cached', '--quiet'])).code === 0
   if (clean && !opts.retryPush) return 'clean'
   if (!clean && (await git(['commit', '-q', '-m', message])).code !== 0) return 'push-failed'
