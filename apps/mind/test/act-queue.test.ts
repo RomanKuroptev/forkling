@@ -9,9 +9,13 @@ import { readOutbox } from '../src/acts/hash.ts'
 import { bodyProblem, defangPosted } from '../src/issues.ts'
 import { hashLine, queueLockPath, recoverActs, runActQueue, type ActQueueDeps, type ActReader } from '../src/acts/queue.ts'
 import { FORKLING_MARK, MERGE_WRITES, type IssueClient, type IssueLabel, type IssueState } from '../src/issues-types.ts'
-import { readActs, readPowers } from '../src/world.ts'
+import { readActs, readPowers, readProposalsChecked } from '../src/world.ts'
+import { questUnreadable, readQuest } from '../src/proposals/quest-state.ts'
+import { syncPowersStep } from '../src/acts/powers.ts'
 
 const NOW = '2026-12-10T10:00:00.000Z'
+/** A trial's start: 30 days before its end, the longest trial the schema takes. */
+const thirtyBefore = (endsOn: string) => new Date(Date.parse(`${endsOn}T00:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10)
 const dirs: string[] = []
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
 
@@ -1125,7 +1129,7 @@ describe('powers end by date as a backstop (after #547)', () => {
   function stale(endsOn: string): string {
     const dir = world()
     draft(dir)
-    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: '2026-10-01', endsOn } }))
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: thirtyBefore(endsOn), endsOn } }))
     return dir
   }
 
@@ -1151,7 +1155,7 @@ describe('powers end by date as a backstop (after #547)', () => {
     const d = deps(dir)
     await runActQueue(d)
     d.issues.label(100, { name: 'yes' })
-    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: '2026-10-01', endsOn: '2026-11-01' } }))
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: '2026-10-02', endsOn: '2026-11-01' } }))
     await runActQueue(d)
     expect(act(dir)).toMatchObject({ state: 'failed', reason: 'the power is no longer granted' })
     expect(d.adapter.sent).toHaveLength(0)
@@ -1164,5 +1168,150 @@ describe('powers end by date as a backstop (after #547)', () => {
     await runActQueue(deps(dir))
     expect(act(dir).state).toBe('waiting')
     expect(readPowers(dir)).toEqual([power('kept')])
+  })
+})
+
+describe('the act queue never knows more trials than the quest does (the safety check of #576)', () => {
+  const RUNNING = new Set(['trial', 'review', 'kept'])
+  /** The trials the quest sees this tick: none when it cannot list proposals/. */
+  const questTrials = (dir: string) => {
+    const { quest } = readQuest(dir)
+    return questUnreadable(quest, 'proposals') ? [] : quest.proposals.filter((p) => RUNNING.has(p.state)).map((p) => p.id)
+  }
+  /** The trials the act queue would act under: none when it is blind. */
+  const queueTrials = (dir: string) => {
+    const r = readProposalsChecked(dir)
+    return r.blind ? [] : r.proposals.filter((p) => RUNNING.has(p.state)).map((p) => p.id)
+  }
+  /** Ways a proposals/ folder can go wrong. Each returns false when this machine cannot make it (a symlink without the right). */
+  const breakages: Record<string, (dir: string) => boolean> = {
+    'a folder named like a proposal': (dir) => (mkdirSync(join(dir, 'proposals/zz.md')), true),
+    'a dangling link named like a proposal': (dir) => {
+      try {
+        symlinkSync(join(dir, 'nowhere.md'), join(dir, 'proposals/zz.md'))
+        return true
+      } catch {
+        return false
+      }
+    },
+    'a proposals/ that is a file, not a folder': (dir) => {
+      rmSync(join(dir, 'proposals'), { recursive: true })
+      writeFileSync(join(dir, 'proposals'), 'not a folder')
+      return true
+    },
+    'a sibling that does not parse': (dir) => (writeFileSync(join(dir, 'proposals/zz.md'), 'garbage'), true),
+    'a file named for another id': (dir) => (writeFileSync(join(dir, 'proposals/zz.md'), formatProposal(proposal('jam', 'trial'))), true),
+    'a trial file renamed by hand': (dir) => {
+      writeFileSync(join(dir, 'proposals/Jam.md'), readFileSync(join(dir, 'proposals/jam.md')))
+      rmSync(join(dir, 'proposals/jam.md'))
+      return true
+    },
+  }
+
+  for (const [name, breakIt] of Object.entries(breakages)) {
+    it(`${name}: whatever the queue sees as a trial, the quest sees too, and an approved act is sent only if so`, async () => {
+      const dir = world()
+      draft(dir)
+      const d = deps(dir)
+      await runActQueue(d)
+      d.issues.label(100, { name: 'yes' })
+      if (!breakIt(dir)) return
+      const quest = questTrials(dir)
+      const queue = queueTrials(dir)
+      expect(queue.filter((id) => !quest.includes(id))).toEqual([])
+      await runActQueue(d)
+      expect(d.adapter.sent.length).toBe(queue.includes('jam') ? 1 : 0)
+    })
+  }
+
+  it('P1b: a proposal file that cannot be opened makes every act wait, on every path, and changes no power; then all goes on', async () => {
+    const dir = world()
+    draft(dir)
+    const d = deps(dir)
+    await runActQueue(d)
+    d.issues.label(100, { name: 'yes' })
+    mkdirSync(join(dir, 'proposals/zz.md'))
+    const r = await runActQueue(d)
+    expect(act(dir).state).toBe('approved')
+    expect(d.adapter.sent).toHaveLength(0)
+    expect(readPowers(dir)).toEqual([power()])
+    expect(r.problems.join('\n')).toContain('every act waits')
+    expect(syncPowersStep(dir, NOW)).toBe(false)
+    // A drafted act waits too: no second reader, no issue.
+    const other = world()
+    draft(other)
+    mkdirSync(join(other, 'proposals/zz.md'))
+    let reads = 0
+    const d2 = deps(other, { reader: async () => (reads++, { verdict: 'send', why: 'fine' }) })
+    await runActQueue(d2)
+    expect(act(other).state).toBe('drafted')
+    expect(reads).toBe(0)
+    expect(draftAct({ dir: other, proposal: 'jam', draft: { adapter: 'fake', targets: [{ place: 'jam-page', text: 'Another, by Merge (an AI).' }], files: ['projects/toy/index.html'], link: null }, adapters: { fake: fakeAdapter() }, nowIso: NOW })).toEqual({ ok: false, reason: 'a file in proposals/ cannot be opened just now' })
+    rmSync(join(dir, 'proposals/zz.md'), { recursive: true })
+    await runActQueue(d)
+    expect(act(dir).state).toBe('sent')
+  })
+})
+
+describe('after a trial\'s end, Roman\'s own yes again (the safety check of #576)', () => {
+  it('an adapter in actsWithoutAsking waits for a yes once today is after endsOn, until the review has run', async () => {
+    const dir = world({ config: { v5: { on: true }, actsWithoutAsking: ['fake'] } })
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: '2026-11-09', endsOn: '2026-12-09' } }))
+    draft(dir)
+    const d = deps(dir)
+    await runActQueue(d)
+    expect(act(dir).state).toBe('waiting')
+    expect(d.adapter.sent).toHaveLength(0)
+    d.issues.label(100, { name: 'yes' })
+    await runActQueue(d)
+    expect(act(dir).state).toBe('sent')
+  })
+
+  it('an act approved without asking before the end is not sent after it without a yes', async () => {
+    const dir = world({ config: { v5: { on: true }, actsWithoutAsking: ['fake'] } })
+    draft(dir)
+    // A daily limit of 0 holds the act at approved, as a full day would.
+    const held = fakeAdapter({ at: () => NOW })
+    const d = deps(dir, { adapters: { fake: { ...held, limits: { ...held.limits, perDay: 0 } } } })
+    await runActQueue(d)
+    expect(act(dir).state).toBe('approved')
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: '2026-11-09', endsOn: '2026-12-09' } }))
+    const after = deps(dir)
+    await runActQueue({ ...after, issues: d.issues })
+    expect(act(dir).state).toBe('approved')
+    expect(after.adapter.sent).toHaveLength(0)
+    d.issues.label(act(dir).issue!, { name: 'yes' })
+    await runActQueue({ ...after, issues: d.issues })
+    expect(act(dir).state).toBe('sent')
+  })
+})
+
+describe('trial dates and the zone (the safety check of #576)', () => {
+  it('dates that reach more than one trial past today make the power wait on its clock, and nothing is sent', async () => {
+    const dir = world()
+    draft(dir)
+    const d = deps(dir)
+    await runActQueue(d)
+    d.issues.label(100, { name: 'yes' })
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: '2027-06-01', endsOn: '2027-07-01' } }))
+    await runActQueue(d)
+    expect(act(dir).state).toBe('approved')
+    expect(d.adapter.sent).toHaveLength(0)
+    expect(readPowers(dir)).toEqual([{ ...power(), unreadableSince: NOW }])
+  })
+
+  it('a time zone that does not work: no power changes, nothing is sent, no draft', async () => {
+    const dir = world()
+    draft(dir)
+    const d = deps(dir)
+    await runActQueue(d)
+    d.issues.label(100, { name: 'yes' })
+    writeFileSync(join(dir, 'forkling.json'), JSON.stringify({ timezone: 'Not/AZone' }))
+    rmSync(join(dir, 'proposals/jam.md'))
+    const r = await runActQueue(d)
+    expect(r.problems).toEqual(['forkling.json does not name a time zone that works, so no act moves this run'])
+    expect(act(dir).state).toBe('waiting')
+    expect(readPowers(dir)).toEqual([power()])
+    expect(d.adapter.sent).toHaveLength(0)
   })
 })

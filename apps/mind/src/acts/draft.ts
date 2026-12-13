@@ -6,7 +6,7 @@ import { writeAct } from '../tick/write.ts'
 import { readActs, readPowers, readProposalsChecked, V5_PATHS } from '../world.ts'
 import { FRAME_LIMITS, v5OnIn, type Adapters } from './adapter.ts'
 import { hashOf, outboxTopIsLink, readOutbox } from './hash.ts'
-import { BACKSTOP_DAYS, isGrantedFor, pastBackstop, todayIn } from './powers.ts'
+import { BACKSTOP_DAYS, datesTrusted, isGrantedFor, pastBackstop, todayIn } from './powers.ts'
 
 /** What a step's answer may carry (decided 5.1): the act Merge wants, before code has checked or written anything. */
 export interface ActDraft {
@@ -129,11 +129,14 @@ const refused = (reason: string) => ({ ok: false as const, reason })
 export function draftAct(o: { dir: string; proposal: string; draft: ActDraft; adapters: Adapters; nowIso: string }): { ok: true; act: Act } | { ok: false; reason: string } {
   const { dir, draft } = o
   if (!v5OnIn(dir)) return refused('acts are off while v5 is off')
-  const { proposals, unreadable } = readProposalsChecked(dir)
+  const { proposals, unreadable, blind } = readProposalsChecked(dir)
+  if (blind) return refused('a file in proposals/ cannot be opened just now')
+  const today = todayIn(dir, o.nowIso)
+  if (today === null) return refused('forkling.json does not name a time zone that works')
   const proposal = proposals.find((p) => p.id === o.proposal)
-  if (!proposal && unreadable.includes(o.proposal)) return refused(`proposals/${o.proposal}.md cannot be read just now`)
+  if ((!proposal && unreadable.includes(o.proposal)) || (proposal && !datesTrusted(proposal, today))) return refused(`proposals/${o.proposal}.md cannot be read just now`)
   if (!proposal || !isRunningTrial(proposal.state)) return refused(`${o.proposal} is not a running trial`)
-  if (pastBackstop(proposal, todayIn(dir, o.nowIso))) return refused(`${o.proposal}'s trial ended more than ${BACKSTOP_DAYS} days ago`)
+  if (pastBackstop(proposal, today)) return refused(`${o.proposal}'s trial ended more than ${BACKSTOP_DAYS} days ago`)
   const adapter = Object.hasOwn(o.adapters, draft.adapter) ? o.adapters[draft.adapter] : undefined
   if (!adapter) return refused(`there is no adapter called ${draft.adapter}`)
   if (!isGrantedFor(readPowers(dir), draft.adapter, proposal.id) || !(proposal.granted ?? []).includes(draft.adapter)) return refused(`${draft.adapter} is not granted for ${proposal.id}`)

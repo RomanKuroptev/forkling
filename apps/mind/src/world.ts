@@ -223,6 +223,7 @@ function listFiles(dir: string, rel: string, ending: string): string[] {
 export const PROPOSAL_FILE_NAME = /^[a-z0-9][a-z0-9-]{0,47}\.md$/
 
 function proposalFiles(dir: string, onUnreadable: (id: string, error: unknown) => void): Proposal[] {
+  // A file that cannot be opened has error set; one that opened but does not parse (or holds another id) has null.
   const byId = new Map<string, Proposal[]>()
   const claimed = new Map<string, number>()
   for (const rel of listFiles(dir, 'proposals', '.md')) {
@@ -259,14 +260,24 @@ export function readProposals(dir: string): Proposal[] {
 }
 
 /**
- * The proposals as `readProposals` reads them, with the ids whose file is there but cannot be read: it cannot be opened, or does not
- * parse (truncated, a schema it does not fit, a BOM), or holds another id. A file that is gone is not unreadable: no file is no trial.
- * Acts and powers read this, so one bad read of a trial's file is never taken as the trial being gone (but grants nothing either).
+ * The proposals as `readProposals` reads them, with the ids whose file opened but does not parse (truncated, a schema it does not
+ * fit, a BOM) or holds another id: each holds only itself, as in the quest (`readQuest`). `blind` is true when the folder cannot be
+ * listed or a file named like a proposal cannot be opened (a folder named `x.md`, a dangling link, no permission): then nothing about
+ * the proposals can be trusted, and the acts and powers fail closed. A file that is gone is not unreadable: no file is no trial.
+ * Never throws.
  */
-export function readProposalsChecked(dir: string): { proposals: Proposal[]; unreadable: string[] } {
+export function readProposalsChecked(dir: string): { proposals: Proposal[]; unreadable: string[]; blind: boolean } {
   const unreadable: string[] = []
-  const proposals = proposalFiles(dir, (id) => unreadable.push(id))
-  return { proposals, unreadable }
+  let blind = false
+  try {
+    const proposals = proposalFiles(dir, (id, error) => {
+      if (error) blind = true
+      else unreadable.push(id)
+    })
+    return { proposals, unreadable, blind }
+  } catch {
+    return { proposals: [], unreadable, blind: true }
+  }
 }
 
 /** `proposals/<id>.check.json`, or null when there is none. A file that does not fit is an error. */

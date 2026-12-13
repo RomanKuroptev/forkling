@@ -19,9 +19,12 @@ export function syncPowers(
   nowIso: string,
   o: { unreadable?: readonly string[]; today?: string } = {},
 ): Powers {
-  const byId = new Map(proposals.map((p) => [p.id, p]))
-  const unreadable = new Set(o.unreadable ?? [])
   const today = o.today ?? nowIso.slice(0, 10)
+  // A trial whose dates reach further than one trial from today cannot be trusted (the schema bounds them from its start, but not its
+  // start from today): it counts as unreadable, so it grants nothing new and its power waits on the unreadable clock.
+  const untrusted = proposals.filter((p) => !datesTrusted(p, today)).map((p) => p.id)
+  const byId = new Map(proposals.filter((p) => datesTrusted(p, today)).map((p) => [p.id, p]))
+  const unreadable = new Set([...(o.unreadable ?? []), ...untrusted])
   const next: Powers = powers.map((power) => {
     if (power.state === 'revoked') return withoutClock(power)
     // A file that is there but cannot be read is not a proposal that is gone: the power is not revoked at once, but it is not usable
@@ -35,7 +38,7 @@ export function syncPowers(
     if (!p || !isRunningTrial(p.state) || !(p.granted ?? []).includes(power.adapter) || pastBackstop(p, today)) return withoutClock({ ...power, state: 'revoked' })
     return withoutClock({ ...power, state: p.state === 'kept' ? 'kept' : 'trial' })
   })
-  for (const p of proposals) {
+  for (const p of byId.values()) {
     if (!isRunningTrial(p.state) || pastBackstop(p, today)) continue
     for (const adapter of p.granted ?? []) {
       if (next.some((x) => x.adapter === adapter && x.proposal === p.id)) continue
@@ -68,21 +71,42 @@ export function pastBackstop(p: Pick<Proposal, 'trial'>, today: string): boolean
   return today > last
 }
 
-/** Today in the forkling's time zone (`forkling.json`), Europe/Stockholm when it has none or cannot be read. */
-export function todayIn(dir: string, nowIso: string): string {
-  let tz = 'Europe/Stockholm'
+/** Whether a trial's dates can be trusted today: its end is at most one trial (30 days) after today. No dates, nothing to trust. */
+export function datesTrusted(p: Pick<Proposal, 'trial'>, today: string): boolean {
+  if (!p.trial) return true
+  const furthest = new Date(Date.parse(`${today}T00:00:00Z`) + PROPOSAL_LIMITS.trialDays * DAY_MS).toISOString().slice(0, 10)
+  return p.trial.endsOn <= furthest
+}
+
+/** Whether today is after the trial's current end: from then until the review has run, every act of it needs Roman's own yes. */
+export const pastEnd = (p: Pick<Proposal, 'trial'>, today: string): boolean => p.trial !== null && today > p.trial.endsOn
+
+/**
+ * The forkling's time zone for the acts (`forkling.json`): Europe/Stockholm when the file or its `timezone` is missing, and null when
+ * the file cannot be read or names a zone that does not work. Null fails closed: no power changes, no act is sent, no act is drafted.
+ */
+export function zoneOf(dir: string): string | null {
+  const path = join(dir, 'forkling.json')
+  let tz: unknown
   try {
-    const path = join(dir, 'forkling.json')
-    const read = existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as { timezone?: unknown }).timezone : undefined
-    if (typeof read === 'string' && read) tz = read
+    tz = existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as { timezone?: unknown } | null)?.timezone : undefined
   } catch {
-    // The default zone.
+    return null
   }
+  if (tz === undefined || tz === null || tz === '') return 'Europe/Stockholm'
+  if (typeof tz !== 'string') return null
   try {
-    return localDateIn(tz, Date.parse(nowIso))
+    localDateIn(tz, 0)
+    return tz
   } catch {
-    return localDateIn('Europe/Stockholm', Date.parse(nowIso))
+    return null
   }
+}
+
+/** Today in the forkling's zone (`zoneOf`), or null when the zone cannot be known. The one "today" of the act queue, powers and drafts. */
+export function todayIn(dir: string, nowIso: string): string | null {
+  const tz = zoneOf(dir)
+  return tz === null ? null : localDateIn(tz, Date.parse(nowIso))
 }
 
 /** Whether an adapter is granted: held by at least one power in trial or kept. */
@@ -97,8 +121,11 @@ export const grantedAdapters = (powers: Powers): AdapterId[] => [...new Set(powe
 /** The intake step: reads the proposals and `mind/powers.json`, writes the powers when they changed. Returns whether the file changed. */
 export function syncPowersStep(dir: string, nowIso: string): boolean {
   if (!v5OnIn(dir)) return false
+  const { proposals, unreadable, blind } = readProposalsChecked(dir)
+  const today = todayIn(dir, nowIso)
+  // Fail closed: when the proposals cannot all be opened, or today cannot be known, no power is granted and none changes.
+  if (blind || today === null) return false
   const before = readPowers(dir)
-  const { proposals, unreadable } = readProposalsChecked(dir)
-  const after = syncPowers(proposals, before, nowIso, { unreadable, today: todayIn(dir, nowIso) })
+  const after = syncPowers(proposals, before, nowIso, { unreadable, today })
   return JSON.stringify(before) === JSON.stringify(after) ? false : writePowers(dir, after)
 }

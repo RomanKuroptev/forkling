@@ -12,6 +12,8 @@ import { grantedAdapters, isGranted, syncPowers, syncPowersStep } from '../src/a
 import { readActs, readPowers, readProposals, readProposalsChecked, readTools } from '../src/world.ts'
 
 const NOW = '2026-12-10T10:00:00.000Z'
+/** A trial's start: 30 days before its end, the longest trial the schema takes. */
+const thirtyBefore = (endsOn: string) => new Date(Date.parse(`${endsOn}T00:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10)
 const dirs: string[] = []
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
 
@@ -208,7 +210,7 @@ describe('draftAct (decided 5.1 to 5.3)', () => {
   it('refuses, without saying there is no trial, while the trial file cannot be read, and past the date backstop', () => {
     const torn = base({ 'proposals/jam.md': 'not a proposal' })
     expect(draftAct({ dir: torn, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toEqual({ ok: false, reason: 'proposals/jam.md cannot be read just now' })
-    const stale = base({ 'proposals/jam.md': formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: '2026-10-01', endsOn: '2026-11-01' } }) })
+    const stale = base({ 'proposals/jam.md': formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: '2026-10-02', endsOn: '2026-11-01' } }) })
     expect(draftAct({ dir: stale, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toEqual({ ok: false, reason: "jam's trial ended more than 21 days ago" })
     expect(readActs(stale)).toEqual([])
   })
@@ -367,7 +369,7 @@ describe('outboxHash (decided 5.3)', () => {
 })
 
 describe('powers: unreadable files and the date backstop', () => {
-  const ended = (state: Proposal['state'], endsOn: string): Proposal => ({ ...proposal('jam', state), trial: { startedOn: '2026-10-01', endsOn } })
+  const ended = (state: Proposal['state'], endsOn: string): Proposal => ({ ...proposal('jam', state), trial: { startedOn: thirtyBefore(endsOn), endsOn } })
 
   it('does not revoke at once the power of a proposal whose file is there but cannot be read; it starts the unreadable clock', () => {
     expect(syncPowers([], [power('fake', 'jam', 'trial')], NOW, { unreadable: ['jam'] })).toEqual([{ ...power('fake', 'jam', 'trial'), unreadableSince: NOW }])
@@ -394,7 +396,7 @@ describe('powers: unreadable files and the date backstop', () => {
     it(`a running trial file renamed by hand to ${name} grants nothing: its power is revoked`, () => {
       const dir = world({ 'mind/config.json': V5_ON, 'mind/powers.json': JSON.stringify([power('fake', 'jam', 'trial')]), [`proposals/${name}`]: formatProposal(proposal('jam', 'trial')) })
       expect(readProposals(dir)).toEqual([])
-      expect(readProposalsChecked(dir)).toEqual({ proposals: [], unreadable: [] })
+      expect(readProposalsChecked(dir)).toEqual({ proposals: [], unreadable: [], blind: false })
       syncPowersStep(dir, NOW)
       expect(readPowers(dir)).toEqual([power('fake', 'jam', 'revoked')])
       expect(syncPowers(readProposals(dir), [], NOW)).toEqual([])
@@ -403,7 +405,7 @@ describe('powers: unreadable files and the date backstop', () => {
 
   it('a file named for one id that holds another is not that proposal, and is unreadable for its own name', () => {
     const dir = world({ 'proposals/jam.md': formatProposal(proposal('other', 'trial')) })
-    expect(readProposalsChecked(dir)).toEqual({ proposals: [], unreadable: ['jam'] })
+    expect(readProposalsChecked(dir)).toEqual({ proposals: [], unreadable: ['jam'], blind: false })
     expect(readProposals(dir)).toEqual([])
   })
 
@@ -414,7 +416,7 @@ describe('powers: unreadable files and the date backstop', () => {
       'proposals/jam.md': formatProposal(proposal('jam', 'trial')),
       'proposals/jam-copy.md': formatProposal(proposal('jam', 'trial')),
     })
-    expect(readProposalsChecked(dir)).toEqual({ proposals: [], unreadable: ['jam-copy'] })
+    expect(readProposalsChecked(dir)).toEqual({ proposals: [], unreadable: ['jam-copy'], blind: false })
     syncPowersStep(dir, NOW)
     expect(readPowers(dir)).toEqual([power('fake', 'jam', 'revoked')])
   })
@@ -423,7 +425,7 @@ describe('powers: unreadable files and the date backstop', () => {
     const good = formatProposal(proposal('jam', 'trial'))
     for (const text of [good.slice(0, 60), good.replace('---\nid:', '---\nextra: 1\nid:'), `\uFEFF${good}`]) {
       const dir = world({ 'proposals/jam.md': text })
-      expect(readProposalsChecked(dir)).toEqual({ proposals: [], unreadable: ['jam'] })
+      expect(readProposalsChecked(dir)).toEqual({ proposals: [], unreadable: ['jam'], blind: false })
     }
   })
 

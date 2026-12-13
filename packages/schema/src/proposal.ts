@@ -108,6 +108,11 @@ export const Proposal = z
     const mains = p.facts.filter((f) => f.main).length
     if (mains !== 1) ctx.addIssue({ code: 'custom', path: ['facts'], message: `exactly one fact is the main claim, and ${mains} are` })
     if (isRunningTrial(p.state) && p.trial === null) ctx.addIssue({ code: 'custom', path: ['trial'], message: `a proposal in ${p.state} has its trial's dates` })
+    // A trial is 30 days from its start, and a kept trial starts again on the day it was kept: no file grants a longer one.
+    if (p.trial) {
+      const days = (Date.parse(`${p.trial.endsOn}T00:00:00Z`) - Date.parse(`${p.trial.startedOn}T00:00:00Z`)) / 86_400_000
+      if (!(days >= 0 && days <= PROPOSAL_LIMITS.trialDays)) ctx.addIssue({ code: 'custom', path: ['trial', 'endsOn'], message: `a trial ends 0 to ${PROPOSAL_LIMITS.trialDays} days after it starts` })
+    }
   })
 export type Proposal = z.infer<typeof Proposal>
 export type ProposalInput = z.input<typeof Proposal>
