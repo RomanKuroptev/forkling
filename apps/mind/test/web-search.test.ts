@@ -235,6 +235,16 @@ describe('one search for a wander step', () => {
     expect(source).not.toHaveBeenCalled()
   })
 
+  it('fails closed: an attempt that cannot be written before the call makes no search', async () => {
+    // The day file reads fine (there is none yet), but its temporary file cannot be written: a directory sits in its place.
+    mkdirSync(join(dir, `mind/searches/${DAY}.json.tmp`), { recursive: true })
+    const source = fake([r('https://example.org/a')])
+    const got = await run('pigments', source)
+    expect(got).toEqual({ kind: 'uncounted', query: 'pigments' })
+    expect(plainSearch(got)).toBe('could not keep count of searches today, so I did not search')
+    expect(source).not.toHaveBeenCalled()
+  })
+
   it('search is off: a plain state, nothing booked or counted, and not asked again until midnight', async () => {
     const off = vi.fn(async () => {
       throw new SearchOffError()
