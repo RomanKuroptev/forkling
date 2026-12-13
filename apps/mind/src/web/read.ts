@@ -19,6 +19,13 @@ export function readSystem(seed: string, open = false): string {
   return `${seed.trim()}\n\n${open ? DATA_RULE_OPEN : DATA_RULE}`
 }
 
+/**
+ * Text without format characters (Unicode `Cf`: zero-width spaces and joiners, bidi controls, soft hyphens, tag characters),
+ * which can hide words or split a tag so it is not seen. A data block holds the text without them, and a souvenir is checked
+ * against the same text, so a quote copied from the block is still word for word.
+ */
+export const stripFormat = (text: string): string => text.replace(/\p{Cf}/gu, '')
+
 /** The tags of the data blocks a prompt may hold: inside any block, each of them is broken. */
 const BLOCK_TAGS = ['page', 'links', 'data']
 
@@ -29,7 +36,7 @@ const BLOCK_TAGS = ['page', 'links', 'data']
  */
 export function dataBlock(tag: string, text: string, attrs: Record<string, string> = {}): string {
   const tags = [...new Set([tag, ...BLOCK_TAGS])].map((t) => t.replace(/[^a-z-]/gi, '')).join('|')
-  const safe = text.replace(new RegExp(`<\\s*(?:/\\s*)?(?:${tags})\\b`, 'gi'), (m) => m.replace('<', '‹'))
+  const safe = stripFormat(text).replace(new RegExp(`<\\s*(?:/\\s*)?(?:${tags})\\b`, 'gi'), (m) => m.replace('<', '‹'))
   const a = Object.entries(attrs)
     .map(([k, v]) => ` ${k}="${v.replace(/["<>]/g, '')}"`)
     .join('')
@@ -115,7 +122,7 @@ export function judgeSouvenir(answer: ReadAnswer, item: Item): SouvenirOutcome {
   }
   if ((item.tier === 'voices' || item.open) && s.kind === 'fact') return { dropped: item.open ? 'a fact from the open web' : 'a fact from a voices site' }
   const claim: SouvenirClaim = s.kind === 'fact' ? { kind: 'fact', content: s.content.trim(), evidence: s.evidence } : { kind: 'quote', content: s.content.trim() }
-  const check = checkSouvenir(claim, item.text)
+  const check = checkSouvenir(claim, stripFormat(item.text))
   return check.ok ? { kept: { ...claim, why: s.why.trim() } } : { dropped: check.reason }
 }
 

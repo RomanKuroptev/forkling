@@ -99,22 +99,43 @@ describe('the real search source', () => {
 })
 
 describe('a private query', () => {
-  it("is one with a known visitor's name as a whole word, or a key-like word", () => {
-    expect(privateQuery('what Ada likes', ['Ada'])).toBe(true)
-    expect(privateQuery('adamant pigments', ['Ada'])).toBe(false)
-    expect(privateQuery('moths', ['Al'])).toBe(false)
-    expect(privateQuery('token "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"', [])).toBe(true)
-    expect(privateQuery('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc', [])).toBe(true)
-    expect(privateQuery('natural pigments from iron oxide', [])).toBe(false)
+  it("is one with a known visitor's name as whole words, or a key-like word", () => {
+    expect(privateQuery('what Adele likes', ['Adele'])).toBe('visitor')
+    expect(privateQuery('adelestrand pigments', ['Adele'])).toBeNull()
+    // Names under 4 letters are not matched.
+    expect(privateQuery('what Ada likes', ['Ada'])).toBeNull()
+    expect(privateQuery('token "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"', [])).toBe('key')
+    expect(privateQuery('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc', [])).toBe('key')
+    expect(privateQuery('natural pigments from iron oxide', [])).toBeNull()
+  })
+
+  it('compares names without case, diacritics or spacing', () => {
+    expect(privateQuery('what zoë likes', ['Zoe Ann'])).toBeNull()
+    expect(privateQuery('what zoe ann likes', ['Zoë  Ann'])).toBe('visitor')
+    expect(privateQuery('what ZOEANN likes', ['Zoë Ann'])).toBe('visitor')
+    expect(privateQuery('songs by Björk', ['Bjork'])).toBe('visitor')
   })
 
   it('makes no call, writes nothing and does not repeat the query in its plain line', async () => {
     const source = fake([])
-    const got = await runSearch({ dir, now: NOW, query: 'what Ada likes', source, visitorNames: ['Ada'] })
-    expect(got).toEqual({ kind: 'private', query: 'what Ada likes' })
-    expect(plainSearch(got)).not.toContain('Ada')
+    const got = await runSearch({ dir, now: NOW, query: 'what Adele likes', source, visitorNames: ['Adele'] })
+    expect(got).toEqual({ kind: 'private', query: 'what Adele likes', why: 'visitor' })
+    expect(plainSearch(got)).toBe('did not search: the query had the name of a visitor I know in it')
+    const key = await runSearch({ dir, now: NOW, query: 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', source })
+    expect(plainSearch(key)).toBe('did not search: the query had something like a key in it')
     expect(source).not.toHaveBeenCalled()
     expect(readSearchDay(dir, DAY)).toBeNull()
+  })
+
+  it('is checked before the news rule, so a private query with a news word is not repeated either', async () => {
+    const got = await runSearch({ dir, now: NOW, query: 'Adele election', source: fake([]), visitorNames: ['Adele'] })
+    expect(got.kind).toBe('private')
+  })
+
+  it('cleans zero-width, tag and annotation characters, and refuses a query empty after cleaning', async () => {
+    const tag = String.fromCodePoint(0xe0041)
+    expect(searchUser(`och​re⁠ pig﻿ment￹s${tag}`)).toBe('<data kind="search-query">\noch re pig ment s\n</data>')
+    expect(await run(`​‌${tag}`, fake([]))).toMatchObject({ kind: 'bad-query' })
   })
 })
 
@@ -203,11 +224,13 @@ describe('one search for a wander step', () => {
     expect(source).not.toHaveBeenCalled()
   })
 
-  it('takes an unreadable day file as the day used, never a crash', async () => {
+  it('takes an unreadable day file as no count, so no search, never a crash', async () => {
     mkdirSync(join(dir, 'mind/searches'), { recursive: true })
     writeFileSync(join(dir, `mind/searches/${DAY}.json`), '{ not json')
     const source = fake([])
-    expect(await run('pigments', source)).toEqual({ kind: 'limit', query: 'pigments' })
+    const got = await run('pigments', source)
+    expect(got).toEqual({ kind: 'uncounted', query: 'pigments' })
+    expect(plainSearch(got)).toBe('could not keep count of searches today, so I did not search')
     expect(searchesLeft(dir, NOW)).toBe(0)
     expect(source).not.toHaveBeenCalled()
   })
@@ -243,6 +266,24 @@ describe('one search for a wander step', () => {
       return { results: [r('https://example.org/a')], searches: 1, usage }
     })
     expect(got).toMatchObject({ kind: 'failed', usage: FAILED_SEARCH_USAGE })
+    expect(JSON.parse(readFileSync(join(dir, `mind/searches/${DAY}.json`), 'utf8')).searches).toHaveLength(1)
+  })
+
+  it('books the larger of the real usage and the worst case when the results could not be stored', async () => {
+    const big = { input: 50_000, cacheRead: 0, cacheWrite: 0, output: 100, searches: 1 }
+    const got = await run('pigments', async () => {
+      mkdirSync(join(dir, `mind/searches/${DAY}.json.tmp`), { recursive: true })
+      return { results: [r('https://example.org/a')], searches: 1, usage: big }
+    })
+    expect(got).toMatchObject({ kind: 'failed', usage: { input: 50_000, output: FAILED_SEARCH_USAGE.output, searches: 1 } })
+  })
+
+  it('leaves an attempt counted when search is off and the take-back cannot be written', async () => {
+    const got = await run('pigments', async () => {
+      mkdirSync(join(dir, `mind/searches/${DAY}.json.tmp`), { recursive: true })
+      throw new SearchOffError()
+    })
+    expect(got).toEqual({ kind: 'off', query: 'pigments' })
     expect(JSON.parse(readFileSync(join(dir, `mind/searches/${DAY}.json`), 'utf8')).searches).toHaveLength(1)
   })
 
