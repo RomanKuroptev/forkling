@@ -113,6 +113,19 @@ describe('the issue client', () => {
     expect(gh.calls[0]).toMatchObject({ method: 'PUT', body: '' })
   })
 
+  it('says who closed a closed issue (its newest closed event), compared with the owner like a label', async () => {
+    const read = (state: string, events: unknown[]) =>
+      client({
+        [`GET ${base}/issues/7`]: () => ({ json: ghIssue(7, { state, labels: [] }) }),
+        [`GET ${base}/issues/7/events`]: () => ({ json: events }),
+        [`GET ${base}/issues/7/comments`]: () => ({ json: [] }),
+      }).client.readIssue(7)
+    const closed = (login: string, at: string) => ({ event: 'closed', actor: { login }, created_at: at })
+    expect((await read('closed', [closed('someone', '2026-12-08T09:00:00Z'), { event: 'reopened', actor: { login: 'someone' }, created_at: '2026-12-08T09:30:00Z' }, closed('OWNER', '2026-12-08T10:00:00Z')])).closedBy).toEqual({ by: 'OWNER', byOwner: true, at: '2026-12-08T10:00:00Z' })
+    expect((await read('closed', [closed('Owner', '2026-12-08T09:00:00Z'), closed('someone', '2026-12-08T10:00:00Z')])).closedBy).toMatchObject({ by: 'someone', byOwner: false })
+    expect((await read('open', [closed('Owner', '2026-12-08T09:00:00Z')])).closedBy).toBeUndefined()
+  })
+
   it('reads labels by replaying their events in order, and comments with their association', async () => {
     const { client: c } = client({
       [`GET ${base}/issues/7`]: () => ({ json: ghIssue(7, { labels: [{ name: 'proposal' }, { name: 'yes' }, { name: 'later' }] }) }),

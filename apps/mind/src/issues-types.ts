@@ -53,6 +53,11 @@ export interface IssueState {
   body?: string
   labels: IssueLabel[]
   comments: IssueComment[]
+  /**
+   * Who closed it, while it is closed: the actor of its newest `closed` event, compared with the owner like a label's (`byOwner`).
+   * Absent while it is open, or when no `closed` event is there yet.
+   */
+  closedBy?: { by: string; byOwner: boolean; at: string }
 }
 
 export interface IssueClient {
