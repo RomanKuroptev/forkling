@@ -11,7 +11,7 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 | 1b. The issue client: safety review fixes | `claude/v5-B-issues-safety` | #554 | passed its third check; finishing items |
 | 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
 | 3. The propose step and the map | `claude/v5-B-propose` | #543 | merged |
-| 4. The fact check and the second reader | `claude/v5-B-check` | #545 | blocked by review, fixing |
+| 4. The fact check and the second reader | `claude/v5-B-check` | #545 | merged |
 | 5. The issue queue | `claude/v5-B-queue` | #542 | blocked by review, fixing |
 | 6. Trials and the day-30 review | `claude/v5-B-trials` | #547 | blocked by review, fixing |
 | 7. Field notes | `claude/v5-B-fieldnotes` | #548 | blocked by review, fixing |
@@ -93,6 +93,24 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - `opens` is checked for a human claim.
   - The quote line asks for at least 3 words.
 
+- **After the second review of #545:**
+  - What a paid call produced reaches disk at once (decided 16.6, 16.7): `writeV5Now` writes a v5 file mid-tick and queues it, and `writeV5` still reports it as written; `updateProposalNow` does the same for a proposal. The fact check writes its check file and the proposal's new state this way; propose writes the proposal, scout the map.
+  - Every paid quest call books its try with `recordQuestTry`, which writes it at once through `writeQuestNow` (not in a dry run, never with v5 off), so a crash or a failed call is never repeated on the next tick. `writeQuestNow` is the only mid-tick write of mind state: it reads `mind/state.json` from disk, replaces only `quest`, and writes it with a temporary file and a rename, so no other field of the tick's mind (a booked job id, say, whose cost is still only in the in-memory budget) reaches the disk early. Propose and scout (`OPUS_TRIES`): an hour's wait after a try with nothing usable, at most 1 a day (decided 16.6); a usable answer clears it.
+  - A quoted number is never cut short (`match.ts`): a quote ending in a digit is refused when the page goes on with one of `[.,' ]` and a digit, a scale word in any form (stems thousand, million, milliard, billion, trillion, miljon, miljard, tusen, lakh, crore with any letters after), a scale abbreviation standing alone (k, m, b, t, bn, tn, mn, mln, mio, mrd, md, mkr, mnkr, tkr, mdkr, msek, tsek), a range (a dash or `to`, an optional currency sign and a digit), or a `%` the quote lacks; a quote starting with a number is refused after a digit, a digit and one separator, a minus sign that is not a hyphen inside a word, or the start of a range (a digit and a dash). A date after a quoted year (`ends 2026` on `2026-12-09`) is refused too; that is accepted.
+  - `writeQuestNow` removes a leftover `mind/state.json.tmp` before it writes. The world template has no `.gitignore` (`templates/forkling-world/`, not lane B's), so a `.tmp` left between a crash and the next write could be committed by a tick; whoever owns the template should add `*.tmp` to one.
+  - The second reader gets one try in 24 hours. Two tries with no usable answer end a round: the proposal comes back without using a check. The third such round closes it as `failed`. A revision clears neither the round's tries nor the day's count.
+  - A match ending (or starting) in a digit does not stand on its own when the page goes on with `.` or `,` and a digit: "$0" is not "$0.50", nor "$5" "$5,000".
+  - "Today's check fetches are used up" is said once a local day.
+  - `MindState.quest.polls` holds at most 10 entries, so polls are never keyed per proposal (flagged for #547's `trialpost:<id>`).
+- **After the review of #545:**
+  - The second reader runs with its own system prompt (`Ask`'s `system` option), not as Merge.
+  - Its try is booked in `MindState.quest.tries` before the call. An unusable answer (refused, cut off, unparsed, a verdict missing for a fact) is tried once more an hour later. After that the proposal comes back without using a check.
+  - The main fact passes only on `yes` with `mainClaimChecked`.
+  - A match must stand on its own (no letter or digit next to it) and is at least 3 words. The excerpt always holds the quote. A page that ends on another host fails its fact.
+  - The day's fetches are booked when a job starts. When too few are left the check waits for the next day; that is not a read error. The retry of an unreadable page is a try in `MindState.quest`, not a phrase in the history.
+  - History and stream reasons are code's own words. The check file carries `hash`.
+  - The check file is in the public repo and may hold the second reader's remarks on tax and payment (`romanPartMissing`, `unsupported`). The site must not show them (decided 10.9); flagged for lane D.
+
 - **After the review of #543:**
   - What a call may cite comes in this order: souvenirs first, newest first, then search results (at most 40), then pages only read; 60 in all, 3 lines each. A fact souvenir gives its evidence, never its paraphrase, and an image gives nothing.
   - The propose and scout prompts quote the limits from `proposals/rules.ts` (spec section 5 and section 0 test 5, tested word for word against the spec).
@@ -117,6 +135,9 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The map's "allows AI" quote is first matched against what Merge already holds (a souvenir, or a search result's cited line). Only otherwise is the page fetched, through the fact check's reader, at most 5 pages per map. A page that is not read gives `found: null` ("page not read").
 - A `needs` entry that is not a known adapter is left out of `needs`, and Merge is told why. Until lane C's adapters land, the only adapters are those in `deps.adapters`.
 - Merge ending its own trial (a propose step on a running trial's id) needs no call: the state becomes `ended`, and the step's reason is the `endReason`.
+- The fact check reads the pages in a job in this process, outside the tick, and keeps the result in memory until a tick takes it. A restart starts the job again. The day's 15 check fetches are counted in the process too, until `MindState.quest` exists. The second reader then runs in a tick, through the budget guard, only while Merge is awake. If Sonnet cannot be afforded, it waits without a call or a note.
+- An unreadable main page is tried again 3 hours later. A second failure sends the proposal back without using a check. Only the three reasons of decided 3.2.2 send a proposal back. The second reader's `verdict` itself is shown to Roman, not acted on.
+- `checks` goes up when a check reaches a verdict. A proposal that comes back on its third check is `failed`.
 - `serve.ts` makes the client when `GITHUB_TOKEN` and the repo are known. A repo name it cannot use turns issues off with a line in the log and does not stop the server. Nothing calls the client while v5 is off.
 
 ## Schema additions
