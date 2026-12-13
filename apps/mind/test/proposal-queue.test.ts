@@ -26,13 +26,15 @@ function memoryIssues(opts: { failLock?: number; failRead?: boolean } = {}) {
   const log: string[] = []
   let next = 100
   let lockFails = opts.failLock ?? 0
-  const client: IssueClient & { failRead: boolean } = {
+  // GitHub's clock for what the fake makes: the issue's creation and each comment's (poll sets it to the tick's time).
+  const client: IssueClient & { failRead: boolean; now: string } = {
     failRead: opts.failRead ?? false,
+    now: '2026-12-01T00:00:00Z',
     async openIssue({ kind, title, body }) {
       const problem = bodyProblem(body)
       if (problem) throw new Error(problem)
       const number = next++
-      issues.set(number, { number, open: true, locked: false, body, author: 'owner', authorIsOwner: true, labels: [{ name: kind, by: 'owner', byOwner: true, at: '2026-12-01T00:00:00Z' }], comments: [], title, kind })
+      issues.set(number, { number, open: true, locked: false, body, author: 'owner', authorIsOwner: true, labels: [{ name: kind, by: 'owner', byOwner: true, at: '2026-12-01T00:00:00Z' }], comments: [], title, kind, createdAt: client.now })
       log.push(`open ${number}`)
       return { number, url: `https://github.com/o/r/issues/${number}` }
     },
@@ -51,12 +53,12 @@ function memoryIssues(opts: { failLock?: number; failRead?: boolean } = {}) {
       const i = issues.get(n)
       // A deleted or transferred issue: what the real client throws for 404, 410 or a redirect while the repo reads.
       if (!i) throw new IssueGone(n, 404)
-      return { number: n, open: i.open, locked: i.locked, author: i.author, authorIsOwner: i.authorIsOwner, body: i.body, labels: [...i.labels], comments: [...i.comments], ...(i.closedBy ? { closedBy: i.closedBy } : {}) }
+      return { number: n, open: i.open, locked: i.locked, author: i.author, authorIsOwner: i.authorIsOwner, body: i.body, labels: [...i.labels], comments: [...i.comments], ...(i.closedBy ? { closedBy: i.closedBy } : {}), ...(i.createdAt ? { createdAt: i.createdAt } : {}) }
     },
     async comment(n, body) {
       const problem = bodyProblem(body)
       if (problem) throw new Error(problem)
-      issues.get(n)!.comments.push({ id: next++, authorAssociation: 'OWNER', at: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', body })
+      issues.get(n)!.comments.push({ id: next++, authorAssociation: 'OWNER', at: client.now, updatedAt: client.now, body })
       log.push(`comment ${n}`)
       return { id: next }
     },
@@ -191,6 +193,7 @@ const put = (p: Proposal, check: ProposalCheck | null = checkOf(p)) => {
 const read = (id = 'enter-the-jam') => parseProposal(readFileSync(join(dir, `proposals/${id}.md`), 'utf8'))!
 const deps = (iso: string, issues: IssueClient) => ({ now: new Date(iso), llm, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, issues })
 async function poll(iso: string, issues: IssueClient) {
+  if ('now' in issues) (issues as { now: string }).now = new Date(iso).toISOString()
   const t = createTick(dir, deps(iso, issues))
   await queueStep(t)
   proposalClockStep(t)
@@ -632,6 +635,68 @@ describe('the queue in the tick', () => {
 })
 
 describe('a closed issue (the coordinator\'s rule on #542)', () => {
+  it('RACE: a yes set during the tick that posts v2, before its comment, never starts a trial on v2', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('later', '2026-12-10T12:01:00Z'))
+    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
+    expect(read().state).toBe('later')
+    const v2 = proposal({ ...read(), want: 'Bigger want.', needs: ['email'] as never, state: 'checked' } as never)
+    put(v2, checkOf(v2))
+    const real = gh.client.comment
+    gh.client.comment = async (n, body) => {
+      // Roman, looking at v1, removes later and sets yes 5 seconds into the tick; GitHub then makes the comment a second later.
+      gh.unlabel(100, 'later')
+      gh.label(100, owner('yes', '2026-12-30T12:00:05Z'))
+      gh.client.now = '2026-12-30T12:00:06Z'
+      return real(n, body)
+    }
+    await poll('2026-12-30T12:00:00Z', gh.client)
+    gh.client.comment = real
+    expect(read()).toMatchObject({ state: 'waiting', sentAt: '2026-12-30T12:00:00.000Z' })
+    const t = await poll(after('2026-12-30T12:00:00Z', POLL_MS), gh.client)
+    expect(read().state).toBe('waiting')
+    expect(read().granted ?? null).toBeNull()
+    expect(t.notes.join(' ')).toMatch(/set before the version on its issue was posted/)
+    // A yes set after he saw v2 starts it.
+    gh.label(100, owner('yes', '2026-12-30T12:20:00Z'))
+    await poll('2026-12-30T12:21:00Z', gh.client)
+    expect(read()).toMatchObject({ state: 'trial', granted: ['email'] })
+  })
+  it('a waiting proposal whose issue cannot be read for 14 days, for any reason, fails; a read that goes through starts the count again', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.client.failRead = true
+    await poll('2026-12-11T12:00:00Z', gh.client)
+    gh.client.failRead = false
+    await poll('2026-12-12T12:00:00Z', gh.client)
+    gh.client.failRead = true
+    await poll('2026-12-13T12:00:00Z', gh.client)
+    await poll('2026-12-27T11:00:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+    const t = await poll('2026-12-27T12:05:00Z', gh.client)
+    expect(read()).toMatchObject({ state: 'failed', endReason: 'its issue could not be read for 14 days' })
+    expect(t.justNow.join(' ')).toMatch(/could not be read for 14 days/)
+    expect(Object.keys(t.mind.quest!.polls).filter((k) => k.startsWith('unread:') || k.startsWith('gone:'))).toEqual([])
+  })
+  it('a re-send of an unchanged version tells Roman once that it waits for him again', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('later', '2026-12-10T12:01:00Z'))
+    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
+    gh.unlabel(100, 'later')
+    put({ ...read(), state: 'checked' })
+    await poll('2026-12-30T12:00:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+    const again = gh.issues.get(100)!.comments.filter((c) => bodyMarker(c.body)?.startsWith('again:enter-the-jam:'))
+    expect(again).toHaveLength(1)
+    expect(again[0]!.body).toMatch(/waiting for you again, unchanged/)
+    expect(bodyProblem(again[0]!.body)).toBeNull()
+  })
+
   const close = (gh: ReturnType<typeof memoryIssues>, by: string, at: string) => Object.assign(gh.issues.get(100)!, { open: false, closedBy: { by, byOwner: by === 'owner', at } })
   it('says in the issue that closing it counts as no', () => {
     expect(issueBody(proposal(), null)).toContain('- Label `yes`, `no` or `later`. Closing the issue counts as `no`.')
@@ -656,19 +721,38 @@ describe('a closed issue (the coordinator\'s rule on #542)', () => {
     await poll('2026-12-18T09:10:00Z', gh.client)
     expect(read().state).toBe('no')
   })
-  it("an owner close after Roman's own later counts as no; one before it does not", async () => {
+  it("an owner close after Roman's own later counts as no (the final rule)", async () => {
     const gh = memoryIssues()
     put(proposal())
     await poll('2026-12-10T12:00:00Z', gh.client)
     gh.label(100, owner('later', '2026-12-11T09:00:00Z'))
-    close(gh, 'owner', '2026-12-11T08:00:00Z') // closed first, labelled later after: the later stands
     await poll('2026-12-11T09:10:00Z', gh.client)
     expect(read().state).toBe('later')
-    await poll('2026-12-11T09:20:00Z', gh.client)
-    expect(read().state).toBe('later')
-    close(gh, 'owner', '2026-12-12T09:00:00Z') // reopened and closed again after the later: he is done
+    close(gh, 'owner', '2026-12-12T09:00:00Z')
     await poll('2026-12-12T09:10:00Z', gh.client)
     expect(read()).toMatchObject({ state: 'no', answeredAt: '2026-12-12T09:00:00Z' })
+  })
+  it('a close counts in every state that is not closed and not a trial: a checked revision is closed as no, and never sent', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('later', '2026-12-10T12:01:00Z'))
+    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
+    const revised = proposal({ ...read(), want: 'Revised want.', state: 'checked' } as never)
+    put(revised, checkOf(revised))
+    close(gh, 'owner', '2026-12-20T09:00:00Z')
+    await poll('2026-12-30T12:00:00Z', gh.client)
+    expect(read().state).toBe('no')
+    expect(gh.log.filter((l) => l.startsWith('comment'))).toEqual([])
+  })
+  it("an owner yes newer than the close wins over it; an older one does not", async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('yes', '2026-12-11T09:00:00Z'))
+    close(gh, 'owner', '2026-12-11T08:59:00Z')
+    await poll('2026-12-11T09:10:00Z', gh.client)
+    expect(read().state).toBe('trial')
   })
   it('closed by anyone else changes nothing and is noted; a label Roman set still wins', async () => {
     const gh = memoryIssues()

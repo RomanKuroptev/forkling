@@ -35,6 +35,9 @@ export const LATER_WAIT_DAYS = 14
 export const DUE_POLL_MS = 60_000
 /** Days an issue must read as gone, in a row, before its proposal ends. */
 export const GONE_DAYS = 7
+/** Days a waiting proposal's issue may fail to read, for any reason, before the proposal fails. */
+export const UNREAD_DAYS = 14
+const unreadKey = (id: string) => `unread:${id}`
 /** States after which a proposal's issue is not read again. */
 const CLOSED: readonly ProposalState[] = ['no', 'failed', 'dropped', 'ended']
 /** The poll entry that holds when an issue first read as gone, in this run of gone reads. */
@@ -227,6 +230,12 @@ async function send(t: Tick, issues: IssueClient): Promise<void> {
       // A revision of one Roman has seen: the new version goes on the same issue, once (a post whose answer was lost is adopted).
       const marker = proposalMarker(p)
       if (!ownMarked(onIssue!, marker)) await issues.comment(p.issue, body)
+      else if (p.sentHash === sentHash) {
+        // The same version sent again (after a later): its post is there, so one short line tells Roman it waits for him again. Its
+        // marker counts the sends, so a lost answer to this post is adopted, never posted twice.
+        const again = `again:${p.id}:${p.history.filter((h) => h.state === 'waiting').length + 1}`
+        if (!ownMarked(onIssue!, again)) await issues.comment(p.issue, bodyOf([{ fixed: `This proposal is waiting for you again, unchanged. ${yesDoes(p)}` }], again))
+      }
       updateProposalNow(t, waiting(p.issue))
     }
     t.justNow.push(`I sent my proposal "${clampText(p.title, 60)}" to Roman. It waits for his answer.`)
@@ -240,13 +249,24 @@ async function send(t: Tick, issues: IssueClient): Promise<void> {
  * carrying this proposal's marker. Returns its line 3 (the hash line), or null when there is no such post.
  */
 export function postedHashLine(issue: IssueState, id: string): string | null {
-  const posts = [...(issue.authorIsOwner ? [issue.body ?? ''] : []), ...issue.comments.filter((c) => c.authorAssociation === 'OWNER').map((c) => c.body)]
-  let line: string | null = null
-  for (const body of posts) {
-    const m = isMarkedBody(body) ? bodyMarker(body) : null
-    if (m?.startsWith(`proposal:${id}:`)) line = (body.split('\n')[2] ?? '').replace(/\r$/, '')
+  return newestPost(issue, id)?.line ?? null
+}
+
+/**
+ * The newest post of `id` with GitHub's time of it (the third review of #542): the issue's creation for the body, the comment's
+ * creation for a comment; null as the time when GitHub gave none. A `yes` or `kept` counts only when its label event is later.
+ */
+export function newestPost(issue: IssueState, id: string): { line: string; at: string | null } | null {
+  const posts = [
+    ...(issue.authorIsOwner ? [{ body: issue.body ?? '', at: issue.createdAt ?? null }] : []),
+    ...issue.comments.filter((c) => c.authorAssociation === 'OWNER').map((c) => ({ body: c.body, at: c.at as string | null })),
+  ]
+  let found: { line: string; at: string | null } | null = null
+  for (const post of posts) {
+    const m = isMarkedBody(post.body) ? bodyMarker(post.body) : null
+    if (m?.startsWith(`proposal:${id}:`)) found = { line: (post.body.split('\n')[2] ?? '').replace(/\r$/, ''), at: post.at }
   }
-  return line
+  return found
 }
 
 /** Whether a post of the owner's account on the issue (its body or a comment) carries `marker`. */
@@ -287,22 +307,20 @@ async function lateYes(t: Tick, issues: IssueClient, p: Proposal, issue: IssueSt
 }
 
 /**
- * An issue the owner closed counts as `no` (the coordinator's rule on #542's second review) for a proposal that is waiting or later
- * and carries no owner `yes` or `no` set since it was sent, when the close is newer than any owner `later`. Closed by anyone else it changes nothing and is noted; a closed
- * issue under a running trial changes nothing (Roman uses `dropped`). True when it closed the proposal.
+ * An issue the owner closed counts as `no` (the coordinator's final rule on #542): closed by the owner, never by a commit (the client
+ * leaves those out), for a proposal that is not closed and not a running trial (waiting, later, draft, checking, returned, checked),
+ * unless an owner `yes` is newer than the close. Closed by anyone else it changes nothing and is noted; under a running trial it
+ * changes nothing (Roman uses `dropped`). True when it closed the proposal.
  */
 function closedAsNo(t: Tick, p: Proposal, issue: IssueState): boolean {
-  if (issue.open || (p.state !== 'waiting' && p.state !== 'later')) return false
-  const after = p.sentAt ? Date.parse(p.sentAt) : -Infinity
-  const labels = ownerLabels(issue)
-  if (labels.some((l) => (l.name === 'yes' || l.name === 'no') && Date.parse(l.at) > after)) return false
-  // A close newer than Roman's own `later` counts (he said later, then decided he was done); an older one does not.
-  if (issue.closedBy && labels.some((l) => l.name === 'later' && Date.parse(l.at) >= Date.parse(issue.closedBy!.at))) return false
-  if (!issue.closedBy?.byOwner) {
-    t.notes.push(`issues: #${issue.number} (${p.id}) is closed, not by the owner${issue.closedBy ? '' : ' as far as its events say'}; nothing changes`)
+  if (issue.open || CLOSED.includes(p.state) || isRunningTrial(p.state)) return false
+  const close = issue.closedBy
+  if (!close?.byOwner) {
+    t.notes.push(`issues: #${issue.number} (${p.id}) is closed, not by the owner${close ? '' : ' as far as its events say'}; nothing changes`)
     return false
   }
-  updateProposal(t, { ...withState(p, t.nowIso, 'no', 'Roman closed its issue, which counts as no'), answeredAt: issue.closedBy.at })
+  if (ownerLabels(issue).some((l) => l.name === 'yes' && Date.parse(l.at) > Date.parse(close.at))) return false
+  updateProposal(t, { ...withState(p, t.nowIso, 'no', 'Roman closed its issue, which counts as no'), answeredAt: close.at })
   tell(t, `Roman closed the issue of my proposal "${clampText(p.title, 60)}". That counts as no.`)
   t.parts.push(`Roman: closed (no) on ${p.id}`)
   return true
@@ -314,7 +332,8 @@ async function readAnswer(t: Tick, issues: IssueClient, p: Proposal): Promise<vo
   if (!issue.locked && issue.open) {
     await issues.lockIssue(issue.number).catch((e: unknown) => t.notes.push(`issues: could not lock #${issue.number}: ${clampText(e instanceof Error ? e.message : String(e), 120)}`))
   }
-  const posted = postedHashLine(issue, p.id)
+  const post = newestPost(issue, p.id)
+  const posted = post?.line ?? null
   // Only an issue the owner opened, with the proposal label and a post of this proposal, is read at all: anyone can open an issue.
   if (!issue.authorIsOwner || !issue.labels.some((l) => l.name === 'proposal') || posted === null) {
     t.notes.push(`issues: #${issue.number} is not the proposal issue of ${p.id}; nothing read from it`)
@@ -326,16 +345,21 @@ async function readAnswer(t: Tick, issues: IssueClient, p: Proposal): Promise<vo
   // Waiting and review read their labels; every other state that is not a running trial reads only an owner `no` (the second review
   // of #542: a no set while the proposal was later, checked or being revised closes it).
   const ownerNo = isRunningTrial(p.state) ? null : (ownerLabels(issue).find((l) => l.name === 'no') ?? null)
+  // A close by the owner decides first: it is newer than any yes it does not yield to (closedAsNo).
+  if (closedAsNo(t, next, issue)) return
   const label = p.state === 'waiting' || p.state === 'review' ? answerLabel(issue, p.state, since) : ownerNo && { name: ownerNo.name, at: ownerNo.at }
-  if (!label && closedAsNo(t, next, issue)) return
   // A failed notice is a note: it never makes the issue unread.
   if (!label) await lateYes(t, issues, p, issue).catch((e: unknown) => t.notes.push(`issues: could not tell Roman on #${issue.number} that his yes came late: ${clampText(e instanceof Error ? e.message : String(e), 120)}`))
   if (label) {
     const hash = proposalHash(p)
     // A yes or a kept binds only the version Roman saw; a no or a later is taken on any version.
-    if ((label.name === 'yes' || label.name === 'kept') && (!p.sentHash || hash !== p.sentHash || posted !== hashLine(p.sentHash))) {
+    const binds = label.name === 'yes' || label.name === 'kept'
+    if (binds && (!p.sentHash || hash !== p.sentHash || posted !== hashLine(p.sentHash))) {
       // A yes binds only the version Roman saw.
       t.notes.push(`issues: ${label.name} on ${p.id} not applied: the proposal is not the version on its issue`)
+    } else if (binds && (!post?.at || !(Date.parse(label.at) > Date.parse(post.at)))) {
+      // GitHub's times on both sides, no server clock: a yes set before the post of this version was made was set on another one.
+      t.notes.push(`issues: ${label.name} on ${p.id} not applied: it was set before the version on its issue was posted`)
     } else {
       next = applyAnswer(next, label, t.nowIso, t.today)
       tell(t, `Roman answered my proposal "${clampText(p.title, 60)}": ${label.name}.`)
@@ -357,10 +381,14 @@ async function readAnswers(t: Tick, issues: IssueClient): Promise<void> {
     try {
       await readAnswer(t, issues, p)
       delete questMind(t).polls[goneKey(p.id)]
+      delete questMind(t).polls[unreadKey(p.id)]
     } catch (e) {
       ;(t.quest!.unread ??= new Set()).add(p.id)
       t.notes.push(`issues: #${p.issue} (${p.id}) could not be read: ${clampText(e instanceof Error ? e.message : String(e), 160)}`)
-      if (e instanceof IssueGone) gone(t, t.quest!.proposals.find((q) => q.id === p.id) ?? p)
+      const now = t.quest!.proposals.find((q) => q.id === p.id) ?? p
+      if (e instanceof IssueGone) gone(t, now)
+      const after = t.quest!.proposals.find((q) => q.id === p.id) ?? p
+      if (after.state === 'waiting') unreadable(t, after)
     }
   }
 }
@@ -380,6 +408,33 @@ function gone(t: Tick, p: Proposal): void {
   updateProposalNow(t, { ...withState(p, t.nowIso, state, reason), endReason: reason })
   tell(t, `My proposal "${clampText(p.title, 60)}" ${state === 'ended' ? 'ended, and its powers with it' : 'ended'}: its issue was gone for ${GONE_DAYS} days.`)
   t.parts.push(`proposal ${p.id}: ${state} (${reason})`)
+}
+
+/**
+ * Counts the days a waiting proposal's issue could not be read, for any reason (the third review of #542: label events that never
+ * agree, a network failure, a 5xx). A read that goes through ends the count. After `UNREAD_DAYS` it fails: a waiting proposal holds
+ * no powers, so 14 days with no read is an answer. Running trials keep their own rules (gone 7 days; the review at twice the limit).
+ */
+function unreadable(t: Tick, p: Proposal): void {
+  const polls = questMind(t).polls
+  const key = unreadKey(p.id)
+  polls[key] ??= t.nowIso
+  if (t.nowMs - Date.parse(polls[key]) < UNREAD_DAYS * DAY_MS) return
+  delete polls[key]
+  const reason = `its issue could not be read for ${UNREAD_DAYS} days`
+  updateProposalNow(t, { ...withState(p, t.nowIso, 'failed', reason), endReason: reason })
+  tell(t, `My proposal "${clampText(p.title, 60)}" failed: ${reason}.`)
+  t.parts.push(`proposal ${p.id}: failed (${reason})`)
+}
+
+/** Forgets the gone and unread counts of proposals that are closed or no longer there, whatever closed them. */
+function forgetCounts(t: Tick): void {
+  const polls = questMind(t).polls
+  const open = new Set(t.quest!.proposals.filter((p) => !CLOSED.includes(p.state)).map((p) => p.id))
+  for (const key of Object.keys(polls)) {
+    const m = /^(?:gone|unread):(.+)$/.exec(key)
+    if (m && !open.has(m[1]!)) delete polls[key]
+  }
 }
 
 /** Roman's comments, kept on the proposal (newest 20), with the time each was made. Returns the same object when nothing changed. */
@@ -409,4 +464,5 @@ export async function queueStep(t: Tick): Promise<void> {
   } catch (e) {
     t.notes.push(`issues: ${clampText(e instanceof Error ? e.message : String(e), 200)}`)
   }
+  forgetCounts(t)
 }
