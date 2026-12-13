@@ -1,4 +1,5 @@
 import { clampText } from '../decision.ts'
+import { inertCommitText, inertRefs } from '../tick/git.ts'
 
 export interface GithubFile {
   /** Path in the repository. */
@@ -93,9 +94,9 @@ export function createGithubClient(opts: GithubClientOptions): GithubClient {
         tree.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha })
       }
       const newTree = await api<{ sha: string }>('POST', '/git/trees', { base_tree: commitBase.tree.sha, tree })
-      const commit = await api<{ sha: string }>('POST', '/git/commits', { message: clampText(title, MAX_TITLE), tree: newTree.sha, parents: [parent] })
+      const commit = await api<{ sha: string }>('POST', '/git/commits', { message: inertCommitText(clampText(title, MAX_TITLE)), tree: newTree.sha, parents: [parent] })
       await api('POST', '/git/refs', { ref: `refs/heads/work/${id}`, sha: commit.sha })
-      const pr = await api<{ number: number; html_url: string }>('POST', '/pulls', { title: clampText(title, MAX_TITLE), head: `work/${id}`, base, body: clampText(body, MAX_BODY) })
+      const pr = await api<{ number: number; html_url: string }>('POST', '/pulls', { title: inertCommitText(clampText(title, MAX_TITLE)), head: `work/${id}`, base, body: inertRefs(clampText(body, MAX_BODY)) })
       return { number: pr.number, url: pr.html_url }
     },
     async dispatchWorkflow(file) {
