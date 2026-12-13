@@ -131,10 +131,17 @@ async function collect(t: Tick, rw: Rewrite): Promise<void> {
       return
     }
     if (outcome.status === 'done') {
-      const call: BudgetCall = { at: nowIso, kind: 'sleep', model: MODEL, ...outcome.usage, usd: costUsd(MODEL, outcome.usage, { batch: true }) }
-      t.budget = recordJournaled(t.budget, call, t.budgetJournal)
-      t.calls.push(call)
-      t.attempts.push({ kind: 'sleep', model: MODEL, usd: call.usd, ok: true })
+      // Under v5 the cost is in the journal the moment it is booked, but `mind/state.json` (which still names the batch) is written
+      // later: a tick that died between the two collects the batch again, and it is not booked twice. The ledger keeps its last 500
+      // calls, far more than the ticks before the next one.
+      const booked = t.budgetJournal !== null && t.budget.calls.some((c) => c.kind === 'sleep' && c.batch === rw.id)
+      if (booked) notes.push('the sleep rewrite was booked before a tick that died: not booked again')
+      else {
+        const call: BudgetCall = { at: nowIso, kind: 'sleep', model: MODEL, ...outcome.usage, usd: costUsd(MODEL, outcome.usage, { batch: true }), ...(t.budgetJournal ? { batch: rw.id } : {}) }
+        t.budget = recordJournaled(t.budget, call, t.budgetJournal)
+        t.calls.push(call)
+        t.attempts.push({ kind: 'sleep', model: MODEL, usd: call.usd, ok: true })
+      }
       return apply(t, rw.date, outcome.parsed, rw.logbookDay)
     }
     if (outcome.status === 'failed') {
