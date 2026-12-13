@@ -67,7 +67,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - Each granted power is said as it stands: "granted to you for a trial", or "granted to you and kept by Roman after its trial".
   - Its acts either wait for Roman's yes, or, for an adapter in `actsWithoutAsking`, "Roman lets its acts go without asking him each time; code sends them".
   - The propose verb's map line says "the ways you found that could pay you, where each is, what it allows and what it would need from Roman". It does not say "places", because places are Merge's rooms in this prompt.
-  - The purpose is Roman's approved wording of 13 Dec 2026, six lines in `PURPOSE_LINES`, word for word (decided 16.14); a test pins it and still checks that no way to earn is named.
+  - The purpose is Roman's approved wording of 13 Dec 2026, six lines in `PURPOSE_LINES`, word for word (recorded in decided.md by #564); a test pins it and still checks that no way to earn is named.
 - **Lane F's lines (slice 9):**
   - `proposals/quest-day.ts`, in `V5_USER_BLOCKS`, for the decide and morning calls only:
     - "It is day N." from `dayNumber(forkling.dayOne, today)`;
