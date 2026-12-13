@@ -8,7 +8,7 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 |---|---|---|---|
 | 2a. Seams: the v5 deps, the registries, the prompt blocks, the decide answer | `claude/v5-B-seams` | #516 | merged |
 | 1. The issue client | `claude/v5-B-issues` | #521 | merged before its safety review |
-| 1b. The issue client: safety review fixes | `claude/v5-B-issues-safety` | #554 | open, second safety review |
+| 1b. The issue client: safety review fixes | `claude/v5-B-issues-safety` | #554 | merged |
 | 1c. Schema fields for the reviews | `claude/v5-B-schema` | #557 | merged |
 | 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
 | 3. The propose step and the map | `claude/v5-B-propose` | #543 | merged |
@@ -61,6 +61,32 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The site never shows `Proposal.comments`.
 
 ## Chosen by lane B
+
+- **The issue client after its safety reviews (#554).**
+  - **Bodies are built from parts by `bodyOf`:** the first line is `MERGE_WRITES`, then a blank line, then the parts from line 3 on, then the mark, with an optional hidden marker (`[a-z]+:[a-z0-9:-]{1,80}`, such as `proposal:<id>:<hash>` or `re:<comment id>-<epoch ms>`). A marker that does not fit throws. `markedBody(text)` is `bodyOf([{ text }])`.
+    - `{ text }` is plain text, never Markdown (`defangPosted`): invisible characters are shown as `<U+XXXX>` (`showInvisible`, the one helper); a zero-width joiner goes after every `@` and `#`, inside every `GH-`, and after `github.com/` in links to issues, pull requests, commits and discussions (GitHub's filters run on the rendered text, where backslashes are gone); then every ASCII punctuation character is backslash-escaped, except `&`, `<` and `>`, which become entities. No heading, list, link, image, definition, emphasis, table, fence, task list or hidden comment can form.
+    - `{ code }` is shown raw in a fenced block (info string `text`) whose fence is longer than any backtick run inside, with invisible characters shown.
+    - `{ fixed }` is posted as given, for code-written Markdown only (a heading, a list, lane C's hash line). It may hold only letters, digits, spaces, newlines and `` # - ` . , : ( ) $ % ``, with no `#` before a digit, no `GH-` and no three backticks; `bodyOf` throws otherwise. **Never put model, web or visitor text in a `fixed` part**: only code constants, ids matching `^[a-z0-9-]+$`, numbers and hashes. A fixed line may not start with `---` or `===` (a setext underline would make a heading of the line above), and an invisible character in a fixed part throws at `bodyOf`. A text part followed by a fixed part gets a blank line between them. Lane C's act hash line goes on line 3 as a `fixed` part, byte for byte.
+  - **`bodyProblem`** checks the assembled body: fences closed; outside them every ASCII punctuation character escaped, part of `&amp;`, `&lt;` or `&gt;`, or one a fixed part may hold; no invisible character but the defang's joiners (lone surrogates and the Mongolian variation selectors count as invisible); and, with the escapes removed as GitHub renders it, no mention, no `#n`, no `GH-n` and no GitHub reference URL. It also refuses a body that does not start with the prefix line and a blank line, a fence whose info string is not exactly `text`, more than one mark or marker, and anything after the final mark (and marker).
+  - **`renderedText(body)`** gives what a reader sees outside the fences (escapes, entities, joiners and marks removed), for tests that check the words of a posted body; never compare raw bytes of a text part. Lane C's two reply assertions in `ledger.test.ts` use it (edited by lane B in #554, with the coordinator's go).
+  - **Clamp before `bodyOf`:** escaped text grows up to about 5 times (entities, backslashes, joiners), so callers clamp model text to about 10,000 characters before building a body. `clampText` never splits a surrogate pair.
+  - **`findByMarker(kind, marker)`** pages every issue the owner created, open and closed (a read past 100 pages or a failed read throws, never "not found"), and adopts only one with no `pull_request`, `author_association` `OWNER`, the owner's login (case-insensitive), a marked body and exactly that marker on its last line; one lookup at a time per marker. `readIssue` gives `authorIsOwner` (login and association).
+  - Titles are plain text on GitHub: `defangTitle` adds only the joiners and shows invisible characters.
+  - Invisible: `\p{Cf}`, `\p{Cc}` (but newline and tab), `\p{Zl}`, `\p{Zp}`, U+034F, U+115F, U+1160, U+3164, U+FFA0, the variation selectors and the Unicode tags.
+  - **Posting limit:** the day's count is rebuilt from GitHub on the first post of each Stockholm day (local midnight taken at midnight itself, so the days the clocks change are right), from the owner's marked issues and comments made since then. Posts are counted one at a time, so calls during the rebuild wait for it. Past the limit the client throws `PostingLimitReached` and posts nothing. A rate-limit wait is checked before the count.
+  - **Reading:**
+    - Every request has a 30-second timeout.
+    - A list longer than 100 pages throws instead of being read in part.
+    - `readIssue` also gives `author` (`user.login`) and `body`, exactly as GitHub has them now.
+    - Only answer labels must agree between the events and the list.
+  - **`pinned`** adopts only an issue whose author's login is the repo owner's. It runs one lookup at a time per pinned issue.
+  - **`ownerComments`** also drops quotes inside list items.
+- `ownerComments` drops quoted lines (`>`), comments carrying `MERGE_WRITES` or the mark, and comments left empty. GitHub's page on quoting does not say whether "Quote reply" copies the hidden mark, so both rules hold.
+- At most 10 issues and 40 comments a local day (Europe/Stockholm) on the injected clock. The count is in the client, and the callers keep their own limits on disk.
+- On 403 or 429 it waits for `retry-after` (seconds), or until `x-ratelimit-reset` (epoch seconds) when `x-ratelimit-remaining` is 0. Otherwise it waits a minute, doubling to an hour. It never follows a redirect.
+- Every answer is parsed with Zod, and an answer that does not fit throws ("no answer yet").
+- `readIssue` replays `labeled` and `unlabeled` in order over every page and must agree with the issue's labels. A pull request throws.
+- `pinned` searches `state=all` and adopts only an issue the owner opened with a marked body. It reopens a closed one (`PATCH state: open`), locks an unlocked one, and never opens a second.
 
 - **After the second review of #543:**
   - Merge's copy of limit 1 (`CLOSED_FOR_NOW_FOR_MERGE`, in the propose and scout prompts, and in the system prompt with #550) is "No first contact: nothing is sent to anyone who did not open a front door to it." Its parenthesis would name ways to earn (spec section 0, test 2). This is the coordinator's default pending Roman. The second reader keeps the spec's full words.
