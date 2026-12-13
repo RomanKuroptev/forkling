@@ -112,7 +112,7 @@ export function buildFieldNoteUser(i: { from: string; reason: string; event: str
     `You are writing a field note: a short page, in your voice, about one thing your quest showed you. It starts from this: ${i.from === PROPOSE_WAYS ? 'your map of ways' : `your proposal "${i.from}"`}.`,
     `Why you chose to: ${clampText(i.reason, 200)}`,
     '',
-    'Three rules, checked before it is published:',
+    'Four rules, checked before it is published:',
     '- It starts from something that happened in your quest (the record below).',
     '- It ends in one finding a stranger would repeat: one sentence.',
     '- Every statement rests on a source: a quote you hold, from the pages below, copied character for character. Code looks for each quote in what you hold; no page is read again.',

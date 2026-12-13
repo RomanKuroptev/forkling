@@ -99,7 +99,9 @@ export async function hintsStep(t: Tick): Promise<void> {
     for (const h of t.quest.hints.filter((x) => x.passedAt !== null && x.answer === null && hintSpent(t, x.id))) {
       if (!mayTry(t, `told:${hintTryKey(h.id)}`, TOLD_ONCE)) continue
       recordTry(t, `told:${hintTryKey(h.id)}`, TOLD_ONCE)
-      const text = `My tries to answer Roman's hint (${hintTarget(h.id)}) gave nothing usable, so it stays unanswered.`
+      const text = tooLong(t, h.id)
+        ? `I could not answer Roman's hint (${hintTarget(h.id)}): what I would need to read for it is too long, so it stays unanswered.`
+        : `My tries to answer Roman's hint (${hintTarget(h.id)}) gave nothing usable, so it stays unanswered.`
       t.remember.push({ at: t.nowIso, kind: 'event', text, verb: 'reply' })
       t.justNow.push(text)
     }
@@ -112,7 +114,15 @@ export const hintMarker = (id: number): string => `hint:${id}`
 /** The key of a hint's reply tries in `MindState.quest.tries`. */
 export const hintTryKey = (id: number): string => `hint:${id}`
 /** Whether a hint's reply tries are used up for good. */
-const hintSpent = (t: Pick<Tick, 'mind'>, id: number) => triesSpent(t, hintTryKey(id), HINT_REPLY_TRIES)
+/**
+ * The local days on which a hint's reply could not even be asked because its prompt was too long, under this key in
+ * `MindState.quest.tries` (`total` is the number of days). That never spends a try, so it has its own end (the follow-ups after #549).
+ */
+const hintTooLongKey = (id: number): string => `hintlong:${id}`
+export const HINT_TOO_LONG_DAYS = 3
+const tooLong = (t: Pick<Tick, 'mind'>, id: number) => (questMind(t).tries[hintTooLongKey(id)]?.total ?? 0) >= HINT_TOO_LONG_DAYS
+/** Whether a hint's reply is over for good: its tries are spent, or its prompt was too long on 3 days. */
+export const hintSpent = (t: Pick<Tick, 'mind'>, id: number) => triesSpent(t, hintTryKey(id), HINT_REPLY_TRIES) || tooLong(t, id)
 const TOLD_ONCE: TryRule = { perDay: 1, total: 1, waitMs: 0 }
 
 /** An answer Merge wrote that has not reached the issue yet. */
@@ -240,6 +250,11 @@ export async function hintReplyStep(t: Tick): Promise<void> {
       const tries = questMind(t).tries
       if (before) tries[key] = before
       else delete tries[key]
+      // A prompt too long will be too long again: its days are counted, and after 3 the hint leaves the prompts.
+      if (made.some((a) => a.error === 'prompt too long')) {
+        const days = tries[hintTooLongKey(hint.id)]
+        if (days?.day !== t.today) tries[hintTooLongKey(hint.id)] = { day: t.today, today: 1, total: (days?.total ?? 0) + 1, lastAt: t.nowIso, nextAt: null }
+      }
       writeQuestNow(t)
     }
     return

@@ -358,3 +358,13 @@ describe('the note prompts name no way to earn (decided 4.1; the fifth review of
     expect(texts[0]).toContain('("the site\'s own page says...")')
   })
 })
+
+describe('the note prompt counts its rules (after #548)', () => {
+  it('says as many rules as it lists', () => {
+    const text = buildFieldNoteUser({ from: 'ways', reason: 'r', event: ['e'], pool: [] })
+    const lines = text.split('\n')
+    const head = lines.findIndex((l) => /rules, checked before it is published:$/.test(l))
+    const bullets = lines.slice(head + 1).findIndex((l) => !l.startsWith('- '))
+    expect(lines[head]).toBe(`${['Zero', 'One', 'Two', 'Three', 'Four', 'Five'][bullets]} rules, checked before it is published:`)
+  })
+})

@@ -182,8 +182,15 @@ describe('a short run with the fakes', () => {
   it('runs the loop and the build worker on the fake clock and passes', async () => {
     const dir = world()
     const lines: string[] = []
-    const o = options(dir, { log: (l) => lines.push(l) })
+    // A no-op sleep that remembers what it was asked to wait: the fetcher's gap per host comes here too, not to a real timer.
+    const waits: number[] = []
+    const o = options(dir, { log: (l) => lines.push(l), realSleep: async (ms) => void waits.push(ms) })
+    const started = Date.now()
     const result = await runFastForward(o)
+    // The fake web asks one host again inside its gap (over the watcher's 1 s), and the run did not wait it out in real time.
+    const gaps = waits.filter((ms) => ms > 1000)
+    expect(gaps.length).toBeGreaterThan(0)
+    expect(Date.now() - started).toBeLessThan(120_000)
     expect(result.crashes).toBe(0)
     expect(result.railsBroken).toEqual([])
     expect(result.report.made.items.length).toBeGreaterThan(0)

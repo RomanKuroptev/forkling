@@ -399,3 +399,34 @@ describe('hints after the fourth review of #549', () => {
     expect(existsSync(join(dir, 'mind/hints.json.tmp'))).toBe(false)
   })
 })
+
+describe('hints: follow-ups after #549', () => {
+  it('a reply whose prompt is too long on 3 days uses no try, then leaves the prompts, and Merge is told once', async () => {
+    withHint()
+    const tooLong = async (at: string) => {
+      const t = tick(at, hintsIssue([]).client)
+      t.ask = (async () => (t.attempts.push({ kind: 'reply', model: 'claude-haiku-5-5', usd: 0, ok: false, error: 'prompt too long' }), null)) as never
+      await landMindStep(t, { verb: 'reply', targetId: 'hint:11', reason: 'r', minutes: 10 }, 0)
+      await hintReplyStep(t)
+      writeWorld(t)
+      return t
+    }
+    await tooLong('2026-12-15T10:00:00Z')
+    await tooLong('2026-12-15T11:00:00Z')
+    await tooLong('2026-12-16T10:00:00Z')
+    const twoDays = tick('2026-12-16T12:00:00Z')
+    twoDays.thinkKind = 'decide'
+    expect(hintsBlock(twoDays)).not.toBeNull()
+    expect(twoDays.mind.quest!.tries['hint:11']).toBeUndefined()
+    await tooLong('2026-12-17T10:00:00Z')
+    const after = tick('2026-12-17T12:00:00Z')
+    after.thinkKind = 'decide'
+    expect(hintsBlock(after)).toBeNull()
+    await hintsStep(after)
+    expect(after.justNow.join(' ')).toMatch(/could not answer Roman's hint \(hint:11\): what I would need to read for it is too long/)
+    writeWorld(after)
+    const next = tick('2026-12-18T12:00:00Z')
+    await hintsStep(next)
+    expect(next.justNow.join(' ')).not.toMatch(/hint:11/)
+  })
+})

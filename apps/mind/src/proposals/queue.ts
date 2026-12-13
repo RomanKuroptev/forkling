@@ -9,6 +9,7 @@ import { readProposalCheck } from '../world.ts'
 import { checkOutcome } from './check.ts'
 import { proposalHash } from './hash.ts'
 import { pollDue, questMind } from './quest-mind.ts'
+import { questUnreadable } from './quest-state.ts'
 import { clockChange, DAY_MS } from './state.ts'
 import { questWaits, updateProposal, updateProposalNow } from './steps.ts'
 
@@ -208,6 +209,12 @@ export function whyNotSend(p: Proposal, check: ProposalCheck | null, today: stri
 /** Sends the checked proposals that may go now (decided 3.2.4, 3.2.5): while none waits and fewer than two trials run, the oldest first. */
 async function send(t: Tick, issues: IssueClient): Promise<void> {
   const quest = t.quest!
+  // A proposal file that does not read could be a waiting proposal or a running trial, hidden from the counts below: nothing new is
+  // sent while one does not read (the rule the propose step keeps; the follow-ups after #549). Answers are still read.
+  if (questUnreadable(quest, 'proposals', true)) {
+    if (quest.proposals.some((p) => p.state === 'checked')) t.notes.push('issues: nothing new is sent while a proposal file does not read')
+    return
+  }
   const ordered = [...quest.proposals].filter((p) => p.state === 'checked').sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   for (const p of ordered) {
     if (quest.proposals.some((q) => q.state === 'waiting')) return

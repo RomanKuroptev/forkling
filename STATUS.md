@@ -2,12 +2,13 @@
 
 Read this first. Update it before every commit and before you stop.
 
-## v5 build on 13 December
+## v5 build on 13 December (evening)
 
-- **Merged:** the budget journal (#560, #563), the act queue and its fixes (#530, #562), the fact check (#545), the address check (#519), the general reader (#523), lane F's fixes (#556, #561), the wall pattern (#546, Roman's yes on 13 December).
-- **Open:** the issue client (#554), the proposal queue (#542), trials, field notes and hints (#547, #548, #549; fixes pushed, second review not done), the purpose (#550; Roman's wording of 13 December, then a safety review and a simulated week), search and wander with a query (#534, #537), site mockups (#510, waits for Roman).
-- **Not started:** wiring the journal and the money reads into the tick (lane B, after #554); the site (lane D); the dry runs and the two real test runs (lane H). The release and the fresh start need Roman's go.
-- **#561 is a fix to the live engine** (build results booked again after 100 of them). It is on `main` and not released; the fault would start in January, so it needs a patch release before then if v5 is not out.
+- **Merged, all behind `v5.on`:** the open web (address check, reader, search, wander: #519, #523, #534, #537, #567 to #570); the issue client (#554); the fact check (#545); the proposal queue (#542, #575); trials (#547); field notes and their second reader (#548); hints (#549); the act queue and act bodies (#530, #562, #565); the budget journal and its wiring into the tick (#560, #563, #571).
+- **Merged, in the live engine and not released:** build results booked again after 100 (#561; would start in January), model text in commit messages made inert (#572), souvenir quotes never cut a number (#573), the wall pattern (#546), `*.tmp` never committed (#566), `erasableSyntaxOnly` (#574). These want a v0.19.5 patch release.
+- **Open:** powers and the act queue's date backstop (#576, one fix after its safety check); lane B's follow-ups (#578); the purpose (#550: Roman's wording of 13 December, up to date with main, waits for a simulated week with real calls, which needs Roman's go on the amount: 3 days capped at $1 and 7 days capped at $3); fast-forward runs that wait out real host gaps on a fake web (lane F); the site mockups (#510, waits for Roman).
+- **Not started:** the act queue wired into the loop (after #576); the site (lane D, after the mockups); the dry runs and the two real test runs (lane H). The release and the fresh start need Roman's go.
+- **To explain before the simulated week:** the v5 dry run fails two rows (no map of ways on day 1; no logbook entry on days 1 to 3).
 - The rules settled since 8 December are in [`docs/spec/v5/decided.md`](docs/spec/v5/decided.md) section 17, with the list of what must be true before `v5.on` is set.
 
 ## The rethink (started 6 December, Roman's ask)
