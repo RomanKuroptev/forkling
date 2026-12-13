@@ -904,3 +904,13 @@ describe('dropped around the review (the fourth review of #547)', () => {
   })
 })
 
+
+describe('a quest file that does not read, in the health summary (the fourth review of #549)', () => {
+  it('the whole tick puts it in mind/health.json for Roman', async () => {
+    put(proposal())
+    writeFileSync(join(dir, 'proposals/old-draft.md'), '---\nid: "old-draft"\n---\n')
+    await runTick(dir, deps('2026-12-10T13:00:00Z', memoryIssues().client))
+    const health = JSON.parse(readFileSync(join(dir, 'mind/health.json'), 'utf8'))
+    expect(health.warnings).toContain('a quest file does not read: proposals/old-draft.md')
+  })
+})

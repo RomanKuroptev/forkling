@@ -29,6 +29,8 @@ export interface HealthContext {
   week?: { steps: readonly { verb: string; at: string }[]; builds: { total: number; failed: number } }
   /** Files in `requests/` that do not fit, by name: a request Roman edited by hand that Merge and the site can no longer read. */
   badRequests?: readonly string[]
+  /** Spec v5: quest files that did not read this tick (`QuestState.unreadable`): Merge cannot fix one, Roman has to look. */
+  badQuestFiles?: readonly string[]
   /** The places, requests and steps of the last days, for the place nudges (spec 12.3). `dayOf` gives the forkling's own day. */
   placeNudges?: { places: readonly PlaceNudgeLike[]; requests: readonly PlaceNudgeRequest[]; steps: readonly PlaceNudgeStep[]; dayOf?: (iso: string) => string }
 }
@@ -155,6 +157,7 @@ export function buildHealth(prev: Health | null, line: TickLine, ctx: HealthCont
   if (w7Warning) warnings.push(w7Warning)
   if (ctx.week) warnings.push(...weeklyHealthWarnings({ steps: ctx.week.steps, nowMs: ctx.nowMs, wakeMoods: (mind.wakeMoods ?? []).map((m) => m.mood), builds: ctx.week.builds }))
   if (ctx.badRequests && ctx.badRequests.length > 0) warnings.push(clipWarning(`a request file does not fit and is not read: ${ctx.badRequests.join(', ')}`))
+  if (ctx.badQuestFiles && ctx.badQuestFiles.length > 0) warnings.push(clipWarning(`a quest file does not read: ${[...ctx.badQuestFiles].sort().join(', ')}`))
   if (openBuild && openBuild.ageHours > WARN_BUILD_HOURS) warnings.push(`build ${openBuild.id} has been open for ${openBuild.ageHours} hours`)
 
   return {
