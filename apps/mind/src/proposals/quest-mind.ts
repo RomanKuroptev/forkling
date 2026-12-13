@@ -1,6 +1,7 @@
 import { QuestMindState, type QuestTry } from '@forkling/schema'
 import type { Tick } from '../tick/context.ts'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { renameOver } from './rename.ts'
 import { dirname, join } from 'node:path'
 import { localDate } from '@forkling/sim'
 
@@ -115,11 +116,18 @@ export function writeQuestNow(t: Pick<Tick, 'mind' | 'dir' | 'deps' | 'config'>)
   let done = false
   try {
     writeFileSync(tmp, text)
-    renameSync(tmp, full)
+    renameOver(tmp, full)
     done = true
   } finally {
     if (!done) rmSync(tmp, { force: true })
   }
+}
+
+/** `clearTry`, written to disk at once through `writeQuestNow` (quest only), so a usable answer is never followed by a wait after a crash. */
+export function clearQuestTry(t: Pick<Tick, 'mind' | 'dir' | 'deps' | 'config'>, key: string): void {
+  if (!questMind(t).tries[key]) return
+  clearTry(t, key)
+  writeQuestNow(t)
 }
 
 /** Ends a round of tries under `key`: its total starts again, but the day's count and the wait stay, so a revision buys no extra try. */

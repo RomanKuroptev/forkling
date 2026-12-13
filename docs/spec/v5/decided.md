@@ -282,3 +282,24 @@ More answers from the coordinator. They bind every lane.
 11. **Address pinning is the default** on the open path; the unpinned path is a test-only option.
 12. **Walls get a faint surface pattern,** so a wall seen close up still reads as a wall; the camera does not push back. It changes today's world too, so Roman sees pictures first.
 13. **Lanes add their own optional, additive schema fields** now that lane S is finished, each with a schema test.
+
+## 17. Settled during the build, 9 to 13 December
+
+More answers from the coordinator after the safety reviews, and Roman's on 13 December. They bind every lane.
+
+1. **Over any robots cap, the host is not read.** Nothing is cut or approximated: a robots file over 500 KiB, a body over 2 MB, a pattern over 2 KiB, more than 5,000 rules, more than 128 KiB of pattern characters, more than 100 kept groups, a piece after `*` over 250 characters, or more than 500 star rules. An address over 8 KiB is refused. The plain failure is "the robots file of <host> is too big to read safely".
+2. **An issue body is built from parts** (`bodyOf`): `text` (plain text, never markdown: every ASCII punctuation mark escaped, invisible characters shown, `@`, `#`, `GH-` and `github.com/` broken), `code` (fenced, raw) and `fixed` (markdown written by code from a small set of characters, never model or web text).
+3. **Only an issue the repo's owner account wrote is adopted.** `readIssue` gives the author; issues are found by their hidden marker (`findByMarker`), never by title.
+4. **An act's issue carries the hash line** written by code; the hash is computed again from disk before a send. Opening an act's issue is tried at most 3 times, 24 hours apart.
+5. **Code computes a proposal's outcome.** A proposal that passes code's check always goes to Roman, with the second reader's objections listed. It comes back to Merge only when the main quote is not found or cannot be read after a retry, the main claim is not a plain yes, or a rule closed for good is broken.
+6. **Merge's copy of the first closed rule has no examples:** "No first contact: nothing is sent to anyone who did not open a front door to it." The second reader keeps the spec's full text. Roman may restore the bracket.
+7. **Every v5 step writes its try to disk before the paid call,** its result at once, and "posted" at once. A write to `mind/state.json` in the middle of a tick replaces only `quest` (`writeQuestNow`). A failed paid call gets one try in 24 hours.
+8. **A quoted number is the whole number on the page:** separators, scale words and their short forms, `%` and ranges are checked, and a part of a longer number is not a match.
+9. **Trials:** the owner's `dropped` ends a trial and its powers at any poll. A review that can never be posted ends the trial after `endsOn` plus the no-answer days. The evidence line says "steps Merge marked for it".
+10. **Field notes:** a search snippet is not a source. The checker gets the held lines and is told the record supports only what happened in the quest, not facts about the world. At most 2 note tries a day.
+11. **A hint's answer is due in 72 hours.**
+12. **The budget journal (v5 only):** each paid call is appended to `brain/budget-journal.jsonl` as it is booked; a journal that is damaged or too long closes the guard; `brain/budget.json` is written before `mind/state.json`. The wiring rules are in `lanes/C.md`, the recovery steps in `docs/ops/budget-journal.md`.
+13. **The wall pattern, as Roman approved it from pictures on 13 December (#546):** seams 0.02 m wide every 1 m, 0.5 m lines that fade between 1.5 and 3 m from the eye, 0.6 strength on walls under 2.5 m wide, none on glass or glowing faces. It is not behind `v5.on`.
+14. **The purpose wording, as Roman chose it on 13 December:** more insistent (the goal needs to be achieved, a daily question, a new attempt each week), with honesty stated right after it. The text is `PURPOSE_LINES` in #550; it merges after its safety review and a simulated week.
+
+**Before `v5.on` is set anywhere:** the issue client (#554) merged and act bodies moved to `bodyOf`; the journal and `readMoney`/`syncLedger` wired into the tick by lane C's rules; address pinning as the default; `FORKLING_PUBLIC_ADDRESSES` set; a separate GitHub account for Merge before any real adapter; `PrivateTmp=yes` on the mind's systemd unit (a server change, Roman's go).

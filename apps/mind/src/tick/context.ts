@@ -31,7 +31,7 @@ import type {
   WorkMeta,
 } from '@forkling/schema'
 import type { BodyWorld, MoodEvent, Trigger, sleepWindow, startPlayback } from '@forkling/sim'
-import type { ModelId, Money, rollLedger } from '../budget.ts'
+import type { BudgetJournal, ModelId, Money, rollLedger } from '../budget.ts'
 import type { Decision } from '../decision.ts'
 import type { WorkChecker } from '../builds/browser-check.ts'
 import type { Sandbox } from '../builds/sandbox-run.ts'
@@ -166,6 +166,11 @@ export interface Tick {
   asleep: boolean
   window: ReturnType<typeof sleepWindow>
   budget: ReturnType<typeof rollLedger>
+  /**
+   * Under v5 (not in a dry run): where each paid call is appended the moment it is booked (`recordJournaled`, lane C's rule 2). Null
+   * with v5 off, so every booking is exactly `recordCall`. Named `budgetJournal` because `journal` is the day's journal page.
+   */
+  budgetJournal: BudgetJournal | null
   /** Money Roman has added (spec v4 5.3): the guards read `effectiveCapUsd(budget, credits)`, never `budget.capUsd` alone. */
   credits: Money
 
@@ -281,6 +286,8 @@ export interface Tick {
   pendingPropose: { step: PlanStep; index: number } | null
   /** Spec v5: files the v5 steps changed, written with the rest of the world (never in a dry run). */
   v5Writes: V5Write[]
+  /** Spec v5: a reply step on `hint:<id>` that landed (decided 4.3.3), answered by `hintReplyStep`. */
+  pendingHint: { step: PlanStep; index: number } | null
   /** Paths a v5 step already wrote to disk mid-tick (`writeV5Now`): `writeV5` still reports them as written. */
   v5Now?: Set<string>
 }

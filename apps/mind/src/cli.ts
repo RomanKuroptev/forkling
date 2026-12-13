@@ -6,6 +6,7 @@ import { withCreditGate } from './credit.ts'
 import { anthropicClient } from './llm.ts'
 import { loadSpecies } from './species.ts'
 import { runTick } from './tick.ts'
+import { inertCommitText } from './tick/git.ts'
 
 const USAGE = `usage: pnpm mind:local [--world <dir>] [--now <ISO time>] [--dry-run] [--no-llm]
 
@@ -59,7 +60,7 @@ async function main(): Promise<void> {
 
   const spent = result.calls.reduce((sum, c) => sum + c.usd, 0)
   if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `changed=${result.changed}\nlogged=${result.logged}\nsummary=${result.summary.replace(/[\r\n]+/g, ' ')}\n`)
+    appendFileSync(process.env.GITHUB_OUTPUT, `changed=${result.changed}\nlogged=${result.logged}\nsummary=${inertCommitText(result.summary)}\n`)
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
     const rows = result.calls.map((c) => `| ${c.kind} | ${c.model} | ${c.input} | ${c.cacheRead} | ${c.cacheWrite} | ${c.output} | $${c.usd.toFixed(5)} |`)

@@ -12,12 +12,14 @@ import {
   FAILED_SEARCH_USAGE,
   MAX_BLOCKED_DOMAINS,
   plainSearch,
+  privateQuery,
   resetSearchOff,
   resultOf,
   runSearch,
   searchBlockedDomains,
   searchDate,
   searchesLeft,
+  searchItem,
   SEARCHES_PER_DAY,
   searchOffToday,
   searchUser,
@@ -93,6 +95,47 @@ describe('the real search source', () => {
 
   it('says search is off when the client cannot search', async () => {
     await expect(createSearchSource({ llm: {} as LlmClient })('x')).rejects.toBeInstanceOf(SearchOffError)
+  })
+})
+
+describe('a private query', () => {
+  it("is one with a known visitor's name as whole words, or a key-like word", () => {
+    expect(privateQuery('what Adele likes', ['Adele'])).toBe('visitor')
+    expect(privateQuery('adelestrand pigments', ['Adele'])).toBeNull()
+    // Names under 4 letters are not matched.
+    expect(privateQuery('what Ada likes', ['Ada'])).toBeNull()
+    expect(privateQuery('token "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"', [])).toBe('key')
+    expect(privateQuery('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc', [])).toBe('key')
+    expect(privateQuery('natural pigments from iron oxide', [])).toBeNull()
+  })
+
+  it('compares names without case, diacritics or spacing', () => {
+    expect(privateQuery('what zoë likes', ['Zoe Ann'])).toBeNull()
+    expect(privateQuery('what zoe ann likes', ['Zoë  Ann'])).toBe('visitor')
+    expect(privateQuery('what ZOEANN likes', ['Zoë Ann'])).toBe('visitor')
+    expect(privateQuery('songs by Björk', ['Bjork'])).toBe('visitor')
+  })
+
+  it('makes no call, writes nothing and does not repeat the query in its plain line', async () => {
+    const source = fake([])
+    const got = await runSearch({ dir, now: NOW, query: 'what Adele likes', source, visitorNames: ['Adele'] })
+    expect(got).toEqual({ kind: 'private', query: 'what Adele likes', why: 'visitor' })
+    expect(plainSearch(got)).toBe('did not search: the query had the name of a visitor I know in it')
+    const key = await runSearch({ dir, now: NOW, query: 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', source })
+    expect(plainSearch(key)).toBe('did not search: the query had something like a key in it')
+    expect(source).not.toHaveBeenCalled()
+    expect(readSearchDay(dir, DAY)).toBeNull()
+  })
+
+  it('is checked before the news rule, so a private query with a news word is not repeated either', async () => {
+    const got = await runSearch({ dir, now: NOW, query: 'Adele election', source: fake([]), visitorNames: ['Adele'] })
+    expect(got.kind).toBe('private')
+  })
+
+  it('cleans zero-width, tag and annotation characters, and refuses a query empty after cleaning', async () => {
+    const tag = String.fromCodePoint(0xe0041)
+    expect(searchUser(`och​re⁠ pig﻿ment￹s${tag}`)).toBe('<data kind="search-query">\noch re pig ment s\n</data>')
+    expect(await run(`​‌${tag}`, fake([]))).toMatchObject({ kind: 'bad-query' })
   })
 })
 
@@ -181,12 +224,24 @@ describe('one search for a wander step', () => {
     expect(source).not.toHaveBeenCalled()
   })
 
-  it('takes an unreadable day file as the day used, never a crash', async () => {
+  it('takes an unreadable day file as no count, so no search, never a crash', async () => {
     mkdirSync(join(dir, 'mind/searches'), { recursive: true })
     writeFileSync(join(dir, `mind/searches/${DAY}.json`), '{ not json')
     const source = fake([])
-    expect(await run('pigments', source)).toEqual({ kind: 'limit', query: 'pigments' })
+    const got = await run('pigments', source)
+    expect(got).toEqual({ kind: 'uncounted', query: 'pigments' })
+    expect(plainSearch(got)).toBe('could not keep count of searches today, so I did not search')
     expect(searchesLeft(dir, NOW)).toBe(0)
+    expect(source).not.toHaveBeenCalled()
+  })
+
+  it('fails closed: an attempt that cannot be written before the call makes no search', async () => {
+    // The day file reads fine (there is none yet), but its temporary file cannot be written: a directory sits in its place.
+    mkdirSync(join(dir, `mind/searches/${DAY}.json.tmp`), { recursive: true })
+    const source = fake([r('https://example.org/a')])
+    const got = await run('pigments', source)
+    expect(got).toEqual({ kind: 'uncounted', query: 'pigments' })
+    expect(plainSearch(got)).toBe('could not keep count of searches today, so I did not search')
     expect(source).not.toHaveBeenCalled()
   })
 
@@ -209,7 +264,7 @@ describe('one search for a wander step', () => {
     const got = await run('pigments', async () => {
       throw new Error('socket hang up')
     })
-    expect(got).toEqual({ kind: 'failed', query: 'pigments', reason: 'the search call failed', usage: FAILED_SEARCH_USAGE })
+    expect(got).toEqual({ kind: 'failed', query: 'pigments', reason: 'search failed', usage: FAILED_SEARCH_USAGE })
     expect(FAILED_SEARCH_USAGE.searches).toBe(1)
     expect(readSearchDay(dir, DAY)?.searches).toHaveLength(1)
   })
@@ -224,8 +279,37 @@ describe('one search for a wander step', () => {
     expect(JSON.parse(readFileSync(join(dir, `mind/searches/${DAY}.json`), 'utf8')).searches).toHaveLength(1)
   })
 
+  it('books the larger of the real usage and the worst case when the results could not be stored', async () => {
+    const big = { input: 50_000, cacheRead: 0, cacheWrite: 0, output: 100, searches: 1 }
+    const got = await run('pigments', async () => {
+      mkdirSync(join(dir, `mind/searches/${DAY}.json.tmp`), { recursive: true })
+      return { results: [r('https://example.org/a')], searches: 1, usage: big }
+    })
+    expect(got).toMatchObject({ kind: 'failed', usage: { input: 50_000, output: FAILED_SEARCH_USAGE.output, searches: 1 } })
+  })
+
+  it('leaves an attempt counted when search is off and the take-back cannot be written', async () => {
+    const got = await run('pigments', async () => {
+      mkdirSync(join(dir, `mind/searches/${DAY}.json.tmp`), { recursive: true })
+      throw new SearchOffError()
+    })
+    expect(got).toEqual({ kind: 'off', query: 'pigments' })
+    expect(JSON.parse(readFileSync(join(dir, `mind/searches/${DAY}.json`), 'utf8')).searches).toHaveLength(1)
+  })
+
   it('refuses an empty or over-long query', async () => {
     expect((await run('   ', fake([]))).kind).toBe('bad-query')
     expect((await run('x'.repeat(201), fake([]))).kind).toBe('bad-query')
+  })
+})
+
+describe('the results as an item for the read call', () => {
+  it('lists each result with its host and cited words, offers the results as its links, and is open-web data', () => {
+    const item = searchItem('ochre', [r('https://example.org/ochre', 'Ochre', 'Ochre is an earth pigment.'), r('https://example.net/red', 'Red')])
+    expect(item.title).toBe('Search results for "ochre"')
+    expect(item.text).toBe('1. Ochre (example.org)\n   "Ochre is an earth pigment."\n2. Red (example.net)')
+    expect(item.links).toEqual([{ title: 'Ochre', url: 'https://example.org/ochre' }, { title: 'Red', url: 'https://example.net/red' }])
+    expect(item.images).toEqual([])
+    expect(item.open).toBe(true)
   })
 })

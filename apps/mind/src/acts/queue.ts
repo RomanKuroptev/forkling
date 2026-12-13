@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Act, isRunningTrial, localDateIn, MindConfig, sendableOf, type Powers, type Proposal } from '@forkling/schema'
+import { bodyOf, bodyProblem, MAX_ISSUE_BODY, type BodyPart } from '../issues.ts'
 import { FORKLING_MARK, MERGE_WRITES, type IssueClient, type IssueLabel, type IssueState } from '../issues-types.ts'
 import { writeAct, writePowers } from '../tick/write.ts'
 import { readPowers, readProposals, readTools, V5_PATHS } from '../world.ts'
@@ -89,18 +90,10 @@ export function showInvisible(text: string): string {
   return out
 }
 
-/** A fenced block that its content cannot close: Merge's words and files are shown as code, so nothing in them is a mention or a link. */
-function fenced(content: string): string {
-  const shown = showInvisible(content)
-  const longest = Math.max(0, ...(shown.match(/`+/g) ?? []).map((r) => r.length))
-  const fence = '`'.repeat(Math.max(3, longest + 1))
-  return `${fence}text\n${shown}\n${fence}`
-}
-
 const SHOW_CHARS_PER_FILE = 20_000
 const SHOW_CHARS_TOTAL = 40_000
 /** GitHub takes 65,536 characters in an issue body; past this the act fails rather than show Roman less than what would be sent. */
-export const ISSUE_BODY_MAX = 60_000
+export const ISSUE_BODY_MAX = MAX_ISSUE_BODY
 
 /** Whether a file is shown in full in the issue: text, up to 20,000 characters, while the issue's 40,000 last. */
 function shownInline(files: readonly OutboxFile[]): Set<string> {
@@ -119,47 +112,48 @@ function shownInline(files: readonly OutboxFile[]): Set<string> {
 const blobUrl = (repoUrl: string, sha: string, actId: string, path: string) =>
   `${repoUrl.replace(/\/+$/, '')}/blob/${sha}/${[...V5_PATHS.outbox(actId).split('/'), ...path.split('/')].map(encodeURIComponent).join('/')}`
 
-/** A proposal's title on one line, with nothing Markdown could read as a mention, a link or a heading. */
-const plainTitle = (title: string) => showInvisible(title.replace(/\s+/g, ' ')).replace(/[\x00-\x1f\x7f`*_[\]<>@#!|\\]/g, '').replace(/ {2,}/g, ' ').trim()
-
 /** The code-written line that ties an issue to one act: the yes counts only on an issue whose body holds it (safety review of #530). */
 export const hashLine = (sha256: string) => `What would be sent has the sha256 \`${sha256}\`.`
 
 /** The start of an act issue's title: how an issue opened by a run that stopped before saving its number is found again. */
 export const actIssueTitle = (act: Pick<Act, 'id' | 'adapter' | 'proposal'>) => `Act ${act.id}: ${act.adapter} for the trial ${act.proposal}`
 
+/** A code-written line, posted as it is: only for lines with no text from Merge, a page or a person in them. */
+const fixed = (line: string): BodyPart => ({ fixed: line })
+/** Plain text, defanged by the client. */
+const text = (line: string): BodyPart => ({ text: line })
+/** Shown raw in a fence it cannot close, with every invisible character as `<U+XXXX>` first. */
+const code = (content: string): BodyPart => ({ code: showInvisible(content) })
+const blank = fixed('')
+
 /**
- * The act issue's body (spec v5 4.1.5, decided 5.3): exactly what would be sent, and its hash. Written by code; Merge's parts are fenced.
- * The first block says where a yes sends what. A file not shown in full is linked at the commit that holds it, and Roman is asked to open
- * it before answering.
+ * The act issue's body (spec v5 4.1.5, decided 5.3): exactly what would be sent, and its hash, built from parts by the issue client's
+ * `bodyOf`. Code-written lines are `fixed` or `text`; everything Merge, a page or a person wrote is in a `code` part, raw. The hash line is
+ * the first part, so it is line 3, where `issueShows` reads it. A file not shown in full is named with its address at the commit that
+ * holds it, and Roman is asked to open it before answering.
  */
 function issueBody(o: { act: Act; adapter: Adapter; title: string; files: readonly OutboxFile[]; withoutAsking: boolean; sha: string | null; repoUrl: string }): string {
   const { act, adapter, files } = o
-  // The hash line sits at a fixed place, right after the first line; `issueShows` reads only that line.
-  const lines: string[] = [MERGE_WRITES, '', hashLine(act.sha256), '']
+  const parts: BodyPart[] = [fixed(hashLine(act.sha256)), blank]
   const texts = act.targets.filter((t) => t.text !== null).length
-  lines.push(`A yes sends ${files.length} file${files.length === 1 ? '' : 's'}${texts > 0 ? ` and ${texts === 1 ? 'the text' : 'the texts'} below` : ''}${act.link ? ' and the link below' : ''} through the \`${adapter.id}\` adapter to:`)
-  lines.push(fenced(act.targets.map((t) => t.place).join('\n')))
-  lines.push('')
-  lines.push(`This is an act for my trial "${plainTitle(o.title)}" (\`${act.proposal}\`). The adapter: ${adapter.describe}`)
-  lines.push('')
-  lines.push(o.withoutAsking ? 'The yes for this adapter is switched off in `mind/config.json`, so this issue is the record: it is sent now.' : 'Label `yes` to send exactly this, or `no`. If anything in the outbox changes, this act fails and a new one needs its own yes.')
-  lines.push('', '### Places')
-  act.targets.forEach((t, i) => lines.push('', `Place ${i + 1}:`, fenced(`place: ${t.place}\n\n${t.text ?? '(no text)'}`)))
-  lines.push('', '### Link', '', fenced(act.link ?? '(none)'))
-  lines.push('', '### Files')
-  if (files.length === 0) lines.push('', '(none)')
+  parts.push(text(`A yes sends ${files.length} file${files.length === 1 ? '' : 's'}${texts > 0 ? ` and ${texts === 1 ? 'the text' : 'the texts'} below` : ''}${act.link ? ' and the link below' : ''} through the adapter ${adapter.id} to:`))
+  parts.push(code(act.targets.map((t) => t.place).join('\n')))
+  parts.push(blank, text(`This is an act for my trial ${act.proposal}, titled:`), code(o.title), text('The adapter:'), code(adapter.describe))
+  parts.push(blank)
+  parts.push(text(o.withoutAsking ? 'The yes for this adapter is switched off in mind/config.json, so this issue is the record: it is sent now.' : 'Label yes to send exactly this, or no. If anything in the outbox changes, this act fails and a new one needs its own yes.'))
+  parts.push(blank, fixed('### Places'))
+  act.targets.forEach((t, i) => parts.push(blank, fixed(`Place ${i + 1}:`), code(`place: ${t.place}\n\n${t.text ?? '(no text)'}`)))
+  parts.push(blank, fixed('### Link'), blank, code(act.link ?? '(none)'))
+  parts.push(blank, fixed('### Files'))
+  if (files.length === 0) parts.push(blank, text('(none)'))
   const inline = shownInline(files)
   for (const f of files) {
-    lines.push('', fenced(`${f.path}\n${f.bytes.length} bytes`))
-    if (inline.has(f.path)) lines.push(fenced(asText(f.bytes)!))
-    else lines.push(`Too big to show here: [open it before you answer](${blobUrl(o.repoUrl, o.sha ?? '', act.id, f.path)}). The sha256 above covers it.`)
+    parts.push(blank, code(`${f.path}\n${f.bytes.length} bytes`))
+    if (inline.has(f.path)) parts.push(code(asText(f.bytes)!))
+    else parts.push(text('Too big to show here. Open it before you answer; the sha256 above covers it:'), code(blobUrl(o.repoUrl, o.sha ?? '', act.id, f.path)))
   }
-  lines.push('', FORKLING_MARK)
-  return lines.join('\n')
+  return bodyOf(parts)
 }
-
-const say = (text: string) => `${MERGE_WRITES}\n\n${text}\n\n${FORKLING_MARK}`
 
 /** Roman's answer on an act issue: only labels the owner set count (decided 2.2). A `no` wins over a `yes`. Comments never count. */
 function answerOf(labels: readonly Pick<IssueLabel, 'name' | 'byOwner'>[]): 'yes' | 'no' | null {
@@ -269,8 +263,11 @@ function takeLock(path: string, nowMs: number): true | QueueBusy {
 
 /** An error that must end the run, not only this act's step: the commit of `sending` and lane H's crash hook. */
 class Stop extends Error {
-  constructor(readonly inner: unknown) {
+  // A plain field, not a parameter property: node runs this file with its types stripped and refuses those.
+  readonly inner: unknown
+  constructor(inner: unknown) {
     super('stop')
+    this.inner = inner
   }
 }
 
@@ -344,10 +341,10 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
     return a
   }
   /** A comment is the record, not a gate: a failed comment (GitHub down, the daily posting limit) never changes what was done. */
-  const tell = async (issue: number | null, text: string) => {
+  const tell = async (issue: number | null, message: string | BodyPart[]) => {
     if (issue === null) return
     try {
-      await d.issues.comment(issue, say(text))
+      await d.issues.comment(issue, bodyOf(typeof message === 'string' ? [text(message)] : message))
     } catch {
       // The act file already holds the outcome.
     }
@@ -451,6 +448,11 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
             save({ ...act, state: 'failed', reason: 'the act is too big to show on one issue' })
             return
           }
+          // The client would refuse it on every poll; the act fails once instead.
+          if (bodyProblem(body) !== null) {
+            save({ ...act, state: 'failed', reason: 'its issue body cannot be posted' })
+            return
+          }
           act = save({ ...act, openTries: [...opened, d.nowIso] })
           const { number } = await d.issues.openIssue({ kind: 'act', title: actIssueTitle(act), body })
           act = save({ ...act, issue: number })
@@ -541,7 +543,7 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
     }
     save({ ...act, state: 'sent', results: results.slice(0, 10) })
     if (askNow) updatePowers(dir, act, (n) => n + 1)
-    await tell(act.issue, `Sent.\n\n${fenced(results.map((r) => `${r.place}: ${r.address}`).join('\n') || '(no addresses)')}`)
+    await tell(act.issue, [text('Sent.'), blank, code(results.map((r) => `${r.place}: ${r.address}`).join('\n') || '(no addresses)')])
   }
 
   for (const act of readActs()) {

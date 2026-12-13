@@ -29,6 +29,8 @@ export interface HealthContext {
   week?: { steps: readonly { verb: string; at: string }[]; builds: { total: number; failed: number } }
   /** Files in `requests/` that do not fit, by name: a request Roman edited by hand that Merge and the site can no longer read. */
   badRequests?: readonly string[]
+  /** Spec v5: quest files that did not read this tick (`QuestState.unreadable`): Merge cannot fix one, Roman has to look. */
+  badQuestFiles?: readonly string[]
   /** The places, requests and steps of the last days, for the place nudges (spec 12.3). `dayOf` gives the forkling's own day. */
   placeNudges?: { places: readonly PlaceNudgeLike[]; requests: readonly PlaceNudgeRequest[]; steps: readonly PlaceNudgeStep[]; dayOf?: (iso: string) => string }
 }
@@ -131,13 +133,15 @@ export function buildHealth(prev: Health | null, line: TickLine, ctx: HealthCont
   const moneyIn = moneyInUsd(budget, ctx.credits)
   // Under v5 the month's money by kind is its own block, from `questSummary`, so health and now.json say the same (decided 10.1).
   const quest = ctx.credits && 'v5' in ctx.credits ? { quest: questMoney(ctx.credits, budget.month) } : {}
-  const spend = { monthUsd: budget.spentUsd, capUsd: effectiveCapUsd(budget, ctx.credits), paceUsd: paceUsd(budget, ctx.today, ctx.credits), ...(moneyIn > 0 ? { moneyInUsd: moneyIn } : {}), ...quest }
+  const spend = { monthUsd: budget.spentUsd, capUsd: effectiveCapUsd(budget, ctx.credits), paceUsd: paceUsd(budget, ctx.today, ctx.credits), ...(moneyIn > 0 ? { moneyInUsd: moneyIn } : {}), ...quest, ...(budget.journalProblem ? { journal: budget.journalProblem } : {}) }
   // The one that has waited longest: an object, or a coded project waiting for a person to read it.
   const waiting = [mind.openBuild, mind.openCode].filter((b) => b !== null).sort((a, b) => Date.parse(a.requestedAt) - Date.parse(b.requestedAt))[0]
   const openBuild = waiting ? { id: waiting.id, kind: waiting.kind, ageHours: Math.max(0, Math.round((ctx.nowMs - Date.parse(waiting.requestedAt)) / 3_600_000)) } : null
 
   const warnings: string[] = []
   // The account's credit is out (Roman, 21 Nov): the first warning, since nothing else works until it is topped up.
+  // From the tick's folded ledger, not brain/budget.json on disk (lane C's rule 9).
+  if (budget.journalProblem) warnings.push(`budget journal ${budget.journalProblem}: no model calls until brain/budget-journal.jsonl is looked at (docs/ops/budget-journal.md)`)
   if (mind.credit) warnings.push(creditWarning(mind.credit))
   if (ctx.pushFailing) warnings.push('push failing')
   if (idleMinutes > WARN_MINUTES) warnings.push(`no step in progress for ${idleMinutes} minutes while awake`)
@@ -155,6 +159,7 @@ export function buildHealth(prev: Health | null, line: TickLine, ctx: HealthCont
   if (w7Warning) warnings.push(w7Warning)
   if (ctx.week) warnings.push(...weeklyHealthWarnings({ steps: ctx.week.steps, nowMs: ctx.nowMs, wakeMoods: (mind.wakeMoods ?? []).map((m) => m.mood), builds: ctx.week.builds }))
   if (ctx.badRequests && ctx.badRequests.length > 0) warnings.push(clipWarning(`a request file does not fit and is not read: ${ctx.badRequests.join(', ')}`))
+  if (ctx.badQuestFiles && ctx.badQuestFiles.length > 0) warnings.push(clipWarning(`a quest file does not read: ${[...ctx.badQuestFiles].sort().join(', ')}`))
   if (openBuild && openBuild.ageHours > WARN_BUILD_HOURS) warnings.push(`build ${openBuild.id} has been open for ${openBuild.ageHours} hours`)
 
   return {

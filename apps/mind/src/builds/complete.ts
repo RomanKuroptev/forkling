@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BudgetLedger, type BudgetCall } from '@forkling/schema'
+import type { BudgetCall } from '@forkling/schema'
 import { readMoney } from '../credits.ts'
-import { canSpend, guardLedger, costUsd, estimateCallUsd, estimateTokens, MAX_PROMPT_TOKENS, monthOf, recordCall, rollLedger } from '../budget.ts'
+import { canSpend, guardLedger, costUsd, estimateCallUsd, estimateTokens, MAX_PROMPT_TOKENS, monthOf, readBudgetNow, recordCall } from '../budget.ts'
 import { effortFor, stopFailure, thinkingFor, type LlmClient, type LlmResult } from '../llm.ts'
 import { buildSystem } from '../prompts.ts'
 import { DEFAULT_SEED } from '../seed.ts'
@@ -27,9 +27,9 @@ export function createWorkerComplete(o: { dir: string; llm: LlmClient; nowMs: nu
   const page = existsSync(join(o.dir, 'self/page.md')) ? readFileSync(join(o.dir, 'self/page.md'), 'utf8') : ''
   const system = buildSystem({ seed, page })
   const timezone = (readJson(o.dir, 'forkling.json') as { timezone?: string } | null)?.timezone ?? 'Europe/Stockholm'
-  const stored = BudgetLedger.safeParse(readJson(o.dir, 'brain/budget.json'))
-  // The guard reads the effective cap (spec v4 5.3): the ledger here is read-only, so its cap may carry this month's credits.
-  let ledger = guardLedger(rollLedger(stored.success ? stored.data : BudgetLedger.parse({ month: monthOf(timezone, o.nowMs) }), monthOf(timezone, o.nowMs)), readMoney(o.dir))
+  // The guard reads the effective cap (spec v4 5.3): the ledger here is read-only, so its cap may carry this month's credits. It is
+  // brain/budget.json with the budget journal folded in (lane C's rule 8).
+  let ledger = guardLedger(readBudgetNow(o.dir, monthOf(timezone, o.nowMs), timezone), readMoney(o.dir))
   const calls: BudgetCall[] = []
 
   const complete: Complete = async (kind, model, user, schema, maxTokens) => {

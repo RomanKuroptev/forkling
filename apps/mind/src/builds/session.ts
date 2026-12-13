@@ -7,7 +7,7 @@ import { cutAtWord } from '@forkling/sim'
 import { canSpend, costUsd, estimateCallUsd, estimateTokens, MAX_PROMPT_TOKENS, sessionPoints, type ModelId, type Usage } from '../budget.ts'
 import { IMAGE_TOKENS } from '../llm.ts'
 import { buildSessionSystem, buildSessionUser } from '../prompts/session.ts'
-import type { GitRunner } from '../tick/git.ts'
+import { inertCommitText, type GitRunner } from '../tick/git.ts'
 import { checkWrite, listProjectFiles, resolveProjectPath } from './project-files.ts'
 import { addSession, endProject, projectDir, writeProject } from './projects.ts'
 import { withPolicy } from './sandbox.ts'
@@ -472,5 +472,5 @@ export async function commitSession(git: GitRunner, id: string, caption: string)
   const path = `projects/${id}`
   if ((await git(['add', '-A', '--', path])).code !== 0) return false
   if ((await git(['diff', '--cached', '--quiet', '--', path])).code === 0) return false
-  return (await git(['commit', '-q', '-m', `project: ${id}: ${caption.slice(0, 72)}`, '--', path])).code === 0
+  return (await git(['commit', '-q', '-m', `project: ${id}: ${inertCommitText(caption.slice(0, 72))}`, '--', path])).code === 0
 }

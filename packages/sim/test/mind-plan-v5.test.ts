@@ -139,9 +139,9 @@ describe("Roman's hints (decided 4.3)", () => {
     expect(reasons([wander(), reply('hint:7'), rest()], ctx({ hints }))).toEqual([expect.stringContaining('there is no waiting hint "hint:7"')])
     expect(reasons([wander(), reply('hint:42'), rest()], ctx())).toEqual([expect.stringContaining('there is no waiting hint')])
   })
-  it('a hint that waited 48 hours must be in the plan', () => {
+  it('a hint that waited 72 hours must be in the plan', () => {
     const overdue = { waiting: new Set(['hint:42']), overdue: new Set(['hint:42']) }
-    expect(reasons([wander(), rest(), wander({ target: 'tides' })], ctx({ hints: overdue }))).toEqual([expect.stringContaining('"hint:42" has waited 48 hours')])
+    expect(reasons([wander(), rest(), wander({ target: 'tides' })], ctx({ hints: overdue }))).toEqual([expect.stringContaining('"hint:42" has waited 72 hours')])
     expect(reasons([wander(), reply('hint:42'), rest()], ctx({ hints: overdue }))).toEqual([])
   })
 })

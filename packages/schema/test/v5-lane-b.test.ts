@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatProposal, MindState, parseProposal, Proposal, ProposalCheck, QuestMindState } from '../src/index.ts'
+import { formatProposal, MindState, parseProposal, Proposal, ProposalCheck, QuestMindState, StreamEntry } from '../src/index.ts'
 
 const base = {
   id: 'enter-the-jam',
@@ -41,5 +41,16 @@ describe("lane B's schema additions (optional and additive)", () => {
     const full = MindState.parse({ quest: { polls: { queue: '2026-12-10T12:00:00Z' }, fetches: { day: '2026-12-10', count: 3 }, tries: { 'factcheck:enter-the-jam': { day: '2026-12-10', today: 1, total: 1, lastAt: '2026-12-10T12:00:00Z' } } } })
     expect(full.quest?.tries['factcheck:enter-the-jam']).toMatchObject({ total: 1, nextAt: null })
     expect(() => QuestMindState.parse({ tries: Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`k${i}`, { day: '2026-12-10', today: 1, total: 1, lastAt: '2026-12-10T12:00:00Z' }])) })).toThrow()
+  })
+})
+
+describe('StreamEntry.proposal', () => {
+  const entry = { id: '2026-12-20#1', at: '2026-12-20T10:00:00Z', kind: 'step', verb: 'build', text: 'Started build.' }
+  it('is optional, so entries from before v5 parse unchanged', () => {
+    expect(StreamEntry.parse(entry)).not.toHaveProperty('proposal')
+  })
+  it('holds a proposal id, and nothing else', () => {
+    expect(StreamEntry.parse({ ...entry, proposal: 'pocket-jam-entry' }).proposal).toBe('pocket-jam-entry')
+    for (const bad of ['Pocket', '-x', 'a'.repeat(49), 'a b', '../x']) expect(StreamEntry.safeParse({ ...entry, proposal: bad }).success).toBe(false)
   })
 })

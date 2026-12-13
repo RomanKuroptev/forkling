@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bodyMarker, bodyOf, bodyProblem, createIssueClient, defangPosted, isMarkedBody, localMidnight, markedBody, MAX_ISSUE_BODY, ownerComments, ownerLabels, POST_LIMITS, PostingLimitReached, showInvisible } from '../src/issues.ts'
+import { bodyMarker, bodyOf, bodyProblem, createIssueClient, defangPosted, IssueGone, isMarkedBody, localMidnight, markedBody, MAX_ISSUE_BODY, ownerComments, ownerLabels, POST_LIMITS, PostingLimitReached, showInvisible } from '../src/issues.ts'
 import { FORKLING_MARK, MERGE_WRITES, type IssueState } from '../src/issues-types.ts'
 
 const TOKEN = 'ghp_secret123'
@@ -76,9 +76,27 @@ describe('the issue client', () => {
     expect(sent.title).not.toMatch(/@[a-z]/)
     for (const call of gh.calls) {
       expect(call.auth).toBe(`Bearer ${TOKEN}`)
-      expect(call.redirect).toBe('error')
+      // 'manual': a redirect is never followed; it arrives as its own status (the second review of #542).
+      expect(call.redirect).toBe('manual')
       expect(call.url).not.toContain(TOKEN)
     }
+  })
+
+  it('an issue that answers 404, 410 or a redirect while the repo reads is gone; a 5xx, or a repo that does not read, is not', async () => {
+    const repo = { [`GET ${base}`]: () => ({ json: { full_name: 'Owner/merge' } }) }
+    for (const status of [301, 404, 410]) {
+      const { client: c } = client({ ...repo, [`GET ${base}/issues/7`]: () => ({ status, json: { message: 'gone' } }) })
+      const e = await c.readIssue(7).catch((x: unknown) => x)
+      expect(e).toBeInstanceOf(IssueGone)
+      expect(e).toMatchObject({ number: 7, status })
+    }
+    const { client: c502 } = client({ ...repo, [`GET ${base}/issues/7`]: () => ({ status: 502, json: { message: 'bad gateway' } }) })
+    const e502 = await c502.readIssue(7).catch((x: unknown) => x)
+    expect(e502).not.toBeInstanceOf(IssueGone)
+    expect(String(e502)).toContain('GitHub answered 502')
+    // The repo itself answers 404 (a lost token, a renamed repo): a failure to read, never a gone issue.
+    const { client: lost } = client({})
+    expect(await lost.readIssue(7).catch((x: unknown) => x)).not.toBeInstanceOf(IssueGone)
   })
 
   it('refuses a body without the marks, and one that is too long, before any request', async () => {
@@ -93,6 +111,24 @@ describe('the issue client', () => {
     const { gh, client: c } = client({ [`PUT ${base}/issues/7/lock`]: () => ({ status: 204 }) })
     await c.lockIssue(7)
     expect(gh.calls[0]).toMatchObject({ method: 'PUT', body: '' })
+  })
+
+  it('says who closed a closed issue (its newest closed event), compared with the owner like a label', async () => {
+    const read = (state: string, events: unknown[]) =>
+      client({
+        [`GET ${base}/issues/7`]: () => ({ json: ghIssue(7, { state, labels: [] }) }),
+        [`GET ${base}/issues/7/events`]: () => ({ json: events }),
+        [`GET ${base}/issues/7/comments`]: () => ({ json: [] }),
+      }).client.readIssue(7)
+    const closed = (login: string, at: string) => ({ event: 'closed', actor: { login }, created_at: at })
+    expect((await read('closed', [closed('someone', '2026-12-08T09:00:00Z'), { event: 'reopened', actor: { login: 'someone' }, created_at: '2026-12-08T09:30:00Z' }, closed('OWNER', '2026-12-08T10:00:00Z')])).closedBy).toEqual({ by: 'OWNER', byOwner: true, at: '2026-12-08T10:00:00Z' })
+    expect((await read('closed', [closed('Owner', '2026-12-08T09:00:00Z'), closed('someone', '2026-12-08T10:00:00Z')])).closedBy).toMatchObject({ by: 'someone', byOwner: false })
+    expect((await read('open', [closed('Owner', '2026-12-08T09:00:00Z')])).closedBy).toBeUndefined()
+    // A close made by a commit ("closes #7" in a message the server pushed as the owner's account) is never Roman's, and as the newest
+    // close it stands: an older close of Roman's never counts in its place (the queue follow-ups after #542).
+    const byCommit = { ...closed('Owner', '2026-12-08T11:00:00Z'), commit_id: 'abc123' }
+    expect((await read('closed', [byCommit])).closedBy).toEqual({ by: 'a commit', byOwner: false, at: '2026-12-08T11:00:00Z' })
+    expect((await read('closed', [closed('Owner', '2026-12-08T09:00:00Z'), { event: 'reopened', actor: { login: 'Owner' }, created_at: '2026-12-08T09:30:00Z' }, byCommit])).closedBy).toMatchObject({ by: 'a commit', byOwner: false })
   })
 
   it('reads labels by replaying their events in order, and comments with their association', async () => {

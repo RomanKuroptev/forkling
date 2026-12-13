@@ -37,9 +37,9 @@ export function mapDue(ways: WaysMap | null, proposals: readonly Proposal[]): bo
  * issue queue keeps on the proposal; a proposal with none has had no comment.
  */
 export function romanCommented(p: Proposal): boolean {
-  const comments = (p as Proposal & { comments?: readonly { at: string }[] }).comments ?? []
+  // `at` is when the comment was made, never when it was edited (the review of #542).
   const sent = p.sentAt ? Date.parse(p.sentAt) : null
-  return comments.some((c) => sent === null || Date.parse(c.at) > sent)
+  return (p.comments ?? []).some((c) => sent === null || Date.parse(c.at) > sent)
 }
 
 /** A recent step, as `mind/state.json` keeps them. */
@@ -88,13 +88,17 @@ export function fieldNotesContext(input: { notes: readonly FieldNote[]; proposal
   }
 }
 
-/** What the plan check needs about hints (decided 4.3.3): passed on and unanswered, and those waiting 48 hours or more. */
-export function hintsContext(hints: Hints, nowMs: number): HintsContext {
+/**
+ * What the plan check needs about hints (decided 4.3.3): passed on and unanswered, and those waiting `HINT_LIMITS.dueHours` or more.
+ * A hint whose reply tries are spent (`spent`) is never overdue: the plan check stops asking for a reply Merge can no longer make
+ * (the third review of #549).
+ */
+export function hintsContext(hints: Hints, nowMs: number, spent: (id: number) => boolean = () => false): HintsContext {
   const waiting = hints.filter((h) => h.passedAt !== null && h.answer === null)
   const target = (id: number) => `hint:${id}`
   return {
     waiting: new Set(waiting.map((h) => target(h.id))),
-    overdue: new Set(waiting.filter((h) => nowMs - Date.parse(h.passedAt!) >= HINT_LIMITS.dueHours * HOUR_MS).map((h) => target(h.id))),
+    overdue: new Set(waiting.filter((h) => !spent(h.id) && nowMs - Date.parse(h.passedAt!) >= HINT_LIMITS.dueHours * HOUR_MS).map((h) => target(h.id))),
   }
 }
 
@@ -123,8 +127,10 @@ export function clockChange(p: Proposal, nowMs: number): ClockChange | null {
   if (p.state === 'review') {
     const reviewed = p.history.filter((h) => h.state === 'review').at(-1)
     const due = reviewed ? Date.parse(reviewed.at) + limit : NaN
-    if (Number.isFinite(due) && nowMs >= due) {
-      const at = new Date(due).toISOString()
+    // A review with no review entry (or one whose time does not read) has no start to count from: it is due now (the fourth review
+    // of #547), so its powers never outlive a lost history.
+    if (!Number.isFinite(due) || nowMs >= due) {
+      const at = new Date(Number.isFinite(due) ? due : nowMs).toISOString()
       const reason = `no label ${PROPOSAL_LIMITS.noAnswerDays} days after the review, so the trial ended`
       return { proposal: { ...withHistory(p, at, 'ended', reason), endReason: reason }, reason }
     }
