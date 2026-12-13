@@ -22,20 +22,27 @@ const lastSegment = (url: string): string => {
  * has not seen starts nothing, and the step says so (`unseen`). An address that is not on the allowlist is refused before anything is
  * fetched. `known` says whether an address was read on an earlier trip, which counts as seen.
  */
-export function resolveStart(target: string, souvenirs: readonly KnownSouvenir[], seen: readonly SeenPage[] = [], known: (url: string) => boolean = () => false): Start {
+export function resolveStart(
+  target: string,
+  souvenirs: readonly KnownSouvenir[],
+  seen: readonly SeenPage[] = [],
+  known: (url: string) => boolean = () => false,
+  /** Whether an address may be read at all: the allowlist, or on the open web (v5) the open rule. */
+  readable: (url: string) => boolean = isReadable,
+): Start {
   const value = target.trim()
   if (!value) return { ok: false, reason: 'the step has no place to start from' }
   const souvenir = souvenirs.find((s) => s.id === value || `souvenirs/${s.id}` === value)
   if (souvenir) return { ok: true, kind: 'souvenir', value: souvenir.id, url: souvenir.url }
   if (/^https?:\/\//i.test(value)) {
-    if (!isReadable(value)) return { ok: false, reason: `${value} is not on the allowlist` }
+    if (!readable(value)) return { ok: false, reason: readable === isReadable ? `${value} is not on the allowlist` : `${value} may not be read` }
     if (seen.some((p) => p.url === value) || souvenirs.some((s) => s.url === value) || known(value)) return { ok: true, kind: 'feed', value, url: value }
     // An address it was never shown: the page of that title it has seen, if any, and never the address as written.
     const page = resolveTopic(lastSegment(value), seen)
-    if (page && isReadable(page.url)) return { ok: true, kind: 'feed', value, url: page.url }
+    if (page && readable(page.url)) return { ok: true, kind: 'feed', value, url: page.url }
     return { ok: false, unseen: true, reason: `I have not seen a page at ${value}` }
   }
   const page = resolveTopic(value, seen)
-  if (page && isReadable(page.url)) return { ok: true, kind: 'topic', value, url: page.url }
+  if (page && readable(page.url)) return { ok: true, kind: 'topic', value, url: page.url }
   return { ok: false, unseen: true, reason: `I have not seen a page called ${value}` }
 }

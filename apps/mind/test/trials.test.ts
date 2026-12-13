@@ -247,12 +247,23 @@ describe('the second review of #547', () => {
     expect(seen).toHaveLength(1)
   })
 
-  it('says "tomorrow" only while a try is left', async () => {
+  it('says "in 24 hours" only while a try is left', async () => {
     const seen: LlmRequest<unknown>[] = []
     const notes: string[] = []
     for (const day of ['12', '13', '14']) notes.push(...(await step(`2027-01-${day}T10:00:00Z`, refusing(seen))).notes)
     const said = notes.filter((n) => n.startsWith("trialreview") && n.includes("no usable answer"))
-    expect(said.slice(0, 2).every((n) => n.endsWith('tried again tomorrow'))).toBe(true)
+    expect(said.slice(0, 2).every((n) => n.endsWith('tried again in 24 hours'))).toBe(true)
     expect(said[2]).toMatch(/written from what the engine counted$/)
+  })
+
+  it('after a failed review call, makes no new call for 24 hours, also on the next local day (decided 16.6)', async () => {
+    const seen: LlmRequest<unknown>[] = []
+    await step('2027-01-12T10:00:00Z', refusing(seen))
+    expect(seen).toHaveLength(1)
+    await step('2027-01-12T16:00:00Z', refusing(seen))
+    await step('2027-01-13T09:00:00Z', refusing(seen))
+    expect(seen).toHaveLength(1)
+    await step('2027-01-13T10:01:00Z', refusing(seen))
+    expect(seen).toHaveLength(2)
   })
 })

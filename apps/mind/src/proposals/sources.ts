@@ -73,7 +73,9 @@ export function questSources(t: Pick<Tick, 'dir' | 'today' | 'tz' | 'nowMs' | 'n
       if (from === 'search') searches++
     }
     const source = known ?? { url, title, lines: [], from }
-    if (line && source.lines.length < MAX_LINES && !source.lines.includes(line)) source.lines.push(line)
+    // A search result's line is the search engine's words: it is kept only on an entry that came from search, never added to a
+    // souvenir's or a read page's words (the third review of #548).
+    if (line && (from !== 'search' || source.from === 'search') && source.lines.length < MAX_LINES && !source.lines.includes(line)) source.lines.push(line)
     if (!source.title && title) source.title = title
     byUrl.set(url, source)
   }

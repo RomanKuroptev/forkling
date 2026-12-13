@@ -105,8 +105,8 @@ export const TrialReviewOutput = z.object({
 const REVIEW_WORDS = 200
 const POST_RETRY_MS = 5 * 60_000
 const TRIAL_REVIEW_MAX_TOKENS = 6000
-/** One try a day, three in all (the reviews' shared rule); after that code writes the review from the evidence alone. */
-export const TRIAL_REVIEW_TRIES: TryRule = { perDay: 1, total: 3, waitMs: 0 }
+/** One try in 24 hours, three in all (decided 16.6, the reviews' shared rule); after that code writes the review from the evidence alone. */
+export const TRIAL_REVIEW_TRIES: TryRule = { perDay: 1, total: 3, waitMs: 86_400_000 }
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
 const tryKey = (p: Proposal) => `trialreview:${p.id}:${p.trial?.startedOn ?? ''}`
 
@@ -193,7 +193,7 @@ async function writeReview(t: Tick, p: Proposal, evidence: TrialEvidence): Promi
   const text = out?.success ? out.data.review.trim().split(/\s+/).slice(0, REVIEW_WORDS + 20).join(' ') : ''
   if (!text) {
     const spent = triesSpent(t, key, TRIAL_REVIEW_TRIES)
-    t.notes.push(`trialreview ${p.id}: no usable answer (stopped: ${result?.stopReason ?? 'no call'}); ${spent ? 'the review is written from what the engine counted' : 'tried again tomorrow'}`)
+    t.notes.push(`trialreview ${p.id}: no usable answer (stopped: ${result?.stopReason ?? 'no call'}); ${spent ? 'the review is written from what the engine counted' : 'tried again in 24 hours'}`)
     return spent ? codeReview() : null
   }
   return text

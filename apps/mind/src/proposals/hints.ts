@@ -173,8 +173,8 @@ export function landHintReply(t: Tick, pending: { step: PlanStep; index: number 
 
 const firstWords = (text: string, n: number) => text.trim().split(/\s+/).slice(0, n).join(' ')
 
-/** The hint reply's call: after one with nothing usable (or a post that failed), an hour's wait and at most 3 a day. */
-export const HINT_REPLY_TRIES: TryRule = { perDay: 3, total: 1000, waitMs: 3_600_000 }
+/** The hint reply's call: after one with nothing usable, one try in 24 hours and three in all (decided 16.6, the third review of #548). */
+export const HINT_REPLY_TRIES: TryRule = { perDay: 1, total: 3, waitMs: 86_400_000 }
 
 /** The hint's answer: one Haiku call (decided 9), posted on the hints issue, kept in `mind/hints.json`. */
 export async function hintReplyStep(t: Tick): Promise<void> {
@@ -187,7 +187,8 @@ export async function hintReplyStep(t: Tick): Promise<void> {
     t.notes.push(`reply: there is no waiting hint ${pending.step.targetId ?? ''}, so it rested`)
     return
   }
-  // The try is booked on disk before the call and cleared only once the answer is posted and kept: a failed call or post waits an hour.
+  // The try is booked on disk before the call (quest only) and cleared once the answer is kept: a failed call waits 24 hours; a failed
+  // post is retried with no new call.
   const key = `hint:${hint.id}`
   if (!mayTry(t, key, HINT_REPLY_TRIES)) {
     t.notes.push(`hint ${hint.id}: the last try gave nothing usable; it waits before the next`)
