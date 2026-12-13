@@ -257,3 +257,76 @@ describe('migrate-fresh --start-points: the fresh Merge starts with points in ha
     expect(() => fresh(POINTS_HELD_MAX)).not.toThrow()
   })
 })
+
+describe('migrate-fresh --archive v2: the second fresh start (spec v5 9)', () => {
+  const NOW = () => new Date('2027-01-03T23:30:00Z') // 00:30 on 4 January in Stockholm
+  /** The first fresh start, then a life under v5 on top of it. */
+  const livedTwice = () => {
+    migrateFresh(world, template, { apply: true })
+    put('journal/2026-12-20.md', '# Day 11\n\nI scouted jams.\n')
+    put('proposals/pocket-jam-entry.md', '---\nid: "pocket-jam-entry"\n---\n')
+    put('proposals/pocket-jam-entry.check.json', '{}')
+    put('acts/a1.json', '{}')
+    put('outbox/a1/post.txt', 'hello')
+    put('quest/ways.json', '{"writtenAt":"2026-12-10T10:00:00Z","ways":[]}')
+    put('fieldnotes/jams-say-yes.md', '---\nid: "jams-say-yes"\n---\n')
+    put('mind/powers.json', '[]')
+    put('mind/hints.json', '[]')
+    put('mind/searches/2026-12-10.json', '{}')
+    put('mind/audience.json', '{"weeks":[]}')
+    put('mind/config.json', '{"v5":{"on":true}}')
+  }
+
+  it('moves the v5 life to archive/v2, quest included, and leaves archive/v1 and the audience as they were', () => {
+    livedTwice()
+    const v1Before = text('archive/v1/journal/2026-11-19.md')
+    const plan = migrateFresh(world, template, { apply: true, archive: 'v2', now: NOW })
+    expect(plan.archive).toBe('archive/v2')
+    for (const rel of ['journal/2026-12-20.md', 'proposals/pocket-jam-entry.md', 'proposals/pocket-jam-entry.check.json', 'acts/a1.json', 'outbox/a1/post.txt', 'quest/ways.json', 'fieldnotes/jams-say-yes.md', 'mind/powers.json', 'mind/hints.json', 'mind/searches/2026-12-10.json'])
+      expect(existsSync(join(world, 'archive/v2', rel)), rel).toBe(true)
+    for (const dir of ['proposals', 'acts', 'outbox', 'quest', 'fieldnotes']) expect(readdirSync(join(world, dir)), dir).toEqual(['.gitkeep'])
+    expect(existsSync(join(world, 'mind/powers.json'))).toBe(false)
+    expect(text('mind/audience.json')).toBe('{"weeks":[]}')
+    expect(text('mind/config.json')).toBe('{"v5":{"on":true}}')
+    expect(text('archive/v1/journal/2026-11-19.md')).toBe(v1Before)
+    expect(readdirSync(join(world, 'archive')).sort()).toEqual(['journal', 'memory', 'mind', 'v1', 'v2'])
+  })
+
+  it('sets day 1 to the world\'s own date, keeping the rest of forkling.json, and says so', () => {
+    livedTwice()
+    const before = JSON.parse(text('forkling.json')) as Record<string, unknown>
+    const plan = migrateFresh(world, template, { apply: true, archive: 'v2', now: NOW })
+    expect(plan.dayOne).toBe('2027-01-04')
+    expect(JSON.parse(text('forkling.json'))).toEqual({ ...before, dayOne: '2027-01-04' })
+    expect(freshPlanLines(plan)).toContain('  set    forkling.json dayOne to 2027-01-04 (day 1)')
+  })
+
+  it('on a dry run says the day 1 it would set and writes nothing', () => {
+    livedTwice()
+    const plan = migrateFresh(world, template, { apply: false, archive: 'v2', now: NOW })
+    expect(plan.dayOne).toBe('2027-01-04')
+    expect(JSON.parse(text('forkling.json')).dayOne).toBeUndefined()
+    expect(existsSync(join(world, 'archive/v2'))).toBe(false)
+  })
+
+  it('is a no-op the second time, keeping day 1', () => {
+    livedTwice()
+    migrateFresh(world, template, { apply: true, archive: 'v2', now: NOW })
+    const again = migrateFresh(world, template, { apply: true, archive: 'v2', now: () => new Date('2027-02-01T12:00:00Z') })
+    expect(again.moves).toEqual([])
+    expect(again.writes).toEqual([])
+    expect(again.dayOne).toBeUndefined()
+    expect(JSON.parse(text('forkling.json')).dayOne).toBe('2027-01-04')
+    expect(freshPlanLines(again)).toContain('  nothing to do: this world has had its fresh start (archive/v2/ is there).')
+  })
+
+  it('the first fresh start still writes no day 1', () => {
+    const plan = migrateFresh(world, template, { apply: true })
+    expect(plan.dayOne).toBeUndefined()
+    expect(JSON.parse(text('forkling.json')).dayOne).toBeUndefined()
+  })
+
+  it('refuses an archive name that is not v and a number', () => {
+    for (const name of ['v0', 'two', '../v2', 'v2/x']) expect(() => migrateFresh(world, template, { apply: false, archive: name }), name).toThrow(/v and a number/)
+  })
+})

@@ -78,9 +78,10 @@ export async function checkWorldOpens(browser: Browser, viewer: string, world: s
       found.push(...(await phoneCoversMerge(browser, served.url, { fixture: opts.fixture, now: opts.now })))
     }
     if (opts.walk) {
-      const seed = (JSON.parse(readFileSync(join(world, 'forkling.json'), 'utf8')) as { seed: number }).seed
+      const forkling = JSON.parse(readFileSync(join(world, 'forkling.json'), 'utf8')) as { seed: number; dayOne?: string }
+      const seed = forkling.seed
       const start = { x: geometry.start.eye[0], z: geometry.start.eye[2], yaw: geometry.start.yaw }
-      found.push(...(await walkChecks(page, { fixture: opts.fixture, seed, places: geometry.places, scene: geometry.scene, start })))
+      found.push(...(await walkChecks(page, { fixture: opts.fixture, seed, dayOne: forkling.dayOne !== undefined, places: geometry.places, scene: geometry.scene, start })))
     }
     await page.close()
     return found

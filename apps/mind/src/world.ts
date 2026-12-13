@@ -13,6 +13,7 @@ import {
   Goals,
   Hints,
   Interests,
+  MindConfig,
   MindState,
   parseFieldNote,
   parseProposal,
@@ -108,18 +109,40 @@ function listJson(dir: string, rel: string): string[] {
 }
 
 /**
- * `mind/tools.json` (spec v4 8). The rail: nothing Merge can do reaches outside its own world at launch, so an entry of class `act`
- * stops the engine, with a plain message. The server checks it at start and every tick checks it again.
+ * `mind/tools.json` (spec v4 8, spec v5 4.1.7, decided 5.6). The rail: an entry of class `act` stops the engine, with a plain message.
+ * The server checks it at start and every tick checks it again.
+ * - With v5 off (or a `mind/config.json` that does not parse), every act entry stops it, as in v4.
+ * - Under v5, an act entry passes only when its id is one of the engine's adapters (`adapters`, which only tests and fast-forward runs
+ *   pass in this build) and that adapter is granted in `mind/powers.json`. Anything else still stops the engine: the rail Roman knows.
  */
-export function readTools(dir: string): Tools {
+export function readTools(dir: string, o: { adapters?: Readonly<Record<string, unknown>> } = {}): Tools {
   const tools = readJson(dir, 'mind/tools.json', Tools, {})
   const act = actTools(tools)
-  if (act.length > 0) throw new Error(`mind/tools.json has an entry of class act (${act.map((t) => t.id).join(', ')}). Merge cannot act outside its own world yet, so the engine will not start until it is taken out of the file.`)
+  if (act.length === 0) return tools
+  const config = MindConfig.safeParse(existsSync(join(dir, 'mind/config.json')) ? safeJson(join(dir, 'mind/config.json')) : {})
+  if (!config.success || !config.data.v5.on)
+    throw new Error(`mind/tools.json has an entry of class act (${act.map((t) => t.id).join(', ')}). Merge cannot act outside its own world yet, so the engine will not start until it is taken out of the file.`)
+  const adapters = o.adapters ?? {}
+  const notAdapter = act.filter((t) => !Object.hasOwn(adapters, t.id))
+  if (notAdapter.length > 0)
+    throw new Error(`mind/tools.json has an entry of class act that is not an engine adapter (${notAdapter.map((t) => t.id).join(', ')}). The engine will not start until it is taken out of the file.`)
+  const granted = new Set(readPowers(dir).filter((p) => p.state !== 'revoked').map((p) => p.adapter))
+  const notGranted = act.filter((t) => !granted.has(t.id))
+  if (notGranted.length > 0)
+    throw new Error(`mind/tools.json has an entry of class act that is not granted in mind/powers.json (${notGranted.map((t) => t.id).join(', ')}). The engine will not start until it is taken out of the file or granted by a yes on a proposal.`)
   return tools
 }
 
+const safeJson = (full: string): unknown => {
+  try {
+    return JSON.parse(readFileSync(full, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
 /** Reads and validates a world repo. A file that doesn't fit is an error naming the file and every problem in it. */
-export function readWorld(dir: string, monthFor: (forkling: Forkling) => string): WorldFiles {
+export function readWorld(dir: string, monthFor: (forkling: Forkling) => string, o: { adapters?: Readonly<Record<string, unknown>> } = {}): WorldFiles {
   const forkling = readJson(dir, 'forkling.json', Forkling)
   const personaPath = join(dir, 'brain/persona.md')
   const summaryPath = join(dir, 'memory/summary.md')
@@ -139,7 +162,7 @@ export function readWorld(dir: string, monthFor: (forkling: Forkling) => string)
     notes: readNotes(dir),
     notesHidden: readNotesHidden(dir),
     visitors: readJson(dir, 'memory/visitors.json', Visitors, {}),
-    tools: readTools(dir),
+    tools: readTools(dir, o),
     about: existsSync(join(dir, 'self/about.md')) ? readFileSync(join(dir, 'self/about.md'), 'utf8').trim() : '',
     page: existsSync(join(dir, 'self/page.md')) ? readFileSync(join(dir, 'self/page.md'), 'utf8').trim() : '',
     summary: existsSync(summaryPath) ? readFileSync(summaryPath, 'utf8') : '',
@@ -210,6 +233,32 @@ export function readFieldNotes(dir: string): FieldNote[] {
     return n ? [n] : []
   })
 }
+
+/** Decided 8.3: what the 3-day review said had moved, one file a day, `mind/reviews/<date>.md`. */
+export const REVIEW_NOTES_DIR = 'mind/reviews'
+export interface ReviewNote {
+  /** The local date it was written. */
+  date: string
+  /** When, as a timestamp. */
+  at: string
+  text: string
+}
+/** The text of a review note file as the writer makes it: a heading, the time in italics, the text. */
+export const formatReviewNote = (n: ReviewNote): string => `# What moved, ${n.date}\n\n*${n.at}*\n\n${n.text.trim()}\n`
+export function parseReviewNote(date: string, file: string): ReviewNote | null {
+  const m = /^# What moved, [^\n]*\n\n\*(\d{4}-\d{2}-\d{2}T[^*\n]+)\*\n\n([\s\S]+?)\n*$/.exec(file.replace(/\r\n/g, '\n'))
+  return m && Number.isFinite(Date.parse(m[1]!)) ? { date, at: m[1]!, text: m[2]! } : null
+}
+/** Every review note that fits, oldest first. A missing folder gives none. */
+export function readReviewNotes(dir: string): ReviewNote[] {
+  return listFiles(dir, REVIEW_NOTES_DIR, '.md').flatMap((rel) => {
+    const date = rel.split('/').at(-1)!.slice(0, -3)
+    const n = /^\d{4}-\d{2}-\d{2}$/.test(date) ? parseReviewNote(date, readFileSync(join(dir, rel), 'utf8')) : null
+    return n ? [n] : []
+  })
+}
+/** The newest review note, or null. This is what the next morning is given. */
+export const readLatestReviewNote = (dir: string): ReviewNote | null => readReviewNotes(dir).at(-1) ?? null
 
 /** `mind/hints.json`, or none. */
 export const readHints = (dir: string): Hints => readJson(dir, V5_PATHS.hints, Hints, [])

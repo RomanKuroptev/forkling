@@ -24,6 +24,7 @@ import { Land } from './world/Land.tsx'
 import { Notes } from './world/Notes.tsx'
 import { Paths } from './world/Paths.tsx'
 import { Places } from './world/Places.tsx'
+import { QuestBoard } from './world/QuestBoard.tsx'
 import { qaMode } from './qa/params.ts'
 import { QaProbe } from './qa/QaProbe.tsx'
 
@@ -68,6 +69,7 @@ export function App() {
               <Land />
               <Paths />
               <Places />
+              <QuestBoard />
               <Notes />
               <Fog />
               <Forkling />

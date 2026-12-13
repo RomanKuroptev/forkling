@@ -264,3 +264,21 @@ Answers the coordinator gave to the lanes' plans. They bind every lane.
 12. **Whole-run spend in the simulation:** total ≤ (effective cap ÷ days in the month) × days of the run × (1 + the existing slack).
 13. **The site writes `quest.json` at its root;** the viewer reads `../quest.json`. With `dayOne` set and no quest data, the board shows the day and NO SIGNAL.
 14. **Sample worlds** are in `test/fixtures/v5/` and are loaded by path (`samples.ts`).
+
+## 16. Settled during the build on 8 December
+
+More answers from the coordinator. They bind every lane.
+
+1. **A page from an unknown site gives quotes, never facts.** General (open) pages are tier `voices` and keep the 300-word floor. A fact souvenir from an open page is dropped. The site shows such a quote as "<host> says". Quest facts come only through the fact check.
+2. **The second readers are not Merge.** The fact check and the note check run with a short neutral system prompt, never Merge's own. The main fact passes only on a plain yes; "partly" sends the proposal back. A missing verdict is a fail.
+3. **Roman's yes is bound to what he saw.** When a proposal's issue is opened the server stores a hash of the proposal (its `needs` included); a label counts only while the hash matches. Powers come from the needs recorded at the yes. With `yes` and `no` both set, `no` wins; `dropped` wins over `kept`.
+4. **A proposal goes to Roman only with a passed check on file** whose hash matches its text.
+5. **Everything a model wrote is made inert before it is posted to an issue:** `<` and `>` escaped, `@` and `#` neutralised. The issue's first block says what a yes grants.
+6. **A paid call that fails is never retried on the next tick.** The try is written to disk first; one try a day and a small total, then the step goes on without the model or returns its input.
+7. **Nothing a rule counts lives in process memory:** poll times, the day's check fetches, searches and tries are on disk.
+8. **A state changes only after the post that asks Roman has succeeded.** An API failure is never an answer.
+9. **`kept` starts another 30 days** and another review; the trial's powers go on. `dropped`, or no label in 7 days, ends the trial and its powers.
+10. **A session waits at night.** A v5 build session picked up while Merge sleeps is left for the morning, and a running one stops before its next turn. When the clock cannot be read, Merge counts as asleep.
+11. **Address pinning is the default** on the open path; the unpinned path is a test-only option.
+12. **Walls get a faint surface pattern,** so a wall seen close up still reads as a wall; the camera does not push back. It changes today's world too, so Roman sees pictures first.
+13. **Lanes add their own optional, additive schema fields** now that lane S is finished, each with a schema test.

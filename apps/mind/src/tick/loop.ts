@@ -13,7 +13,8 @@ export const COMMIT_EVERY_MS = 15 * 60_000
 export const LOG_EVERY_MS = 60_000
 
 /** Where what Merge makes lands. The stream, tick log, health and state change all the time and wait for the 15 minutes. */
-const PRODUCT_PREFIXES = ['souvenirs/', 'trails/', 'notebook/', 'works/', 'places/', 'wishes/', 'requests/', 'self/']
+// The last five are the quest's (spec v5); nothing writes them while v5 is off.
+const PRODUCT_PREFIXES = ['souvenirs/', 'trails/', 'notebook/', 'works/', 'places/', 'wishes/', 'requests/', 'self/', 'proposals/', 'quest/', 'fieldnotes/', 'acts/', 'outbox/']
 export const isProduct = (written: readonly string[]): boolean => written.some((p) => PRODUCT_PREFIXES.some((prefix) => p.startsWith(prefix)))
 
 export interface LoopOptions {
@@ -21,7 +22,7 @@ export interface LoopOptions {
   /** Milliseconds since the epoch. Injected so a test can run an hour in a moment. */
   clock: () => number
   /** What every tick shares. The loop adds `now`, the thought tick, the log throttle and the push warning. */
-  deps: Omit<TickDeps, 'now' | 'thoughts' | 'logEveryMs' | 'pushFailing'>
+  deps: Omit<TickDeps, 'now' | 'thoughts' | 'logEveryMs' | 'pushFailing' | 'clock'>
   /** Null never commits (a test, or a world that is not a repository). */
   git: GitRunner | null
   commitEveryMs?: number
@@ -71,7 +72,7 @@ export function createLoop(opts: LoopOptions): Loop {
 
   async function tick(): Promise<TickOutcome> {
     const nowMs = opts.clock()
-    const outcome = await runTick(opts.dir, { ...opts.deps, now: new Date(nowMs), thoughts: true, logEveryMs, pushFailing })
+    const outcome = await runTick(opts.dir, { ...opts.deps, now: new Date(nowMs), thoughts: true, logEveryMs, pushFailing, clock: opts.clock })
     latest = outcome.now
     latestPlaces = { rev: outcome.now.placesRev ?? placesRev(outcome.places), places: outcome.places }
     if (isProduct(outcome.written)) productUnsent = true

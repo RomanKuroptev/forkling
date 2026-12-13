@@ -75,6 +75,26 @@ export type ThoughtState = z.infer<typeof ThoughtState>
 export const WakeSnapshot = z.object({ date: z.iso.date(), topics: z.record(z.string().max(60), z.number()) })
 export type WakeSnapshot = z.infer<typeof WakeSnapshot>
 
+/**
+ * Spec v5 (lane B): what the proposal steps must remember between ticks and across a restart.
+ * - `polls`: when each poll last ran (`queue`, `hints`), on the loop's clock.
+ * - `fetches`: the check fetches of one local date (decided 3.4: 15 a day, the map's included).
+ * - `tries`: paid calls whose answer was not usable, by key (`factcheck:<id>`, `trialreview:<id>`, ...): the tries on `day`, in all,
+ *   and the earliest next try. A failed call is never repeated on the next tick.
+ */
+export const QuestTry = z.object({ day: z.iso.date(), today: z.number().int().nonnegative(), total: z.number().int().nonnegative(), lastAt: Timestamp, nextAt: Timestamp.nullable().default(null) }).strict()
+export type QuestTry = z.infer<typeof QuestTry>
+const boundedRecord = <T extends z.ZodType>(value: T, max: number) =>
+  z.record(z.string().min(1).max(120), value).refine((r) => Object.keys(r).length <= max, { message: `at most ${max} entries` })
+export const QuestMindState = z
+  .object({
+    polls: boundedRecord(Timestamp, 10).default({}),
+    fetches: z.object({ day: z.iso.date(), count: z.number().int().nonnegative() }).strict().nullable().default(null),
+    tries: boundedRecord(QuestTry, 200).default({}),
+  })
+  .strict()
+export type QuestMindState = z.infer<typeof QuestMindState>
+
 export const MindState = z.object({
   /** Local date of the last morning plan. */
   lastPlanDate: z.iso.date().optional(),
@@ -144,7 +164,7 @@ export const MindState = z.object({
   /** When Merge put works away in the last 7 days (spec 9.9: at most 2 a week). */
   retirements: z.array(Timestamp).max(10).optional(),
   /** Results of the build worker the mind has booked (`seen`), and the ones it has not yet answered with a decide call (`pending`, spec 2.3). */
-  jobs: z.object({ seen: z.array(z.string().max(80)).max(100).default([]), pending: z.array(z.object({ id: z.string().max(80), text: z.string().max(300) })).max(10).default([]) }).optional(),
+  jobs: z.object({ seen: z.array(z.string().max(80)).max(100).default([]), /** The newest `at` among the results cut from `seen`: a result with `at` at or before it is seen. Absent in a state written before the watermark. */ seenUntil: Timestamp.optional(), pending: z.array(z.object({ id: z.string().max(80), text: z.string().max(300) })).max(10).default([]) }).optional(),
   /** The last 3 wake-day snapshots of the strong interests (spec 2.5), newest last. */
   wakeTop: z.array(WakeSnapshot).max(3).optional(),
   /** The top 5 interests when Merge woke on a local date: a trip that starts from a page matching none of them is a stranger start (audit 17 Nov). */
@@ -194,13 +214,15 @@ export const MindState = z.object({
   weeklyTriedAt: Timestamp.optional(),
   /** When the goal-only review (every 3 days) last gave nothing usable, so it is not tried every tick. */
   goalReviewTriedAt: Timestamp.optional(),
+  /** Under v5: the tries of the 3-day review on a local date, at most 3 a day, so a cut-off answer cannot be asked for all day. */
+  goalReviewTries: z.object({ date: z.iso.date(), count: z.number().int().nonnegative() }).optional(),
   /** A plan was turned down because its topic is closed for writing and the long goal is on that topic: the goal review runs early, once a day at most (audit 17 Nov). `closed` is how many pages closed it. */
   goalReviewEarly: z.object({ date: z.iso.date(), closed: z.number().int().nonnegative() }).optional(),
   /** The day an early goal review last ran, so it comes at most once a day. */
   goalReviewEarlyOn: z.iso.date().optional(),
   /** Plans turned down in a row, and when the last was: after 2 no replan is asked for until 60 minutes pass (audit 17 Nov). Cleared when a plan is accepted. */
   planRejects: z.object({ count: z.number().int().positive(), lastAt: Timestamp }).optional(),
-  sleepRewrite: z.object({ id: z.string().min(1).nullable(), date: z.iso.date(), submittedAt: Timestamp, polledAt: Timestamp.optional(), triedAt: Timestamp.optional() }).nullable().default(null),
+  sleepRewrite: z.object({ id: z.string().min(1).nullable(), date: z.iso.date(), submittedAt: Timestamp, polledAt: Timestamp.optional(), triedAt: Timestamp.optional(), logbookDay: z.number().int().positive().optional() }).nullable().default(null),
   /** Reading sessions so far on a local date, for the daily limit; and whether the morning skim of the feeds is done. */
   readings: z.object({ date: z.iso.date(), count: z.number().int().nonnegative(), skimmed: z.boolean().default(false) }).optional(),
   /**
@@ -237,6 +259,8 @@ export const MindState = z.object({
   pausedHosts: z.record(z.string(), Timestamp).default({}),
   /** Why the validator last turned a plan down, newest last.*/
   rejections: z.array(z.object({ at: Timestamp, reasons: z.array(z.string()) })).max(10).default([]),
+  /** Spec v5, lane B: the quest's own clocks and counts, kept on disk so a restart forgets nothing. Absent while v5 is off. */
+  quest: QuestMindState.optional(),
 })
 export type MindState = z.infer<typeof MindState>
 
@@ -280,6 +304,13 @@ export const BudgetLedger = z.object({
   byKind: z.record(z.string(), KindTotals).default({}),
   /** Totals of earlier months, kept after the call list is reset. */
   history: z.array(z.object({ month: z.string(), spentUsd: z.number().nonnegative(), calls: z.number().int().nonnegative() })).default([]),
+  /**
+   * Under v5 only (lane C): the last entry of `brain/budget-journal.jsonl` folded into this ledger. Every paid call is appended to the
+   * journal the moment it is booked, so a tick that throws after a call loses nothing. Never present while v5 is off.
+   */
+  journalN: z.number().int().nonnegative().optional(),
+  /** Under v5 only: why the journal could not be read (`unreadable`, `unwritable`, `too long`). While set, the guard allows no call. */
+  journalProblem: z.enum(['unreadable', 'unwritable', 'too long']).optional(),
 }).refine((l) => l.capUsd + l.serverUsd <= TOTAL_CAP_USD + 1e-9, { message: 'the model cap plus the server price must stay within $23', path: ['capUsd'] })
 export type BudgetLedger = z.infer<typeof BudgetLedger>
 

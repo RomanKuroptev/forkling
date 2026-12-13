@@ -20,7 +20,7 @@ import {
 import { toRepoIntention } from '@forkling/sim'
 import { renderPlan } from '../plan-page.ts'
 import { appendStream, appendTimeline, prune } from '../stream.ts'
-import { V5_PATHS, writeBytes, writeJson, writeText } from '../world.ts'
+import { formatReviewNote, REVIEW_NOTES_DIR, V5_PATHS, writeBytes, writeJson, writeText, type ReviewNote } from '../world.ts'
 import type { Tick, TickResult } from './context.ts'
 import { pageHistoryPath } from './page.ts'
 import { aboutHistoryPath, renderAboutHistory } from './weekly.ts'
@@ -160,6 +160,8 @@ export const writeProposalCheck = (dir: string, c: ProposalCheck): boolean => wr
 export const writeAct = (dir: string, a: Act): boolean => writeJson(dir, V5_PATHS.act(a.id), a)
 export const writePowers = (dir: string, powers: Powers): boolean => writeJson(dir, V5_PATHS.powers, powers)
 export const writeWays = (dir: string, map: WaysMap): boolean => writeJson(dir, V5_PATHS.ways, map)
+/** `mind/reviews/<date>.md` (decided 8.3): what the 3-day review said had moved. One a day; a second the same day replaces the first. */
+export const writeReviewNote = (dir: string, n: ReviewNote): boolean => writeText(dir, `${REVIEW_NOTES_DIR}/${n.date}.md`, formatReviewNote(n))
 export const writeFieldNote = (dir: string, n: FieldNote): boolean => writeText(dir, V5_PATHS.fieldNote(n.id), formatFieldNote(n))
 export const writeHints = (dir: string, hints: Hints): boolean => writeJson(dir, V5_PATHS.hints, hints)
 export const writeSearchDay = (dir: string, day: SearchDay): boolean => writeJson(dir, V5_PATHS.searchDay(day.date), day)
