@@ -18,6 +18,7 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 | 7. Field notes | `claude/v5-B-fieldnotes` | #548 | blocked by review, fixing |
 | 8. Roman's hints | `claude/v5-B-hints` | #549 | blocked by review, fixing |
 | 9. The purpose in the system prompt | `claude/v5-B-purpose` | #550 | passed safety; waits for Roman's wording |
+| 10. The act's second reader (actcheck) and act drafts | `claude/v5-B-actcheck` | (draft) | waiting for the safety check |
 
 Every lane B PR that touches issues, proposal states, a fetch or prompt text is merged by the coordinator after its review, never by the lane.
 
@@ -54,6 +55,12 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 7. The queue's `commit` pushes and throws on any push failure. A conflict on `acts/` is never resolved by ours, theirs or a force push.
 8. The actcheck reader is Sonnet from `modelFor('actcheck')`, with no fallback, no tools, the neutral system prompt (not Merge's), and everything in data blocks. A non-empty `unreadable` list, or a missing or unparseable verdict, is a return. It returns `null` only when no call was made.
 9. Error text from the issue client, `commit` or an adapter is never logged where a token could show.
+
+## The actcheck and act drafts (slice 10)
+
+- `proposals/actcheck.ts` `actCheckReader(t)` replaces lane C's stub in `acts/step.ts` (still wrapped by `guardedReader`). The call is `t.ask('actcheck', modelFor('actcheck'), …, { system: ACTCHECK_SYSTEM })`, so it is estimated, booked and journalled. The prompt is C.md's word for word (golden `v5-actcheck.txt`). A file that is not UTF-8 text, or does not fit the 40,000 characters shown, returns the act before any call ("a file could not be shown to it as text"); a binary-file adapter therefore never passes until that changes. `null` is returned only when `t.ask` made no call (asleep, dry run, the credit wait, no key, prompt too long, the budget); a call that was made and failed throws; a refusal, a cut-off or a garbled answer is a `return`; a non-empty `unreadable` is a `return`.
+- `proposals/actdraft.ts`: `actOffer(t, step)` is code's check before the step's paid call (v5 on, a write or tinker step with `proposal`, the trial running, readable, dated and within the backstop, a granted adapter the engine has, no open act). Only then the step's prompt gets one line (`actOfferLine`, golden `v5-write-act.txt`) and its schema gets `act: ActDraftAnswer | null`; otherwise the call is what it was. `landActDraft` hands a draft to `draftAct` (code, no call) and tells Merge the act id or the refusal.
+- Where: the write step (`noteStep`, not a field note) and a sketch (`makeSketch`, the first call only, not a repair). A full tinker goes to the build worker and a build session is lane F's: neither is offered an act yet. Files must already be on disk: what the step makes is written later, so an act carries earlier work.
 
 ## The budget journal wired into the tick (lane C's nine rules)
 

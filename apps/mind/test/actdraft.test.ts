@@ -12,7 +12,10 @@ import { actOffer, actOfferLine, landActDraft } from '../src/proposals/actdraft.
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { loadSpecies } from '../src/species.ts'
 import { createTick } from '../src/tick/create.ts'
-import { noteStep } from '../src/tick/mind-step.ts'
+import { NoteOutput, noteStep } from '../src/tick/mind-step.ts'
+import { TinkerOutput } from '../src/builds/tinker.ts'
+import { workStep } from '../src/tick/work.ts'
+import type { WorkChecker } from '../src/builds/browser-check.ts'
 import { readActs } from '../src/world.ts'
 import { noBatch } from './noBatch.ts'
 import { waysToEarnIn } from './ways-to-earn.ts'
@@ -101,7 +104,7 @@ describe('the write step', () => {
     t.pendingNote = { step: step(), index: 0 }
     await noteStep(t)
     expect(seen[0]!.user).not.toContain('`act`')
-    expect(JSON.stringify(seen[0]!.schema)).not.toContain('adapter')
+    expect(seen[0]!.schema).toBe(NoteOutput)
     expect(readActs(dir)).toHaveLength(0)
   })
 
@@ -136,6 +139,40 @@ describe('the write step', () => {
       await noteStep(t)
       expect(readActs(dir)).toHaveLength(0)
     }
+  })
+})
+
+describe('the tinker step (a sketch)', () => {
+  const checker: WorkChecker = {
+    check: async () => ({ ok: true, reasons: [], thumb: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) }),
+    available: async () => true,
+    close: async () => undefined,
+  } as WorkChecker
+  const sketch = { meta: { title: 'Hum', kind: 'toy', about: 'A small toy that hums.', interest: null, sources: [] }, html: '<p>hum</p>', constraintRefusal: null }
+  const sketchStep = step({ verb: 'tinker', size: 'sketch', targetId: 'a humming toy' } as Partial<PlanStep>)
+  const tickFor = (llm: LlmClient) => createTick(dir, { now: new Date(NOW), llm, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, adapters: { fake: fakeAdapter() }, workCheck: checker })
+
+  it('offered: the sketch call gets the line and the field, and a draft in its answer is written as drafted', async () => {
+    const { llm, seen } = llmAnswering({ ...sketch, meta: { ...sketch.meta, kind: 'art' }, act: { adapter: 'fake', targets: [{ place: 'jam-page', text: 'A toy by Merge (an AI).' }], files: ['projects/toy/index.html'], link: null } })
+    const t = tickFor(llm)
+    t.pendingWork = { step: sketchStep, index: 0 }
+    await workStep(t)
+    expect(seen.map((r) => r.kind)).toEqual(['sketch'])
+    expect(seen[0]!.user).toContain('This step serves the trial jam.')
+    expect(JSON.stringify(seen[0]!.schema)).toContain('adapter')
+    expect(t.newWorks).toHaveLength(1)
+    expect(readActs(dir).map((a) => a.state)).toEqual(['drafted'])
+  })
+
+  it('not offered: the sketch call is what it was', async () => {
+    rmSync(join(dir, 'mind/powers.json'))
+    const { llm, seen } = llmAnswering({ ...sketch, meta: { ...sketch.meta, kind: 'art' } })
+    const t = tickFor(llm)
+    t.pendingWork = { step: sketchStep, index: 0 }
+    await workStep(t)
+    expect(seen[0]!.user).not.toContain('trial')
+    expect(seen[0]!.schema).toBe(TinkerOutput)
+    expect(readActs(dir)).toHaveLength(0)
   })
 })
 
