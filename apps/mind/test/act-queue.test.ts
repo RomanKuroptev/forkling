@@ -6,7 +6,8 @@ import { formatProposal, type Act, type Power, type Proposal } from '@forkling/s
 import { draftAct } from '../src/acts/draft.ts'
 import { fakeAdapter, type FakeAdapter } from '../src/acts/fake-adapter.ts'
 import { readOutbox } from '../src/acts/hash.ts'
-import { queueLockPath, recoverActs, runActQueue, type ActQueueDeps, type ActReader } from '../src/acts/queue.ts'
+import { bodyProblem, defangPosted } from '../src/issues.ts'
+import { hashLine, queueLockPath, recoverActs, runActQueue, type ActQueueDeps, type ActReader } from '../src/acts/queue.ts'
 import { FORKLING_MARK, MERGE_WRITES, type IssueClient, type IssueLabel, type IssueState } from '../src/issues-types.ts'
 import { readActs, readPowers } from '../src/world.ts'
 
@@ -584,7 +585,8 @@ describe('the safety review of #530', () => {
     await runActQueue(d)
     const body = d.issues.issues.get(100)!.body
     expect(body).toContain('https://github.com/owner/world/blob/c0ffee/outbox/jam-1/projects/toy/big.txt')
-    expect(body).toContain('open it before you answer')
+    expect(body).toContain(defangPosted('Too big to show here. Open it before you answer; the sha256 above covers it:'))
+    expect(bodyProblem(body)).toBeNull()
     expect(d.commits[0]).toMatch(/^act: outbox of jam-1/)
   })
 
@@ -607,8 +609,12 @@ describe('the safety review of #530', () => {
     draft(dir)
     const d = deps(dir)
     await runActQueue(d)
-    const line = d.issues.issues.get(100)!.body.split('\n').find((l) => l.startsWith('This is an act'))!
-    expect(line).toContain('"Jam octocat x(y)"')
+    const body = d.issues.issues.get(100)!.body
+    const lines = body.split('\n')
+    const at = lines.findIndex((l) => l.startsWith('This is an act'))
+    // The title is Merge's words: shown raw, inside a fence, where nothing in it is a heading, a mention or a link.
+    expect(lines.slice(at + 1, at + 5)).toEqual(['```text', 'Jam', '# @octocat [x](y)', '```'])
+    expect(bodyProblem(body)).toBeNull()
   })
 
   it('gives the second reader the trial\'s title, want and need', async () => {
@@ -858,11 +864,36 @@ describe('the third look at #530 (the second safety review)', () => {
     const lines = body.split('\n')
     expect(lines[0]).toBe(MERGE_WRITES)
     expect(lines[2]).toMatch(/^What would be sent has the sha256 `[a-f0-9]{64}`\.$/)
-    expect(lines[4]).toBe('A yes sends 1 file and the text below through the `fake` adapter to:')
+    expect(lines[4]).toBe(defangPosted('A yes sends 1 file and the text below through the adapter fake to:'))
     expect(lines.slice(5, 8)).toEqual(['```text', 'jam-page', '```'])
     expect(body).toContain('<U+202E>gnp.exe<U+200B>')
     expect(body).not.toContain(rlo)
     expect(body).not.toContain(zw)
+    expect(bodyProblem(body)).toBeNull()
+  })
+
+  it('builds a body the issue client accepts, whatever is in the act: HTML, an email, mentions, issue numbers, fences', async () => {
+    const dir = world()
+    writeFileSync(join(dir, 'projects/toy/index.html'), '<p>Write to me at merge@example.com, see #12 and @octocat.</p>\n```\n<script>alert(1)</script>')
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal({ ...proposal('jam', 'trial'), title: '<b>Jam</b> for @octocat #3' }))
+    draft(dir, 'Made by Merge (an AI). <a href="https://github.com/x/y/issues/1">#1</a> ```` @you')
+    const d = deps(dir)
+    await runActQueue(d)
+    const body = d.issues.issues.get(100)!.body
+    expect(bodyProblem(body)).toBeNull()
+    expect(body).toContain('<p>Write to me at merge@example.com, see #12 and @octocat.</p>')
+    expect(body.split('\n')[2]).toBe(hashLine(act(dir).sha256))
+  })
+
+  it('posts comments the issue client accepts', async () => {
+    const dir = world()
+    draft(dir)
+    const d = deps(dir)
+    await runActQueue(d)
+    d.issues.label(100, { name: 'yes' })
+    await runActQueue(d)
+    expect(d.issues.posted.length).toBeGreaterThan(0)
+    for (const p of d.issues.posted) expect(bodyProblem(p.body)).toBeNull()
   })
 
   it('goes on with the next act when one act\'s step fails', async () => {
