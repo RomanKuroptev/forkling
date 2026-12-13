@@ -11,7 +11,7 @@ import { rememberScored } from '../tick/importance.ts'
 import { readStream } from '../stream.ts'
 import { V5_PATHS } from '../world.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
-import { NO_CALL_REASONS } from '../tick/ask.ts'
+import { sentNoRequest } from '../tick/ask.ts'
 import { clearQuestTry, mayTry, pollDue, questMind, recordQuestTry, recordTry, triesSpent, writeQuestNow, type TryRule } from './quest-mind.ts'
 import { questWaits } from './steps.ts'
 import { DAY_MS } from './state.ts'
@@ -246,12 +246,12 @@ export async function hintReplyStep(t: Tick): Promise<void> {
   if (!result) {
     // No call was made (the budget, the key, the credit wait, a prompt too long): the try is given back (the fourth review of #549).
     const made = t.attempts.slice(attempts)
-    if (made.every((a) => !a.ok && NO_CALL_REASONS.has(a.error ?? ''))) {
+    if (made.every(sentNoRequest)) {
       const tries = questMind(t).tries
       if (before) tries[key] = before
       else delete tries[key]
       // A prompt too long will be too long again: its days are counted, and after 3 the hint leaves the prompts.
-      if (made.some((a) => a.error === 'prompt too long')) {
+      if (made.some((a) => sentNoRequest(a) && a.error === 'prompt too long')) {
         const days = tries[hintTooLongKey(hint.id)]
         if (days?.day !== t.today) tries[hintTooLongKey(hint.id)] = { day: t.today, today: 1, total: (days?.total ?? 0) + 1, lastAt: t.nowIso, nextAt: null }
       }

@@ -14,6 +14,7 @@ import { placeIds } from './plan.ts'
 import { failWant } from './wants.ts'
 import { fieldNoteStep } from '../proposals/fieldnotes.ts'
 import { landHintReply } from '../proposals/hints.ts'
+import { actOffer, actOfferLine, landActDraft, withAct } from '../proposals/actdraft.ts'
 
 export const isMindVerb = (verb: string): boolean => (MIND_VERBS as readonly string[]).includes(verb)
 
@@ -169,14 +170,19 @@ export async function noteStep(t: Tick): Promise<void> {
   const onPlace = !!target && placeIds(t).includes(target)
   const workOf = target ? knownWorks(t).find((w) => w.id === target) : undefined
   const kind: WriteKind = onPlace || workOf ? 'caption' : 'page'
-  const user = buildNoteUser({ target, reason: step.reason, date: t.today, recent, reading, isPlace: onPlace, kind })
-  const result = await t.ask('art', 'claude-haiku-5-5', user, NoteOutput, MAX_NOTE_TOKENS)
+  // Spec v5: a step on a running trial with a granted adapter may carry an act (decided 5.1); code checks that before the call, and
+  // never beside what it read on a trip (the coordinator, 13 December).
+  const base = buildNoteUser({ target, reason: step.reason, date: t.today, recent, reading, isPlace: onPlace, kind })
+  const offer = actOffer(t, step, { user: base, untrusted: reading?.kind === 'read' })
+  const user = offer ? `${base}\n\n${actOfferLine(offer)}` : base
+  const result = await t.ask('art', 'claude-haiku-5-5', user, withAct(NoteOutput, offer), MAX_NOTE_TOKENS)
   if (!result) return
   const written = NoteOutput.safeParse(result.parsed)
   if (!written.success) {
     t.notes.push(`no usable writing (stopped: ${result.stopReason ?? 'unknown'})`)
     return
   }
+  landActDraft(t, offer, result.parsed)
   const title = clampText(written.data.title.trim() || 'Untitled', 60)
   let text = written.data.text.trim()
   if (!text) {

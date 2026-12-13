@@ -73,14 +73,14 @@ export function questEvent(from: string, proposals: readonly Proposal[], ways: W
 }
 
 /** The facts whose words the proposal's own check found on their pages. */
-function foundFacts(p: Proposal, check: ProposalCheck | null) {
+export function foundFacts(p: Proposal, check: ProposalCheck | null) {
   if (!check || check.hash !== proposalHash(p)) return []
   // Only a fact the second reader said the page supports, `yes`: not `partly`, and nothing when there is no review (the fourth review
   // of #548).
   return p.facts.filter((_, i) => check.facts[i]?.found === true && check.review?.facts[i]?.supports === 'yes')
 }
 
-const safeCheck = (dir: string) => (id: string): ProposalCheck | null => {
+export const safeCheck = (dir: string) => (id: string): ProposalCheck | null => {
   try {
     return readProposalCheck(dir, id)
   } catch {

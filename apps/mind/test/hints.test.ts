@@ -401,11 +401,22 @@ describe('hints after the fourth review of #549', () => {
 })
 
 describe('hints: follow-ups after #549', () => {
+  it('a failed call whose error only looks like a no-call reason keeps its try (#588: the flag, never the text)', async () => {
+    withHint()
+    const t = tick('2026-12-15T10:00:00Z', hintsIssue([]).client)
+    t.ask = (async () => (t.attempts.push({ kind: 'reply', model: 'claude-haiku-5-5', usd: 0, ok: false, error: 'prompt too long' }), null)) as never
+    await landMindStep(t, { verb: 'reply', targetId: 'hint:11', reason: 'r', minutes: 10 }, 0)
+    await hintReplyStep(t)
+    expect(t.mind.quest!.tries['hint:11']).toBeDefined()
+  })
+
   it('a reply whose prompt is too long on 3 days uses no try, then leaves the prompts, and Merge is told once', async () => {
     withHint()
     const tooLong = async (at: string) => {
       const t = tick(at, hintsIssue([]).client)
-      t.ask = (async () => (t.attempts.push({ kind: 'reply', model: 'claude-haiku-5-5', usd: 0, ok: false, error: 'prompt too long' }), null)) as never
+      // The real ask, with a prompt over the limit: it records the attempt as sent no request (#588), never by its error text.
+      const real = t.ask
+      t.ask = ((kind: never, model: never, _user: string, schema: never, maxTokens?: number) => real(kind, model, 'x'.repeat(500_000), schema, maxTokens)) as never
       await landMindStep(t, { verb: 'reply', targetId: 'hint:11', reason: 'r', minutes: 10 }, 0)
       await hintReplyStep(t)
       writeWorld(t)
