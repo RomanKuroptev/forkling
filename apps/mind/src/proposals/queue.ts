@@ -10,7 +10,7 @@ import { checkOutcome } from './check.ts'
 import { proposalHash } from './hash.ts'
 import { pollDue, questMind } from './quest-mind.ts'
 import { clockChange, DAY_MS } from './state.ts'
-import { updateProposal, updateProposalNow } from './steps.ts'
+import { questWaits, updateProposal, updateProposalNow } from './steps.ts'
 
 /**
  * The issue queue (spec v5 3.4, 6.4, decided 2, 3.2): a checked proposal goes to Roman as an issue in Merge's own repo, and his labels
@@ -385,7 +385,7 @@ function keepComments(p: Proposal, comments: { id: number; at: string; text: str
  */
 export async function queueStep(t: Tick): Promise<void> {
   const issues = t.deps.issues
-  if (!t.quest || !issues) return
+  if (!t.quest || !issues || questWaits(t, ['proposals'], 'the issue queue')) return
   const due = t.quest.proposals.filter((p) => p.issue !== null && clockChange(p, t.nowMs) !== null)
   // A due limit reads again before the clock acts, at most once a minute (its own poll entry), so a lost issue is never read every
   // tick. On a tick that does not read, a due proposal counts as unread: the clock acts only on an issue read in the same tick.

@@ -212,17 +212,21 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - The title is checked for a human claim too.
   - The reason a note was dropped is in code's words.
   - The note's two calls book their tries on disk before they are made (`recordQuestTry`) and clear them on disk after a usable answer (`clearQuestTry`, also used by propose and scout; it writes through `writeQuestNow`, quest only). After a note call with nothing usable: one try in 24 hours; after 3 such in a row field notes pause for 7 days from the last, then the count starts again (`NOTE_TRIES`, `NOTE_PAUSE_MS`, on disk in the quest; the coordinator's decision of 13 Dec: an outage never ends them for good); every note call of a local day, usable or not, counts under `fieldnote:day:<date>`, at most 2 a day (`NOTE_DAY`), and that count is never cleared.
-- Hints are the owner's comments on the issue labelled `hints`, one per comment id. A comment edited later is not read again. They are passed on only while Merge is awake, at most 3 in any 7 days. The answer is cut to its first 60 words. If it cannot be posted, it is not kept, so the plan check asks for it again. A `reply` on `hint:<id>` is routed in `landMindStep` to `t.pendingHint`, and `tick/notes.ts` is unchanged.
+- Hints are the owner's comments on the issue labelled `hints`, one per comment id. Before a hint is passed on, Roman's comment as it is now is the hint (an edit is read again, a deleted comment drops it); after it was passed on it is kept as Merge got it. They are passed on only while Merge is awake, at most 3 in any 7 days. The answer is cut to its first 60 words. It is kept on disk as soon as it is written, unposted, and only the post is tried again (no new call). A `reply` on `hint:<id>` is routed in `landMindStep` to `t.pendingHint`, and `tick/notes.ts` is unchanged.
 
 - **Hints, after the review of #549:**
   - The reply's try is booked on disk before the call (`hint:<id>`) and cleared once the answer is kept (quest only, through `writeQuestNow`); after nothing usable, one try in 24 hours and three in all (`HINT_REPLY_TRIES`, decided 16.6); a failed post is retried with no new call. The post is built by `bodyOf`, with Roman's hint and the answer as code parts.
   - The poll time is in `MindState.quest.polls.hints`.
   - A hint not yet passed on whose comment is gone is dropped.
   - The reply call is given Merge's own stream lines since the hint was passed on, as a data block. It may say what it checked only from those lines.
-  - The answer is cut to 60 words and 600 characters, and checked against `Hints`, before it is posted. A post that fails leaves the hint unanswered.
+  - The answer is cut to 60 words and 600 characters, and checked against `Hints`, before it is posted. A post that fails leaves the answer on disk with `answeredAt` null, and only the post is tried again.
   - Dates are local.
   - `HINT_LIMITS.dueHours` is 72 (decided 15.11), and the new `answerChars` is 600.
-  - **Need from lane S's file:** `packages/sim/src/mind-plan.ts:441` still says "waited 48 hours"; it should say 72, or read `HINT_LIMITS.dueHours`. Flagged to the coordinator, not changed here.
+- **Hints and the quest files, after the third review of #549:**
+  - A quest file that does not read is unreadable, never empty (`QuestState.unreadable`, by path): `mind/hints.json` or `quest/ways.json` that does not parse or fails its schema, one proposal or field note that does not parse (`readQuest` reads them one by one and names each; `world.ts`'s `readProposals` still drops them silently for other lanes), or a folder that cannot be listed. Steps that use it do nothing that tick: `hintsStep` and `hintReplyStep` (hints); the queue, the 7-day clock, the trial review and the fact check (proposals); the propose step (proposals, and the map for `ways`); the field note (proposals, map, field notes). `writeV5` and `writeV5Now` never write over a path that did not read.
+  - Every v5 file is written whole or not at all: a temporary file renamed over it (`writeV5File`).
+  - A hint whose reply tries are spent (three) is still waiting but never overdue, so the plan check stops asking for a reply step on it.
+  - An answer's post carries the hidden marker `hint:<id>`; before posting, the hints issue is read for it, and a post that went through before `answeredAt` was written is adopted, never posted again.
 
 ## Schema additions
 

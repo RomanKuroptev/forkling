@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { Hint, HINT_LIMITS, hintTarget, Hints, parseHintTarget, type PlanStep } from '@forkling/schema'
 import { clampText } from '../decision.ts'
 import { claimsHuman, wordCount } from '../honesty.ts'
-import { bodyOf, ownerComments } from '../issues.ts'
+import { bodyMarker, bodyOf, isMarkedBody, ownerComments } from '../issues.ts'
 import { defang } from '../prompts/shared.ts'
 import type { UserBlock } from '../prompts.ts'
 import type { Tick } from '../tick/context.ts'
@@ -12,6 +12,7 @@ import { readStream } from '../stream.ts'
 import { V5_PATHS } from '../world.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
 import { clearQuestTry, mayTry, pollDue, recordQuestTry, type TryRule } from './quest-mind.ts'
+import { questWaits } from './steps.ts'
 import { DAY_MS } from './state.ts'
 
 /**
@@ -52,7 +53,8 @@ export function hintsToPass(hints: readonly Hint[], nowMs: number): Hint[] {
 /** Reads the hints issue every 5 minutes of the loop's clock, and passes hints on while Merge is awake. Errors are notes. */
 export async function hintsStep(t: Tick): Promise<void> {
   const issues = t.deps.issues
-  if (!t.quest) return
+  // A hints file that did not read is never taken as empty (the third review of #549): nothing is read, passed, posted or written.
+  if (!t.quest || questWaits(t, ['hints'], 'hints')) return
   let hints = [...t.quest.hints]
   let changed = false
   // The last poll is kept in `MindState.quest.polls`, so a restart forgets nothing.
@@ -60,11 +62,18 @@ export async function hintsStep(t: Tick): Promise<void> {
     try {
       const { number } = await issues.pinned('hints')
       const issue = await issues.readIssue(number)
-      // A hint not yet passed on whose comment Roman deleted is dropped: he may remove something private.
-      const present = new Set(issue.comments.map((c) => c.id))
-      const kept = hints.filter((h) => h.passedAt !== null || present.has(h.id))
-      const fresh = newHints(kept, ownerComments(issue))
-      if (fresh.length > 0 || kept.length !== hints.length) {
+      // Before a hint is passed on, Roman's comment as it is now is the hint (the third review of #549): an edit is read again, and a
+      // comment he deleted, or left with nothing of his own, drops it (he may take something private out). After it was passed on it
+      // stays as Merge got it.
+      const now = new Map(ownerComments(issue).map((c) => [c.id, c]))
+      const kept = hints.flatMap((h): Hint[] => {
+        if (h.passedAt !== null) return [h]
+        const c = now.get(h.id)
+        const text = c ? clampText(c.body.trim(), HINT_TEXT) : ''
+        return text ? [text === h.text ? h : { ...h, text }] : []
+      })
+      const fresh = newHints(kept, [...now.values()])
+      if (fresh.length > 0 || kept.length !== hints.length || kept.some((h, i) => h !== hints[i])) {
         hints = [...kept, ...fresh]
         changed = true
       }
@@ -87,6 +96,11 @@ export async function hintsStep(t: Tick): Promise<void> {
   if (issues && t.quest.hints.some(unposted) && pollDue(t, 'hintpost', ANSWER_POST_MS)) for (const h of t.quest.hints.filter(unposted)) await postAnswer(t, h)
 }
 
+/** The hidden marker of a hint's answer on the hints issue. */
+export const hintMarker = (id: number): string => `hint:${id}`
+/** The key of a hint's reply tries in `MindState.quest.tries`. */
+export const hintTryKey = (id: number): string => `hint:${id}`
+
 /** An answer Merge wrote that has not reached the issue yet. */
 const unposted = (h: Hint) => h.answer !== null && h.answeredAt === null
 
@@ -103,8 +117,13 @@ async function postAnswer(t: Tick, hint: Hint): Promise<boolean> {
   try {
     const { number } = await issues.pinned('hints')
     // Code's own lines as fixed parts (a date and words); Roman's hint and the model's answer as code parts, shown raw in a fence.
-    const body = bodyOf([{ fixed: `Answer to the hint of ${localDate(t.tz, Date.parse(hint.at))}. The hint:` }, { code: hint.text }, { fixed: 'My answer:' }, { code: hint.answer }])
-    await issues.comment(number, body)
+    const marker = hintMarker(hint.id)
+    const body = bodyOf([{ fixed: `Answer to the hint of ${localDate(t.tz, Date.parse(hint.at))}. The hint:` }, { code: hint.text }, { fixed: 'My answer:' }, { code: hint.answer }], marker)
+    // A post that went through but whose answer was lost before `answeredAt` was written is adopted, never posted twice (the third
+    // review of #549): the issue is read for this hint's marker first.
+    const issue = await issues.readIssue(number)
+    const posted = issue.comments.some((c) => c.authorAssociation === 'OWNER' && isMarkedBody(c.body) && bodyMarker(c.body) === marker)
+    if (!posted) await issues.comment(number, body)
   } catch (e) {
     t.notes.push(`hint ${hint.id}: the answer could not be posted yet (${clampText(e instanceof Error ? e.message : String(e), 120)}); only the post is tried again`)
     return false
@@ -181,6 +200,7 @@ export async function hintReplyStep(t: Tick): Promise<void> {
   const pending = t.pendingHint
   if (!pending || !t.quest) return
   t.pendingHint = null
+  if (questWaits(t, ['hints'], 'the hint reply')) return
   const id = parseHintTarget(pending.step.targetId ?? '')
   const hint = t.quest.hints.find((h) => h.id === id && h.passedAt !== null && h.answer === null)
   if (!hint) {
@@ -189,7 +209,7 @@ export async function hintReplyStep(t: Tick): Promise<void> {
   }
   // The try is booked on disk before the call (quest only) and cleared once the answer is kept: a failed call waits 24 hours; a failed
   // post is retried with no new call.
-  const key = `hint:${hint.id}`
+  const key = hintTryKey(hint.id)
   if (!mayTry(t, key, HINT_REPLY_TRIES)) {
     t.notes.push(`hint ${hint.id}: the last try gave nothing usable; it waits before the next`)
     return

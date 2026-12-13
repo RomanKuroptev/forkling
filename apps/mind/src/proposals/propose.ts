@@ -9,7 +9,7 @@ import { quoteOnPage } from './match.ts'
 import { buildProposeUser, buildScoutUser } from './prompts.ts'
 import { knownAddress, questSources, type QuestSource } from './sources.ts'
 import { mapDue, latestTrialEnd, romanCommented } from './state.ts'
-import { updateProposal, updateProposalNow } from './steps.ts'
+import { questWaits, updateProposal, updateProposalNow } from './steps.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
 import { clearQuestTry, mayTry, recordQuestTry, useFetch, type TryRule } from './quest-mind.ts'
 import { V5_PATHS } from '../world.ts'
@@ -213,6 +213,8 @@ export async function proposeStep(t: Tick): Promise<void> {
   t.pendingPropose = null
   const { step, index } = pending
   const target = step.targetId?.trim() ?? ''
+  // A quest file that did not read is never taken as empty: no proposal and no map is written over it this tick.
+  if (questWaits(t, target === PROPOSE_WAYS ? ['proposals', 'ways'] : ['proposals'], 'the propose step')) return tell(t, 'I could not do my propose step: one of my quest files could not be read, so it waits.')
   if (target === PROPOSE_WAYS) return scout(t, step, index)
   const known = t.quest.proposals.find((p) => p.id === target || p.title.toLowerCase() === target.toLowerCase())
   if (known?.state === 'review') return tell(t, `I could not end my trial of "${clampText(known.title, 60)}": its review is with Roman, and his label or the 7 days end it.`)

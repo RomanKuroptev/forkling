@@ -3,9 +3,20 @@ import type { Proposal } from '@forkling/schema'
 import { clampText } from '../decision.ts'
 import type { Tick } from '../tick/context.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
-import { proposalWrite } from './quest-state.ts'
+import { proposalWrite, QUEST_FILES, questUnreadable } from './quest-state.ts'
 import { clockChange, DAY_MS } from './state.ts'
 import { PROPOSAL_LIMITS } from '@forkling/schema'
+
+/**
+ * Whether a step must wait this tick because a quest file it uses did not read (the third review of #549): unreadable means "do
+ * nothing with it", never "empty". Says so in the tick's notes when `what` is given.
+ */
+export function questWaits(t: Pick<Tick, 'quest' | 'notes'>, which: (keyof typeof QUEST_FILES)[], what?: string): boolean {
+  const bad = which.filter((w) => questUnreadable(t.quest, w))
+  if (bad.length === 0) return false
+  if (what) t.notes.push(`${what} waits: ${bad.map((w) => QUEST_FILES[w]).join(', ')} did not read this tick`)
+  return true
+}
 
 /** Puts a changed proposal into the tick's quest and queues its file. */
 export function updateProposal(t: Tick, p: Proposal): void {
@@ -28,7 +39,7 @@ export function updateProposalNow(t: Tick, p: Proposal): void {
 const reviewedAt = (p: Proposal) => Date.parse(p.history.filter((h) => h.state === 'review').at(-1)?.at ?? '')
 
 export function proposalClockStep(t: Tick): void {
-  if (!t.quest) return
+  if (!t.quest || questWaits(t, ['proposals'])) return
   for (const p of t.quest.proposals) {
     const change = clockChange(p, t.nowMs)
     if (!change) continue

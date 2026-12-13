@@ -1,6 +1,7 @@
 import type { SearchResult } from '@forkling/schema'
 import type { Usage } from '../budget.ts'
-import { writeText } from '../world.ts'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { proposalClockStep } from '../proposals/steps.ts'
 import { proposeStep } from '../proposals/propose.ts'
 import { checkStep } from '../proposals/check.ts'
@@ -64,20 +65,48 @@ export async function runV5(t: Tick, steps: readonly V5Step[]): Promise<void> {
 }
 
 /** Writes the files the v5 steps queued, last one per path winning. Nothing in a dry run. Returns the paths that changed this tick. */
-export function writeV5(t: Pick<Tick, 'dir' | 'deps' | 'v5Writes' | 'v5Now'>): string[] {
+type V5Writer = Pick<Tick, 'dir' | 'deps' | 'v5Writes' | 'v5Now'> & Partial<Pick<Tick, 'quest' | 'notes'>>
+
+/**
+ * Writes one v5 file whole or not at all (the third review of #549): a temporary file renamed over it, so a crash mid-write leaves the
+ * old file, never one cut short. A file the tick could not read is never overwritten (`QuestState.unreadable`). Returns whether the
+ * content changed.
+ */
+function writeV5File(t: V5Writer, path: string, text: string): boolean {
+  if (t.quest?.unreadable?.has(path)) {
+    t.notes?.push(`${path} did not read this tick, so it was not overwritten`)
+    return false
+  }
+  const full = join(t.dir, path)
+  if (existsSync(full) && readFileSync(full, 'utf8').replace(/\r\n/g, '\n') === text) return false
+  mkdirSync(dirname(full), { recursive: true })
+  const tmp = `${full}.tmp`
+  let done = false
+  try {
+    writeFileSync(tmp, text)
+    renameSync(tmp, full)
+    done = true
+  } finally {
+    if (!done) rmSync(tmp, { force: true })
+  }
+  return true
+}
+
+export function writeV5(t: V5Writer): string[] {
   if (t.deps.dryRun || t.v5Writes.length === 0) return []
   const last = new Map(t.v5Writes.map((w) => [w.path, w.text]))
-  return [...last].filter(([path, text]) => writeText(t.dir, path, text) || t.v5Now?.has(path)).map(([path]) => path)
+  return [...last].filter(([path, text]) => writeV5File(t, path, text) || t.v5Now?.has(path)).map(([path]) => path)
 }
 
 /**
  * Writes one v5 file at once (not in a dry run) and queues it too, so what a paid call produced, or the fact that a post went out, is
  * on disk even if a later part of the tick throws or the process stops (decided 16.6, 16.7).
  */
-export function writeV5Now(t: Pick<Tick, 'dir' | 'deps' | 'v5Writes' | 'v5Now'>, w: { path: string; text: string }): void {
+export function writeV5Now(t: V5Writer, w: { path: string; text: string }): void {
   t.v5Writes.push(w)
   if (t.deps.dryRun) return
-  writeText(t.dir, w.path, w.text)
+  if (t.quest?.unreadable?.has(w.path)) return void t.notes?.push(`${w.path} did not read this tick, so it was not overwritten`)
+  writeV5File(t, w.path, w.text)
   ;(t.v5Now ??= new Set()).add(w.path)
 }
 

@@ -663,3 +663,20 @@ describe("Roman's dropped ends a trial at any poll (the coordinator's decision)"
     expect(read().state).toBe('dropped')
   })
 })
+
+describe('a quest file that does not read (the third review of #549)', () => {
+  it('a proposal file that does not parse holds the queue and the clock for the tick, and nothing writes over it', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    const cut = readFileSync(join(dir, 'proposals/enter-the-jam.md'), 'utf8').slice(0, 40)
+    writeFileSync(join(dir, 'proposals/enter-the-jam.md'), cut)
+    put(proposal({ id: 'second-idea', title: 'Second idea' }))
+    const t = await poll('2026-12-17T12:05:00Z', gh.client)
+    expect(t.notes.join(' ')).toMatch(/proposals\/enter-the-jam.md does not fit/)
+    expect(t.notes.join(' ')).toMatch(/the issue queue waits/)
+    expect(gh.log.filter((l) => l.startsWith('open')).length).toBe(1)
+    expect(readFileSync(join(dir, 'proposals/enter-the-jam.md'), 'utf8')).toBe(cut)
+    expect(read('second-idea').state).toBe('checked')
+  })
+})

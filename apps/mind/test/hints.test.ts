@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -269,5 +269,88 @@ describe('hints, safely', () => {
     await runTick(dir, { now: new Date('2026-12-15T10:00:00Z'), llm: quiet, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, issues: gh.client })
     expect(gh.reads).toEqual([])
     expect(gh.posted).toEqual([])
+  })
+})
+
+describe('hints after the third review of #549', () => {
+  const answered = { id: 11, at: '2026-12-14T19:00:00Z', text: 'Past winners?', passedAt: '2026-12-15T08:00:00Z', answer: 'I looked.', answeredAt: '2026-12-15T09:00:00Z' }
+
+  it('a hints.json cut short is unreadable, never empty: no read, no call, no post, and the file is left as it is', async () => {
+    const gh = hintsIssue([owner(11, '2026-12-14T19:00:00Z', 'Past winners?')])
+    const good = JSON.stringify([answered])
+    const cut = good.slice(0, good.length - 20)
+    writeFileSync(join(dir, 'mind/hints.json'), cut)
+    const seen: LlmRequest<unknown>[] = []
+    const t = tick('2026-12-16T10:00:00Z', gh.client, answering('I will look again.', seen))
+    expect(t.notes.join(' ')).toMatch(/hints/)
+    await hintsStep(t)
+    await landMindStep(t, { verb: 'reply', targetId: 'hint:11', reason: 'Roman asked.', minutes: 10 }, 0)
+    await hintReplyStep(t)
+    writeV5(t)
+    writeWorld(t)
+    expect(seen).toHaveLength(0)
+    expect(gh.posted).toHaveLength(0)
+    expect(gh.reads).toHaveLength(0)
+    expect(readFileSync(join(dir, 'mind/hints.json'), 'utf8')).toBe(cut)
+    expect(t.notes.join(' ')).toMatch(/hints waits: mind\/hints.json did not read this tick/)
+  })
+
+  it('one hint failing the schema makes the whole file unreadable for the tick, and no write goes over it', async () => {
+    const bad = JSON.stringify([answered, { id: 'x' }])
+    writeFileSync(join(dir, 'mind/hints.json'), bad)
+    const t = tick('2026-12-16T10:00:00Z', hintsIssue([owner(12, '2026-12-16T09:00:00Z', 'New one')]).client)
+    await hintsStep(t)
+    // Even a write some step queued is refused for a file that did not read.
+    t.v5Writes.push({ path: 'mind/hints.json', text: '[]\n' })
+    writeV5(t)
+    expect(readFileSync(join(dir, 'mind/hints.json'), 'utf8')).toBe(bad)
+  })
+
+  it('writes hints.json whole: through a temporary file that is never left behind', async () => {
+    const t = tick('2026-12-15T10:00:00Z', hintsIssue([owner(11, '2026-12-14T19:00:00Z', 'Past winners?')]).client)
+    await hintsStep(t)
+    writeV5(t)
+    expect(saved().map((h) => h.id)).toEqual([11])
+    expect(existsSync(join(dir, 'mind/hints.json.tmp'))).toBe(false)
+  })
+
+  it('before a hint is passed on, takes Roman\'s edit and drops one he deleted; after, keeps it as Merge got it', async () => {
+    // Asleep at 03:00 local: nothing is passed on, so the edit window is open.
+    const t1 = tick('2026-12-15T02:00:00Z', hintsIssue([owner(11, '2026-12-15T01:00:00Z', 'v1 with my phone number'), owner(12, '2026-12-15T01:05:00Z', 'private')]).client)
+    await hintsStep(t1)
+    writeV5(t1)
+    expect(saved().map((h) => [h.id, h.text, h.passedAt])).toEqual([[11, 'v1 with my phone number', null], [12, 'private', null]])
+    const t2 = tick('2026-12-15T02:06:00Z', hintsIssue([{ ...owner(11, '2026-12-15T01:00:00Z', 'v2'), updatedAt: '2026-12-15T02:05:00Z' }]).client)
+    await hintsStep(t2)
+    writeV5(t2)
+    expect(saved().map((h) => [h.id, h.text])).toEqual([[11, 'v2']])
+    expect(JSON.stringify(saved())).not.toMatch(/phone|private/)
+  })
+
+  it('adopts an answer whose post went through but whose answeredAt was never written, and posts nothing again', async () => {
+    writeFileSync(join(dir, 'mind/hints.json'), JSON.stringify([{ ...answered, answeredAt: null }]))
+    const comments: IssueComment[] = []
+    const posted: string[] = []
+    const client: IssueClient = {
+      openIssue: async () => ({ number: 1, url: '' }),
+      lockIssue: async () => undefined,
+      readIssue: async (n) => ({ number: n, open: true, locked: true, labels: [], comments: [...comments] }),
+      comment: async (_n, body) => {
+        posted.push(body)
+        comments.push({ ...owner(99, '2026-12-15T09:00:00Z', body) })
+        throw new Error('socket hang up')
+      },
+      pinned: async () => ({ number: 2 }),
+    }
+    const t = tick('2026-12-15T10:00:00Z', client)
+    await hintsStep(t)
+    writeV5(t)
+    expect(posted).toHaveLength(1)
+    expect(saved()[0]!.answeredAt).toBeNull()
+    const t2 = tick('2026-12-15T10:06:00Z', client)
+    await hintsStep(t2)
+    writeV5(t2)
+    expect(posted).toHaveLength(1)
+    expect(saved()[0]!.answeredAt).toBe('2026-12-15T10:06:00.000Z')
   })
 })

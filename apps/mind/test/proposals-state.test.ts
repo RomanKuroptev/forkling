@@ -99,6 +99,10 @@ describe('field notes and hints', () => {
     const ctx = hintsContext(hints, NOW)
     expect([...ctx.waiting]).toEqual(['hint:1', 'hint:2'])
     expect([...ctx.overdue]).toEqual(['hint:1'])
+    // Its reply tries spent: still waiting, never overdue, so the plan check stops asking for a reply (the third review of #549).
+    const spent = hintsContext(hints, NOW, (id) => id === 1)
+    expect([...spent.waiting]).toEqual(['hint:1', 'hint:2'])
+    expect([...spent.overdue]).toEqual([])
   })
 })
 

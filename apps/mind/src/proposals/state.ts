@@ -88,13 +88,17 @@ export function fieldNotesContext(input: { notes: readonly FieldNote[]; proposal
   }
 }
 
-/** What the plan check needs about hints (decided 4.3.3): passed on and unanswered, and those waiting `HINT_LIMITS.dueHours` (72) hours or more. */
-export function hintsContext(hints: Hints, nowMs: number): HintsContext {
+/**
+ * What the plan check needs about hints (decided 4.3.3): passed on and unanswered, and those waiting `HINT_LIMITS.dueHours` or more.
+ * A hint whose reply tries are spent (`spent`) is never overdue: the plan check stops asking for a reply Merge can no longer make
+ * (the third review of #549).
+ */
+export function hintsContext(hints: Hints, nowMs: number, spent: (id: number) => boolean = () => false): HintsContext {
   const waiting = hints.filter((h) => h.passedAt !== null && h.answer === null)
   const target = (id: number) => `hint:${id}`
   return {
     waiting: new Set(waiting.map((h) => target(h.id))),
-    overdue: new Set(waiting.filter((h) => nowMs - Date.parse(h.passedAt!) >= HINT_LIMITS.dueHours * HOUR_MS).map((h) => target(h.id))),
+    overdue: new Set(waiting.filter((h) => !spent(h.id) && nowMs - Date.parse(h.passedAt!) >= HINT_LIMITS.dueHours * HOUR_MS).map((h) => target(h.id))),
   }
 }
 
