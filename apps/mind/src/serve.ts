@@ -8,12 +8,14 @@ import { anthropicSessionModel } from './builds/session.ts'
 import { createBrowserChecker } from './builds/browser-check.ts'
 import { createLocalSandbox, createSandbox, sandboxSelfTest } from './builds/sandbox-run.ts'
 import { createGithubClient, repoFromUrl } from './builds/github.ts'
+import { createIssueClient } from './issues.ts'
+import type { IssueClient } from './issues-types.ts'
 import { createExpandHandler } from './builds/expand-job.ts'
 import { createFoundBuildHandler } from './builds/found-build-job.ts'
 import { createTinkerHandler } from './builds/tinker-job.ts'
 import { BudgetLedger } from '@forkling/schema'
 import { guardLedger, monthOf, rollLedger } from './budget.ts'
-import { readCredits } from './credits.ts'
+import { readMoney } from './credits.ts'
 import { hasCredentials } from './credentials.ts'
 import { createNotesIntake, type NotesIntake } from './notes-intake.ts'
 import { createPublicNotes } from './notes.ts'
@@ -89,6 +91,16 @@ async function main(): Promise<void> {
   const web = env.GITHUB_TOKEN ? { authorization: { 'api.github.com': `Bearer ${env.GITHUB_TOKEN}` } } : {}
   // Real visits (issue #422): the viewer's poll of now.json says when a visit starts and which place it walks into; counts only.
   const visits = createVisitCounter()
+  // The world repo, for pull requests and issues. Issues in Merge's own repo (spec v5, decided 2) are read and written only while
+  // mind/config.json has v5.on; the token then needs Issues: read and write.
+  const repo = env.FORKLING_GITHUB_REPO ?? repoFromUrl(values.repo ?? env.FORKLING_REPO_URL ?? '')
+  // A repository name it cannot use leaves issues off with a line in the log; it never stops the server.
+  let issues: IssueClient | null = null
+  try {
+    issues = env.GITHUB_TOKEN && repo ? createIssueClient({ token: env.GITHUB_TOKEN, repo }) : null
+  } catch (e) {
+    console.log(`issues are off: ${e instanceof Error ? e.message : e}`)
+  }
   // The site follows Merge: after a push of something Merge made, the server asks GitHub to rebuild it (at most every 30 minutes).
   let pages: PagesDispatcher | null = null
   const loop = createLoop({
@@ -110,11 +122,11 @@ async function main(): Promise<void> {
       web,
       outsideCalls: () => intake?.drainCalls() ?? [],
       visits,
+      ...(issues ? { issues } : {}),
       engine: env.FORKLING_REF ?? 'dev',
     },
   })
   // A full work needs a key (the call), a browser (the check) and the GitHub token (the pull request); without them it waits.
-  const repo = env.FORKLING_GITHUB_REPO ?? repoFromUrl(values.repo ?? env.FORKLING_REPO_URL ?? '')
   const github = env.GITHUB_TOKEN && repo ? createGithubClient({ token: env.GITHUB_TOKEN, repo }) : null
   if (!github) console.log('full works wait: they need GITHUB_TOKEN and the world repository (FORKLING_REPO_URL or FORKLING_GITHUB_REPO)')
   if (github && git) pages = createPagesDispatcher({ dispatch: () => github.dispatchWorkflow('pages.yml'), now: Date.now, log: (line) => console.log(line) })
@@ -143,7 +155,7 @@ async function main(): Promise<void> {
         }
         const month = monthOf(timezone, Date.now())
         const parsed = BudgetLedger.safeParse(stored)
-        return guardLedger(rollLedger(parsed.success ? parsed.data : BudgetLedger.parse({ month }), month), readCredits(dir))
+        return guardLedger(rollLedger(parsed.success ? parsed.data : BudgetLedger.parse({ month }), month), readMoney(dir))
       },
     })
     console.log('the mailbox is open: notes are screened before Merge reads them')

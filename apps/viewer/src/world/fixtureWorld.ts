@@ -10,7 +10,7 @@ import type { LoadedWorld } from './loadWorld.ts'
  * Home, Workshop and kit, with a cat resting at Home. Nothing is read from the network, so it is the way to look at the land
  * and to measure how fast it draws.
  */
-export function loadFixtureWorld(count: number, pack: SpeciesPack, nowMs: number = Date.now()): LoadedWorld {
+export function loadFixtureWorld(count: number, pack: SpeciesPack, nowMs: number = Date.now(), opts: { dayOne?: boolean } = {}): LoadedWorld {
   const world = makeFixtureWorld(1, Math.min(64, Math.max(2, Math.floor(count))), new Date(nowMs).toISOString())
   // One place beyond Home and the Workshop is closed, so a boarded door and its sign can be looked at (spec 9.9).
   const toClose = world.places.find((p) => p.id !== 'home' && p.id !== 'workshop')
@@ -25,6 +25,7 @@ export function loadFixtureWorld(count: number, pack: SpeciesPack, nowMs: number
     position: [hx, 0, hz],
     intention: { ...templateForkling.intention, type: pack.mindPoses.wander ?? 'sit', startedAt: now },
     lastTickAt: now,
+    ...(opts.dayOne ? { dayOne: now.slice(0, 10) } : {}),
   })
   // A wander step is in progress for an hour, so the cat is shown reading at the desk at Home.
   const goals = {

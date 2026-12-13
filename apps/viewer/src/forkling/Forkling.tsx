@@ -133,6 +133,7 @@ export function Forkling() {
           const s = live.playback!.state
           return {
             pos: s.pos,
+            heading: s.heading,
             phase: s.phase,
             slot: s.slot,
             intention: s.intention,

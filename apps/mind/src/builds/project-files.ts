@@ -29,7 +29,7 @@ const shown = (path: string) => JSON.stringify(path.slice(0, 80))
  * and one of the allowed kinds of file. A leading `src/` is taken off, so `src/index.html` and `index.html` are the same file.
  * Gives the path relative to `src/`.
  */
-export function checkProjectPath(path: string): PathCheck {
+export function checkProjectPath(path: string, extensions: readonly string[] = PROJECT_EXTENSIONS): PathCheck {
   if (path === '') return no('the path is empty')
   if (path.startsWith('/') || /^[a-zA-Z]:/.test(path)) return no(`${shown(path)} is an absolute path, and a project's files are named from its src/ folder`)
   if (path.split(/[\\/]/).includes('..')) return no(`${shown(path)} goes up a folder (..), and a project stays inside its src/ folder`)
@@ -39,8 +39,8 @@ export function checkProjectPath(path: string): PathCheck {
   if (parts.some((p) => p === '')) return no(`${shown(path)} has an empty part (a / at the start or end, or two together)`)
   if (parts.some((p) => p.startsWith('.'))) return no(`${shown(path)} has a part that starts with a dot`)
   const ext = extname(rel)
-  if (!PROJECT_EXTENSIONS.includes(ext)) {
-    return no(`${ext ? `a ${ext} file` : `${shown(path)}`} is not a kind of file a project may hold: ${PROJECT_EXTENSIONS.join(', ')}`)
+  if (!extensions.includes(ext)) {
+    return no(`${ext ? `a ${ext} file` : `${shown(path)}`} is not a kind of file a project may hold: ${extensions.join(', ')}`)
   }
   return { ok: true, rel }
 }
@@ -57,8 +57,8 @@ const isLink = (path: string): boolean | null => {
  * Where a project path is on disk, or why not. `projectDir` is `projects/<id>`. Every part of the path that exists is looked at,
  * and a link anywhere (the `src/` folder itself, a folder on the way, the file) refuses it: a link could lead out of the project.
  */
-export function resolveProjectPath(projectDir: string, path: string): ResolvedPath {
-  const checked = checkProjectPath(path)
+export function resolveProjectPath(projectDir: string, path: string, extensions: readonly string[] = PROJECT_EXTENSIONS): ResolvedPath {
+  const checked = checkProjectPath(path, extensions)
   if (!checked.ok) return checked
   let at = join(projectDir, 'src')
   if (isLink(at)) return no('the src/ folder is a link, and a project stays inside its own folder')

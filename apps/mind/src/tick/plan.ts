@@ -13,6 +13,8 @@ import { findProject, readProjects } from '../builds/projects.ts'
 import { pendingJobs } from '../build-worker.ts'
 import { rememberJobWant } from './wants.ts'
 import { paceAhead } from '../budget.ts'
+import { readSearchDay } from '../world.ts'
+import { fieldNotesContext, hintsContext, proposalsContext } from '../proposals/state.ts'
 
 const MAX_RECENT = 20
 
@@ -95,6 +97,32 @@ export function planContext(t: Tick): MindPlanContext {
     projects: projectsContext(t.dir),
     buildAvailable: t.deps.sessions === true,
     paceAhead: paceAhead(t.budget, t.today, t.credits),
+    ...v5Context(t),
+  }
+}
+
+/** Searches a day (decided 7.9). */
+const SEARCHES_A_DAY = 20
+
+/**
+ * Spec v5, only while the switch is on: what the plan check needs about proposals, field notes, hints and search. Absent while it is
+ * off, and the plan check is then exactly the v4 one.
+ */
+function v5Context(t: Tick): Pick<MindPlanContext, 'proposals' | 'fieldnotes' | 'hints' | 'searchAvailable'> {
+  if (!t.quest) return {}
+  const { proposals, ways, fieldNotes, hints } = t.quest
+  let searchesToday = 0
+  try {
+    searchesToday = readSearchDay(t.dir, t.today)?.searches.length ?? 0
+  } catch {
+    // A search day that does not fit counts as full: no search until tomorrow.
+    searchesToday = SEARCHES_A_DAY
+  }
+  return {
+    proposals: proposalsContext({ proposals, ways, recent: t.mind.recent, tz: t.tz, today: t.today }),
+    fieldnotes: fieldNotesContext({ notes: fieldNotes, proposals, ways, nowMs: t.nowMs }),
+    hints: hintsContext(hints, t.nowMs),
+    searchAvailable: t.deps.search !== undefined && searchesToday < SEARCHES_A_DAY,
   }
 }
 

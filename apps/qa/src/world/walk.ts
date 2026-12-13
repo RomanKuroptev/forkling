@@ -1,5 +1,5 @@
 import type { Place } from '@forkling/schema'
-import { bodyWorldFor, findPath, placeCentre, toLandPlace, type Box, type Point2, type Vec3 } from '@forkling/sim'
+import { bodyWorldFor, findPath, placeCentre, questBoardSpot, toLandPlace, type Box, type Point2, type Vec3 } from '@forkling/sim'
 import type { Page } from 'playwright'
 import type { CheckResult } from '../report/finding.ts'
 import type { SceneObject } from './open.ts'
@@ -7,6 +7,7 @@ import { CAPSULE, MERGE_GAP, gapToBox, gridWithFurniture, solidParts, walkedInto
 import { kit } from '@forkling/schema/kit'
 import { reachedRoom, routePoints, stairRoute } from './stairs.ts'
 import { PICTURE_VIEW } from './pictures.ts'
+import { boardPathFindings } from './board-path.ts'
 
 /**
  * The walking checks (audit spec 7.4): with the real W key, the visitor walks from the arrival point into every place along
@@ -112,6 +113,8 @@ export const WALK_VIEW = PICTURE_VIEW
 export interface WalkInput {
   fixture: string
   seed: number
+  /** `forkling.dayOne` is set: the quest board stands and blocks the grid, as in the viewer and the mind. */
+  dayOne?: boolean
   places: readonly Place[]
   scene: SceneObject[]
   start: { x: number; z: number; yaw: number }
@@ -122,9 +125,10 @@ export async function walkChecks(page: Page, input: WalkInput): Promise<CheckRes
   const out: CheckResult[] = []
   const add = (id: string, key: string, severity: CheckResult['severity'], title: string, what: string, causes: string, where?: string) =>
     out.push({ id, fingerprint: `${id}|${fixture}|${key}`, severity, title, what, causes, evidence: [], fixKind: 'code', fixture, ...(where ? { where } : {}) })
+  if (input.dayOne) out.push(...boardPathFindings(fixture, { seed: input.seed, places: input.places, board: questBoardSpot(input.places) }))
   const boxed = input.scene.filter((o): o is SceneObject & { box: Box } => o.box !== null)
   const furniture = solidParts(input.scene)
-  const grid = gridWithFurniture(bodyWorldFor({ seed: input.seed, places: input.places as Place[], kit }).grid, furniture.map((p) => p.box))
+  const grid = gridWithFurniture(bodyWorldFor({ seed: input.seed, places: input.places as Place[], kit, questBoard: input.dayOne === true }).grid, furniture.map((p) => p.box))
   const places = boxed.filter((o) => o.kind === 'place')
   const wiredPlaces = new Set(places.filter((p) => p.material === 'wireframe').map((p) => p.id))
   const where = async () => {

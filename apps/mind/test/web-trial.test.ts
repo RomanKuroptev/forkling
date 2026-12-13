@@ -104,6 +104,9 @@ describe('robots.txt', () => {
     expect(await checkRobots(f(async () => 'User-agent: *\nDisallow: /admin\n'), 'lobste.rs', ['/hottest.json'])).toMatchObject({ status: 'allowed' })
     expect(await checkRobots(f(async () => { throw new WebError('http', '404', 404) }), 'api.imgflip.com', ['/get_memes'])).toMatchObject({ status: 'missing' })
     expect(await checkRobots(f(async () => { throw new WebError('timeout', 'slow') }), 'lobste.rs', ['/'])).toMatchObject({ status: 'unreachable' })
+    // Over a cap: said as too big, not as a disallowed path.
+    const over = await checkRobots(f(async () => `User-agent: *\nAllow: /${'a'.repeat(3000)}\n`), 'lobste.rs', ['/'])
+    expect(over).toEqual({ status: 'disallowed', detail: 'the robots.txt of lobste.rs is too big to read safely' })
   })
 })
 
