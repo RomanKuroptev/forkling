@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { WorkChecker } from '../src/builds/browser-check.ts'
 import type { SessionModel } from '../src/builds/session.ts'
-import { fakeFetch, fakeModel, fakeSandbox, fakeSessionModel } from '../src/fast-forward-fakes.ts'
+import { fakeFetch, fakeModel, fakeResolver, fakeSandbox, fakeSessionModel, loadRecordedWeb, recordedFetch, recordedPageReader, recordedSearch } from '../src/fast-forward-fakes.ts'
 import { cappedModel, capturingModel, localMidnight, remotesOf, runFastForward, SIMULATED_VISITS_A_DAY, simulatedVisits, toolsWatch, watchedFetch, type FastForwardOptions } from '../src/fast-forward.ts'
 import type { LlmRequest } from '../src/llm.ts'
 import { loadSpecies } from '../src/species.ts'
@@ -242,8 +242,18 @@ describe('a run on a v5 world (decided 14)', () => {
   it('is judged by the v5 rules, starts the day counter at its first day, and passes with the fakes', async () => {
     const dir = v5World()
     // The rows whose behaviour the other lanes have not built yet are left out here; T1 runs with every row.
-    const ruleFilter = (rule: string) => !/^the map on day 1|^a logbook entry|^every owner's ledger comment/.test(rule)
-    const result = await runFastForward(options(dir, { roman: { mode: 'mixed', money: [{ day: 1, usd: 10 }], hints: [{ day: 1, text: 'A hint.' }] }, ruleFilter }))
+    const ruleFilter = (rule: string) => !/^the map on day 1/.test(rule)
+    const web = loadRecordedWeb(fileURLToPath(new URL('./fixtures/ff-v5/web.json', import.meta.url)))
+    const fetchImpl = recordedFetch(web)
+    const result = await runFastForward(
+      options(dir, {
+        llm: fakeModel({ v5: true }),
+        fetchImpl,
+        v5Web: { search: recordedSearch(web), pageReader: recordedPageReader(web), resolver: fakeResolver(web) },
+        roman: { mode: 'mixed', money: [{ day: 1, usd: 10 }], hints: [{ day: 1, text: 'A hint.' }] },
+        ruleFilter,
+      }),
+    )
     expect(result.v5).toBe(true)
     expect(result.reasons).toEqual([])
     expect(result.pass).toBe(true)

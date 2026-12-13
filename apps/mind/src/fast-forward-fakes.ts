@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs'
+import type { SearchResult } from '@forkling/schema'
 import type { Sandbox, SandboxRun } from './builds/sandbox-run.ts'
 import { emptyPageResult } from './builds/sandbox-runner.ts'
 import type { SessionBlock, SessionModel } from './builds/session.ts'
 import type { BatchOutcome, CallKind, LlmClient, LlmRequest } from './llm.ts'
+import type { FullPageReader } from './proposals/reader.ts'
+import type { SearchSource } from './tick/v5-seams.ts'
 import type { FetchImpl } from './web/fetch.ts'
 
 /**
@@ -35,8 +39,13 @@ const line = (n: number) => `${WORDS[0]![n % 7]} ${WORDS[1]![Math.floor(n / 7) %
 export type FakeAnswer = (req: LlmRequest, n: number) => unknown
 export type FakeAnswers = Partial<Record<CallKind, FakeAnswer>>
 
-export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers } = {}): LlmClient & { calls: LlmRequest[] } {
+/**
+ * `v5`: the answer a v5 world asks for (decided 8.2): every planned step also carries its plain line, and the v5 fields it does not use
+ * as null. Without it the answers are word for word those of a world before v5.
+ */
+export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: boolean } = {}): LlmClient & { calls: LlmRequest[] } {
   const calls: LlmRequest[] = []
+  const v5Fields = (plain: string) => (opts.v5 ? { plain, proposal: null, kind: null, query: null } : {})
   const perKind = new Map<CallKind, number>()
   let sketches = 0
   let thoughts = 0
@@ -54,7 +63,7 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers } = {})
           thought: 'A small thing first.',
           longGoal: null,
           dropLongGoal: false,
-          plan: [opts.build ? step('build', 'Colour clock', 45, 'I want to make a clock out of colour, a bit at a time.') : step('tinker', `a colour field ${sketches + 1}`, 45, 'I want to make a small thing to look at.', { size: 'sketch' }), step('rest', null, 30, 'Rest after.'), step('rest', null, 30, 'Rest some more.')],
+          plan: [opts.build ? step('build', 'Colour clock', 45, 'I want to make a clock out of colour, a bit at a time.', v5Fields('building the colour clock')) : step('tinker', `a colour field ${sketches + 1}`, 45, 'I want to make a small thing to look at.', { size: 'sketch', ...v5Fields('making a colour field') }), step('rest', null, 30, 'Rest after.', v5Fields('resting')), step('rest', null, 30, 'Rest some more.', v5Fields('resting a bit more'))],
           planReason: 'A day with one small thing in it.',
           stayUpLate: null,
         }
@@ -108,4 +117,86 @@ export function fakeSandbox(): Sandbox {
     available: async () => true,
     close: async () => undefined,
   }
+}
+
+// ---- Spec v5 (decided 14): a recorded web for any host, a recorded search source, and a fake resolver.
+
+/** One recorded answer: a page, an error page or a redirect. */
+export interface RecordedPage {
+  status?: number
+  contentType?: string
+  body: string
+  location?: string
+}
+
+/** The recorded web of a v5 dry run (`test/fixtures/ff-v5/web.json` or one like it). */
+export interface RecordedWeb {
+  pages: Record<string, RecordedPage>
+  searches: { default: SearchResult[]; queries: Record<string, SearchResult[]> }
+  /** Names planted to resolve to these addresses; every other name resolves to a public one. */
+  resolve: Record<string, string[]>
+}
+
+export function loadRecordedWeb(file: string): RecordedWeb {
+  const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<RecordedWeb>
+  return { pages: raw.pages ?? {}, searches: { default: raw.searches?.default ?? [], queries: raw.searches?.queries ?? {} }, resolve: raw.resolve ?? {} }
+}
+
+/** Fetch from the recorded pages, for any host. A `robots.txt` that is not recorded is a 404 (no rules); any other page not recorded is a 404 too. */
+export function recordedFetch(web: RecordedWeb): FetchImpl & { requests: string[] } {
+  const requests: string[] = []
+  const fetchImpl = async (url: string) => {
+    requests.push(url)
+    const page = web.pages[url]
+    if (!page) return new Response('not here', { status: 404, headers: { 'content-type': 'text/plain' } })
+    const headers: Record<string, string> = { 'content-type': page.contentType ?? 'text/html' }
+    if (page.location) headers.location = page.location
+    return new Response(page.body, { status: page.status ?? 200, headers })
+  }
+  return Object.assign(fetchImpl, { requests })
+}
+
+/** The fact check's whole-page reader over the recorded pages: their text without tags. A page that is missing or not 200 is a failed read. */
+export function recordedPageReader(web: RecordedWeb): FullPageReader & { reads: string[] } {
+  const reads: string[] = []
+  return {
+    reads,
+    async readFull(url) {
+      reads.push(url)
+      const page = web.pages[url]
+      if (!page) return { ok: false, error: 'could not read: 404' }
+      if ((page.status ?? 200) !== 200) return { ok: false, error: `could not read: ${page.status}` }
+      const text = page.body.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+      return { ok: true, text, finalUrl: url }
+    },
+  }
+}
+
+/** The usage a recorded search books: one search and a small Haiku call. */
+const SEARCH_USAGE = { input: 600, cacheRead: 0, cacheWrite: 0, output: 200, searches: 1 }
+
+/** The search call from the recorded results: a query recorded word for word (case aside) gets its own, any other the default list. */
+export function recordedSearch(web: RecordedWeb): SearchSource & { queries: string[] } {
+  const queries: string[] = []
+  const search = async (query: string) => {
+    queries.push(query)
+    const results = web.searches.queries[query.trim().toLowerCase()] ?? web.searches.default
+    return { results: results.map((r) => ({ ...r })), searches: 1, usage: { ...SEARCH_USAGE } }
+  }
+  return Object.assign(search, { queries })
+}
+
+/** A public address that every name not planted resolves to. */
+export const FAKE_PUBLIC_ADDRESS = '93.184.216.34'
+
+/** The fake resolver (decided 7.2: the resolver is injectable): planted names give their addresses, every other name a public one. It notes every name asked. */
+export function fakeResolver(web: Pick<RecordedWeb, 'resolve'>): ((host: string) => Promise<string[]>) & { asked: Map<string, string[]>; addressesOf: (host: string) => string[] } {
+  const asked = new Map<string, string[]>()
+  const addressesOf = (host: string) => [...(web.resolve[host.replace(/\.$/, '').toLowerCase()] ?? [FAKE_PUBLIC_ADDRESS])]
+  const resolve = async (host: string) => {
+    const addresses = addressesOf(host)
+    asked.set(host, addresses)
+    return addresses
+  }
+  return Object.assign(resolve, { asked, addressesOf })
 }

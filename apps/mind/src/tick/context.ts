@@ -4,7 +4,6 @@ import type {
   Artifact,
   ArtifactKind,
   BudgetCall,
-  Credit,
   BuildRequest,
   Goals,
   Intention,
@@ -32,7 +31,7 @@ import type {
   WorkMeta,
 } from '@forkling/schema'
 import type { BodyWorld, MoodEvent, Trigger, sleepWindow, startPlayback } from '@forkling/sim'
-import type { ModelId, rollLedger } from '../budget.ts'
+import type { ModelId, Money, rollLedger } from '../budget.ts'
 import type { Decision } from '../decision.ts'
 import type { WorkChecker } from '../builds/browser-check.ts'
 import type { Sandbox } from '../builds/sandbox-run.ts'
@@ -132,7 +131,11 @@ export interface TickResult {
 type World = ReturnType<typeof readWorld>
 
 /** A model call that meets the same guards every time: prompt size, dry run, key, budget. See `makeAsk`. */
-export type Ask = <T>(kind: CallKind, model: ModelId, user: string, schema: z.ZodType<T>, maxTokens?: number) => Promise<LlmResult<T> | null>
+/** Options of one call. `system` replaces Merge's own system prompt, for a checker that must not speak as Merge (the review of #545). */
+export interface AskOptions {
+  system?: string
+}
+export type Ask = <T>(kind: CallKind, model: ModelId, user: string, schema: z.ZodType<T>, maxTokens?: number, opts?: AskOptions) => Promise<LlmResult<T> | null>
 
 /**
  * Everything one tick knows and changes, in one place. The steps run in the order `runTick` calls them and each reads
@@ -164,7 +167,7 @@ export interface Tick {
   window: ReturnType<typeof sleepWindow>
   budget: ReturnType<typeof rollLedger>
   /** Money Roman has added (spec v4 5.3): the guards read `effectiveCapUsd(budget, credits)`, never `budget.capUsd` alone. */
-  credits: readonly Credit[]
+  credits: Money
 
   world: BodyWorld
   /** The places in the world (`places/*.json`), in id order. Empty in a world that has none yet. */
@@ -274,6 +277,10 @@ export interface Tick {
 
   /** Spec v5, null while v5 is off: the quest's files as the tick leaves them. */
   quest: QuestState | null
+  /** Spec v5: set when a propose step finishes; the proposal or the map is written after the step is applied. */
+  pendingPropose: { step: PlanStep; index: number } | null
   /** Spec v5: files the v5 steps changed, written with the rest of the world (never in a dry run). */
   v5Writes: V5Write[]
+  /** Paths a v5 step already wrote to disk mid-tick (`writeV5Now`): `writeV5` still reports them as written. */
+  v5Now?: Set<string>
 }

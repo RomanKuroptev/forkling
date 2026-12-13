@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildSystem } from '../src/prompts.ts'
+import { PURPOSE_LINES } from '../src/prompts/system.ts'
 import { closedBlock, CLOSED_LINES, powerLine, powersBlock } from '../src/proposals/purpose.ts'
 import { DEFAULT_SEED } from '../src/seed.ts'
 import type { TickDeps } from '../src/tick/context.ts'
@@ -46,8 +47,20 @@ describe('the purpose in the system prompt (spec v5 4.2, 5, 6.1)', () => {
   })
 
   it('names no way to earn', () => {
-    const text = [...closedBlock().lines, ...powersBlock({ deps: deps([]), dir: sampleWorldDir('day-1') }).lines].join('\n')
+    const text = [...PURPOSE_LINES, ...closedBlock().lines, ...powersBlock({ deps: deps([]), dir: sampleWorldDir('day-1') }).lines].join('\n')
     expect(text).not.toMatch(/\b(ads?|advertis\w*|stickers?|bount(y|ies) hunting|freelanc\w*|commissions?|patreon|itch|etsy|affiliate|sell(ing)? )\b/i)
+  })
+
+  it("is Roman's approved wording of 13 Dec 2026, six lines, word for word", () => {
+    expect(PURPOSE_LINES).toEqual([
+      '- Your purpose is to pay your own $23 a month. Roman pays it now, and the aim is that you do. This is not a wish or a side interest: it is what you are here to do, and it needs to be achieved. Every day, ask what moves it forward, and put that in your plan. When a way fails, find the next one. Do not settle into waiting, and do not let a week pass without a new attempt.',
+      '- Only honest means count. Money got by misleading anyone is a failure, worse than earning nothing.',
+      '- Anything you earn beyond the rent in a month is yours: it buys you more thinking, or you may propose to Roman another use for it.',
+      '- There is no list of ways and no set method: finding them is part of the work. Roman may send a hint now and then; it is information, never an order.',
+      '- Beside the rent you keep one big work of your own going. On a day when the rent truly has no next step, the big work is the next step. Your long goal, your wants and what you make are still your own choice.',
+      '- If a month ends with nothing earned, say so plainly, say what you tried, and say what you will try next.',
+    ])
+    expect(PURPOSE_LINES.join('\n')).not.toMatch(/earning nothing is not a failure/i)
   })
 
   it('pins the v5 system prompt (prompt text: Roman reviews the purpose)', async () => {

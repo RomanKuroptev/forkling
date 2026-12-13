@@ -2,6 +2,7 @@ import { localDate } from '@forkling/sim'
 import type { Proposal } from '@forkling/schema'
 import { clampText } from '../decision.ts'
 import type { Tick } from '../tick/context.ts'
+import { writeV5Now } from '../tick/v5-seams.ts'
 import { proposalWrite } from './quest-state.ts'
 import { clockChange } from './state.ts'
 
@@ -10,6 +11,13 @@ export function updateProposal(t: Tick, p: Proposal): void {
   if (!t.quest) return
   t.quest.proposals = [...t.quest.proposals.filter((q) => q.id !== p.id), p].sort((a, b) => a.id.localeCompare(b.id))
   t.v5Writes.push(proposalWrite(p))
+}
+
+/** `updateProposal`, with the file written to disk at once (`writeV5Now`): for what a paid call or a post produced. */
+export function updateProposalNow(t: Tick, p: Proposal): void {
+  if (!t.quest) return
+  t.quest.proposals = [...t.quest.proposals.filter((q) => q.id !== p.id), p].sort((a, b) => a.id.localeCompare(b.id))
+  writeV5Now(t, proposalWrite(p))
 }
 
 /**

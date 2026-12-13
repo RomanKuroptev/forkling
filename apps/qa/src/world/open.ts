@@ -46,6 +46,8 @@ export interface OpenOptions {
   seed?: number
   /** A phone: 390x844 with the touch controls. Otherwise 1280x800. */
   phone?: boolean
+  /** More query parameters (`stand` puts the visitor somewhere). */
+  query?: Record<string, string>
   /** How long to wait for `__qa.ready`. */
   timeoutMs?: number
 }
@@ -57,6 +59,7 @@ export async function openWorld(browser: Browser, url: string, opts: OpenOptions
   page.on('pageerror', (e) => errors.push(e.message))
   const query = new URLSearchParams({ world: 'local', qa: '1', now: opts.now, seed: String(opts.seed ?? 1), bubble: '0' })
   if (opts.phone) query.set('touch', '1')
+  for (const [k, v] of Object.entries(opts.query ?? {})) query.set(k, v)
   await page.goto(`${url}?${query}`)
   try {
     await page.waitForFunction(() => (globalThis as unknown as { __qa?: { ready: boolean } }).__qa?.ready === true, null, { timeout: opts.timeoutMs ?? 60_000 })

@@ -27,7 +27,7 @@ describe('the v5 prompt seams', () => {
     expect(v4).toContain('nobody gives you goals')
     expect(v4).not.toContain('## Your purpose')
     expect(v5).not.toContain('nobody gives you goals')
-    expect(v5).toContain('## Your purpose\n- You cost $23 a month to exist')
+    expect(v5).toContain('## Your purpose\n- Your purpose is to pay your own $23 a month.')
     expect(v5).toContain('## Your ten verbs')
     expect(v5).toContain('\n- propose: ')
   })

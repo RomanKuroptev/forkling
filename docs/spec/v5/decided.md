@@ -282,3 +282,4 @@ More answers from the coordinator. They bind every lane.
 11. **Address pinning is the default** on the open path; the unpinned path is a test-only option.
 12. **Walls get a faint surface pattern,** so a wall seen close up still reads as a wall; the camera does not push back. It changes today's world too, so Roman sees pictures first.
 13. **Lanes add their own optional, additive schema fields** now that lane S is finished, each with a schema test.
+14. **13 Dec 2026: Roman chose more insistent purpose wording** (the goal needs to be achieved; a daily question; a new attempt each week), with honesty stated right after it; the line 'earning nothing is not a failure' is not used; full text in `PURPOSE_LINES`.

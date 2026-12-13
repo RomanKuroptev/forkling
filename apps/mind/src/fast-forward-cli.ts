@@ -11,7 +11,8 @@ import { createBrowserChecker } from './builds/browser-check.ts'
 import { createSandbox } from './builds/sandbox-run.ts'
 import { anthropicSessionModel } from './builds/session.ts'
 import { hasCredentials } from './credentials.ts'
-import { fakeFetch, fakeModel, fakeSandbox, fakeSessionModel } from './fast-forward-fakes.ts'
+import { fakeFetch, fakeModel, fakeResolver, fakeSandbox, fakeSessionModel, loadRecordedWeb, recordedFetch, recordedPageReader, recordedSearch } from './fast-forward-fakes.ts'
+import { v5On } from './fast-forward-rules.ts'
 import { localMidnight, remotesOf, runFastForward } from './fast-forward.ts'
 import { parseHints, parseMoney, ROMAN_MODES, type RomanMode } from './fast-forward-issues.ts'
 import { anthropicClient } from './llm.ts'
@@ -39,6 +40,8 @@ end it writes the run report and a short summary (path printed). Exit code 0 on 
                 the next 09:00 (yes, no, mixed drawn from the world's seed, or silent). Default yes. A stranger comments and labels too
   --money       a world with v5 on: Roman's ledger comments, "<day>:<usd>" separated by spaces, booked as earned at 09:00 that day
   --hints       a world with v5 on: a JSON file of Roman's hints, [{"day": 2, "text": "..."}], posted at 09:00 on their day
+  --web-recorded  a world with v5 on: read pages, searches and names from a recorded web file (default for a v5 dry run:
+                apps/mind/test/fixtures/ff-v5/web.json); any host, nothing real is reached
   --dry-run     a smoke run with a fake model and a fake web: no key needed, nothing spent
 
 The model key comes from ANTHROPIC_API_KEY; without it only --dry-run runs.`
@@ -72,6 +75,7 @@ async function main(): Promise<number> {
       roman: { type: 'string', default: 'yes' },
       money: { type: 'string' },
       hints: { type: 'string' },
+      'web-recorded': { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   })
@@ -108,6 +112,10 @@ async function main(): Promise<number> {
   if (remotes.length) throw new Error(`${dir} has a git remote (${remotes.join(', ')}). Fast-forward runs only on a copy with none: remove it yourself, or use --clone-from`)
 
   const forkling = JSON.parse(readFileSync(join(dir, 'forkling.json'), 'utf8')) as { species?: string; timezone?: string }
+  // A v5 world reads a recorded web in a dry run, or when one is named (decided 14): pages and searches for any host, and a fake resolver.
+  const v5 = v5On(dir)
+  const recordedFile = values['web-recorded'] ? resolve(base, values['web-recorded']) : v5 && dryRun ? fileURLToPath(new URL('../test/fixtures/ff-v5/web.json', import.meta.url)) : null
+  const recorded = recordedFile ? loadRecordedWeb(recordedFile) : null
   const timezone = forkling.timezone ?? 'Europe/Stockholm'
   const species = loadSpecies(forkling.species ?? 'cat')
   const startDate = values.start ?? localDate(timezone, Date.now() + 86_400_000)
@@ -121,10 +129,11 @@ async function main(): Promise<number> {
     days,
     capUsd: cap,
     startMs: localMidnight(timezone, startDate),
-    llm: dryRun ? fakeModel({ build: values.sessions }) : anthropicClient(),
+    llm: dryRun ? fakeModel({ build: values.sessions, v5 }) : anthropicClient(),
     ...(values.sessions ? { sessions: dryRun ? { model: fakeSessionModel(), sandbox: fakeSandbox() } : { model: anthropicSessionModel(new Anthropic()), sandbox: createSandbox() } } : {}),
-    fetchImpl: snapshot ? snapshotFetch(snapshot) : dryRun ? fakeFetch : (url, init) => fetch(url, init),
-    ...(snapshot ? { realSleep: async () => undefined } : {}),
+    fetchImpl: recorded ? recordedFetch(recorded) : snapshot ? snapshotFetch(snapshot) : dryRun ? fakeFetch : (url, init) => fetch(url, init),
+    ...(snapshot || recorded ? { realSleep: async () => undefined } : {}),
+    ...(recorded ? { v5Web: { search: recordedSearch(recorded), pageReader: recordedPageReader(recorded), resolver: fakeResolver(recorded) } } : {}),
     workCheck: createBrowserChecker(),
     pack: species.pack,
     behaviors: species.behaviors,

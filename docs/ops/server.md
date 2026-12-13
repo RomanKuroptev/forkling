@@ -58,6 +58,7 @@ Releases also pin the tag in Merge's repo workflows (`mind.yml`, `pages.yml`, `w
 - Model cap **$15** a month (`capUsd` in `brain/budget.json`) plus the server about **$7.40** = about **$22.40** a month. The hard rule is at most $23 including the server (CLAUDE.md).
 - Extra money (donations) is added only by Roman, as entries in `brain/credits.json`; the effective cap is `capUsd` plus that month's credits.
 - `/health` reports when the Anthropic account's credit is empty (since v0.19.2); the mind then backs off, and the watchdog fails so Roman gets an email.
+- Under v5, `/health` `spend.journal` means the budget journal cannot be trusted and every model call has stopped: follow [`budget-journal.md`](budget-journal.md).
 
 ## Open TODOs
 
