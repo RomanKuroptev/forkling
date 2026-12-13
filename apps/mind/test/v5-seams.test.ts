@@ -56,10 +56,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
-  V5_INTAKE.length = 0
-  V5_WORK.length = 0
-  V5_SYSTEM_BLOCKS.length = 0
-  V5_USER_BLOCKS.length = 0
+  // Take out only what the test registered; the lanes' own entries stay.
+  for (const list of [V5_INTAKE, V5_WORK, V5_SYSTEM_BLOCKS, V5_USER_BLOCKS] as unknown[][]) list.splice(registered.get(list) ?? list.length)
 })
 
 const rest = { thought: 'Quiet.', longGoal: null, dropLongGoal: false, plan: [{ verb: 'rest', target: null, reason: 'Rest.', minutes: 30, wantId: null, deep: null, size: null }], planReason: 'A rest.', stayUpLate: null }
@@ -73,7 +71,9 @@ function recordingLlm(seen: { system: string; user: string }[]): LlmClient {
   }
 }
 
+const registered = new Map<unknown[], number>()
 async function tickWith(on: boolean) {
+  for (const list of [V5_INTAKE, V5_WORK, V5_SYSTEM_BLOCKS, V5_USER_BLOCKS] as unknown[][]) registered.set(list, list.length)
   if (on) writeFileSync(file('mind/config.json'), JSON.stringify({ v5: { on: true } }))
   const order: string[] = []
   V5_INTAKE.push((t) => void order.push(`intake ${t.nowIso}`))

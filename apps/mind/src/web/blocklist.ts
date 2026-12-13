@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 /**
  * The open web's rails on an address (spec v5 2.1, decided 7.3 and 7.5). Under v5 Merge may read any https page whose host
  * is not blocked and whose query carries no credential; the address check (`address.ts`) then refuses a host that resolves
@@ -168,6 +169,9 @@ export function credentialIn(url: string): string | null {
   return null
 }
 
+/** The longest address read on the open web. */
+export const MAX_URL_CHARS = 8 * 1024
+
 /**
  * Why Merge may not read a URL on the open web, or null when it may: https, no port, no login in the address, a host that is
  * not blocked, and no credential in the query. The address check (`address.ts`) comes after this, at every hop.
@@ -179,10 +183,27 @@ export function openUrlProblem(url: string, extra: readonly string[] = []): stri
   } catch {
     return 'not a URL'
   }
+  if (url.length > MAX_URL_CHARS) return 'the address is over 8 KiB'
   if (u.protocol !== 'https:') return 'not https'
   if (u.port !== '') return 'has a port'
   if (u.username !== '' || u.password !== '') return 'has a login in the address'
-  return blockedBy(u.hostname, extra) ?? credentialIn(url)
+  return internalName(u.hostname) ?? blockedBy(u.hostname, extra) ?? credentialIn(url)
+}
+
+/** Name endings that are only ever local or internal, never a public site's. */
+export const INTERNAL_SUFFIXES: readonly string[] = ['local', 'localdomain', 'internal', 'intranet', 'lan', 'home', 'home.arpa', 'corp', 'private', 'localhost']
+
+/**
+ * Why a host name can only be internal, or null: a single label (a resolver's search domains could make it an internal name)
+ * or one of `INTERNAL_SUFFIXES`. Refused before any lookup. An address written as a host is left to the address check.
+ */
+export function internalName(hostname: string): string | null {
+  const bare = hostname.replace(/^\[|\]$/g, '')
+  if (isIP(bare) !== 0) return null
+  const host = normalHost(bare)
+  if (!host.includes('.')) return 'a name with no dot is only ever local'
+  const suffix = INTERNAL_SUFFIXES.find((s) => host === s || host.endsWith(`.${s}`))
+  return suffix ? `a name ending in .${suffix} is only ever local` : null
 }
 
 /** A URL Merge may read on the open web (before the address check). */

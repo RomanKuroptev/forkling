@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { Project, PROJECT_DOCS, PROJECT_LIMITS, Wish, WorkMeta } from '@forkling/schema'
+import { Project, PROJECT_DOCS, PROJECT_EXTENSIONS, PROJECT_EXTENSIONS_V5, PROJECT_LIMITS, Wish, WorkMeta } from '@forkling/schema'
 import { kit } from '@forkling/schema/kit'
 import { validatePlace } from '@forkling/sim'
 import type { WorkChecker } from './builds/browser-check.ts'
 import { refFile } from './builds/tend.ts'
 import { memeSeeds, verifyMemeSources } from './builds/memes.ts'
 import { checkProjectPath, listProjectFiles, resolveProjectPath } from './builds/project-files.ts'
+import { readMindConfig } from './tick/variety.ts'
 import { staticCheck } from './builds/work-check.ts'
 import type { GitRunner } from './tick/git.ts'
 
@@ -208,11 +209,13 @@ function checkProject(world: string, id: string, changes: readonly Change[], pro
   const here = (message: string) => problems.push(`projects/${id}: ${message}`)
   if (!PROJECT_ID.test(id)) return here('the folder name is not a plain id')
   const folder = join(world, 'projects', id)
+  // Under v5 a project may also hold .csv files (decided 8.8).
+  const extensions = readMindConfig(world).config.v5.on ? PROJECT_EXTENSIONS_V5 : PROJECT_EXTENSIONS
   for (const c of changes) {
     const name = c.path.slice(`projects/${id}/`.length)
     if (c.status === 'D' || name === 'project.json') continue
     if (name.startsWith('src/')) {
-      const r = resolveProjectPath(folder, name)
+      const r = resolveProjectPath(folder, name, extensions)
       if (!r.ok) here(r.reason)
     } else if (name.startsWith('shots/')) {
       if (!SHOT.test(name)) here(`${name} is not named shots/<n>.png`)
@@ -240,7 +243,7 @@ function checkProject(world: string, id: string, changes: readonly Change[], pro
 
   const files = listProjectFiles(folder)
   for (const f of files) {
-    const named = checkProjectPath(f.path)
+    const named = checkProjectPath(f.path, extensions)
     if (!named.ok) here(named.reason)
     if (f.bytes > PROJECT_LIMITS.fileBytes) here(`src/${f.path} is ${Math.ceil(f.bytes / 1024)} KB, over the 500 KB a file may be`)
   }

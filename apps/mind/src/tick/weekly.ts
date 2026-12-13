@@ -1,19 +1,23 @@
 import { kit } from '@forkling/schema/kit'
-import { Health, LongGoalReview, WeeklyReview, WorkMeta, requestAnswerForPrompt } from '@forkling/schema'
-import { checkAbout, goalReviewDue, MAX_REVIEW_RENAMES, neglectFor, validatePlacePatch, weeklyDue, WEEKLY_RETRY_MS } from '@forkling/sim'
+import { Health, LongGoalReview, LongGoalReviewV5, WeeklyReview, WorkMeta, requestAnswerForPrompt } from '@forkling/schema'
+import { checkAbout, cutWords, goalReviewDue, MAX_REVIEW_RENAMES, neglectFor, validatePlacePatch, weeklyDue, WEEKLY_RETRY_MS } from '@forkling/sim'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { readProjects } from '../builds/projects.ts'
 import { readWorks } from '../builds/works.ts'
 import { clampText } from '../decision.ts'
 import { claimsHuman, wordCount } from '../honesty.ts'
 import { stopFailure } from '../llm.ts'
-import { buildGoalReviewUser, GOAL_REVIEW_MAX_TOKENS } from '../prompts/goal-review.ts'
+import { buildGoalReviewUser, GOAL_REVIEW_MAX_TOKENS, GOAL_REVIEW_MAX_TOKENS_V5, MOVED_WORDS, type GoalReviewV5 } from '../prompts/goal-review.ts'
 import { buildWeeklyUser, type WeeklyInput } from '../prompts/weekly.ts'
 import { readSelfRequests } from '../self-requests.ts'
 import { readTimelineSince } from '../stream.ts'
 import { readWishes } from '../wishes.ts'
+import { readFieldNotes, readReviewNotes } from '../world.ts'
 import type { Tick } from './context.ts'
+import { nowQuest } from './now.ts'
 import { clock, weekday } from './util.ts'
+import { writeReviewNote } from './write.ts'
 
 /** The review, about.md, the long goal and the renames take room, and Sonnet's thinking counts too. */
 const WEEKLY_OUTPUT_TOKENS = 6000
@@ -109,7 +113,94 @@ export async function weeklyStep(t: Tick): Promise<void> {
 }
 
 const MAX_GOAL_STEP_LINES = 30
+const MAX_SESSION_LINES = 5
+const MAX_NOTE_LINES = 5
+
+/**
+ * When the 3-day review last looked, for `goalReviewDue`: the long goal's own time of review and the newest review note, whichever is
+ * later. With neither (no long goal, no note yet) the count starts at the first day, so the first review is on day 4. Null when even that
+ * is unknown.
+ */
+function lastLooked(t: Tick, goalReviewedAt: string | null, v5: boolean): string | null {
+  const times = [goalReviewedAt, ...(v5 ? [readReviewNotes(t.dir).at(-1)?.at ?? null] : [])].filter((x): x is string => x !== null)
+  if (times.length === 0) return v5 && t.forkling.dayOne ? new Date(localMidnightMs(t.forkling.dayOne, t.tz)).toISOString() : null
+  return times.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b))
+}
+
+/** The first instant of a local date in a time zone, so that "day 4" begins at the world's midnight and not at UTC's. */
+export function localMidnightMs(date: string, tz: string): number {
+  const want = Date.parse(`${date}T00:00:00Z`)
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  let ms = want
+  for (let i = 0; i < 3; i++) {
+    const p = Object.fromEntries(parts.formatToParts(ms).map((x) => [x.type, x.value]))
+    ms += want - Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute))
+  }
+  return ms
+}
+
+/** What the review is also shown under v5: the rent, the trials, the big work's latest sessions and the field notes of the week. */
+function questInput(t: Tick): GoalReviewV5 {
+  const quest = nowQuest(t)
+  const { projects } = readProjects(t.dir)
+  const big = t.goals.long?.project ? projects.find((p) => p.id === t.goals.long?.project) : undefined
+  const weekAgo = t.nowMs - 7 * DAY_MS
+  return {
+    day: quest?.day ?? null,
+    earnedUsd: quest?.earnedUsd ?? 0,
+    rentUsd: quest?.rentUsd ?? 0,
+    trials: (quest?.trials ?? []).map((x) => ({ title: x.title, measure: x.measure, day: x.day })),
+    waiting: quest?.waiting?.title ?? null,
+    bigWork: big
+      ? {
+          id: big.id,
+          name: big.name,
+          aim: big.aim,
+          sessions: big.sessions.slice(-MAX_SESSION_LINES).map((s) => `${s.at.slice(0, 10)}: ${s.caption}${s.broken ? ' (it was broken)' : ''}${s.looked === false ? ' (it never looked at the page)' : ''}`),
+        }
+      : null,
+    projects: projects.filter((p) => p.status === 'building').map((p) => ({ id: p.id, name: p.name })),
+    fieldNotes: readFieldNotes(t.dir)
+      .filter((n) => n.state === 'published' && Date.parse(n.writtenAt) >= weekAgo)
+      .slice(-MAX_NOTE_LINES)
+      .map((n) => `${n.title}: ${n.finding}`),
+  }
+}
+
+/**
+ * Under v5 (decided 8.3, 8.4): `moved` is kept as `mind/reviews/<date>.md` for the next morning, cut to 150 words and dropped if it
+ * claims to be human; `project` marks the big work on the long goal, if it is a project that is being built. Code acts on nothing else.
+ */
+function applyMoved(t: Tick, review: LongGoalReviewV5): void {
+  const moved = review.moved?.trim()
+  // A note is always written after a usable answer: it is the record that this review ran, which keeps the next one 3 days away.
+  let text = NO_NOTE
+  if (moved) {
+    if (claimsHuman(moved)) t.notes.push('claim dropped, what moved: it claimed to be human')
+    else {
+      const fitted = cutWords(moved, MOVED_WORDS)
+      if (fitted.cut) t.notes.push(`what moved: cut to ${MOVED_WORDS} words`)
+      text = clampText(fitted.text, 1200)
+    }
+  }
+  if (!t.deps.dryRun) writeReviewNote(t.dir, { date: t.today, at: t.nowIso, text })
+  const id = review.project?.trim()
+  if (!id) return
+  const long = t.goals.long
+  if (!long) return void t.notes.push('the big work was not marked: there is no long goal to hold it')
+  const project = readProjects(t.dir).projects.find((p) => p.id === id)
+  if (!project || project.status !== 'building') return void t.notes.push(`the big work was not marked: ${clampText(id, 48)} is not a project being built`)
+  if (long.project !== id) {
+    t.goals.long = { ...long, project: id }
+    const why = clampText(review.reason.trim(), 200)
+    t.remember.push({ at: t.nowIso, kind: 'event', text: clampText(`${project.name} is my big work now${why ? `: ${why}` : '.'}`, 300) })
+    t.parts.push('named the big work')
+  }
+}
 const GOAL_REVIEW_STEP_DAYS = 3
+const MAX_GOAL_REVIEW_TRIES = 3
+/** What the note says when the answer kept none. */
+const NO_NOTE = 'The review kept no note.'
 
 /**
  * The long goal is looked at every 3 days, not only on Sunday (it stood unreviewed from its first hour). One Sonnet call asks the
@@ -120,16 +211,22 @@ const GOAL_REVIEW_STEP_DAYS = 3
 export async function goalReviewStep(t: Tick): Promise<void> {
   const { mind } = t
   const long = t.goals.long
-  if (!long || t.parts.includes('weekly review')) return
+  const v5 = t.config.v5.on
+  // Under v5 the review runs every 3 days whether or not there is a long goal (decided 8.3).
+  if ((!long && !v5) || t.parts.includes('weekly review')) return
   // The topic of the goal is closed for writing: look at it early, once a day (audit 17 Nov).
   const early = mind.goalReviewEarly?.date === t.today && mind.goalReviewEarlyOn !== t.today
-  if (!goalReviewDue({ nowMs: t.nowMs, asleep: t.asleep, reviewedAt: long.reviewedAt, lastTriedMs: mind.goalReviewTriedAt ? Date.parse(mind.goalReviewTriedAt) : null, early })) return
+  const reviewedAt = long ? lastLooked(t, long.reviewedAt, v5) : v5 ? lastLooked(t, null, true) : null
+  // Under v5, at most 3 tries a day: a cut-off answer is not asked for again and again.
+  if (v5 && mind.goalReviewTries?.date === t.today && mind.goalReviewTries.count >= MAX_GOAL_REVIEW_TRIES) return
+  if (!goalReviewDue({ nowMs: t.nowMs, asleep: t.asleep, reviewedAt, lastTriedMs: mind.goalReviewTriedAt ? Date.parse(mind.goalReviewTriedAt) : null, early })) return
 
   const steps = readTimelineSince(t.dir, t.today, GOAL_REVIEW_STEP_DAYS).slice(-MAX_GOAL_STEP_LINES)
   const user = buildGoalReviewUser({
     localTime: `${weekday(t.tz, t.nowMs)} ${t.today} ${clock(t.tz, t.nowMs)}`,
     timeZone: t.tz,
-    longGoal: { text: long.text, reason: long.reason, since: long.setAt.slice(0, 10), reviewed: long.reviewedAt.slice(0, 10) },
+    longGoal: long ? { text: long.text, reason: long.reason, since: long.setAt.slice(0, 10), reviewed: long.reviewedAt.slice(0, 10) } : null,
+    ...(v5 ? { v5: questInput(t) } : {}),
     steps: steps.map((s) => `${s.at.slice(0, 10)} ${s.verb}${s.targetId ? ` ${s.targetId}` : ''}: ${s.reason}`),
     interests: Object.entries(t.interests.topics)
       .sort((a, b) => b[1].weight - a[1].weight)
@@ -137,16 +234,21 @@ export async function goalReviewStep(t: Tick): Promise<void> {
       .map(([topic, i]) => `${topic} (${Math.round(i.weight)})`),
     ...(early && mind.goalReviewEarly ? { closedForWriting: { pages: mind.goalReviewEarly.closed, days: t.config.variety.sameTopicWrites.days } } : {}),
   })
-  const result = await t.ask('goalreview', 'claude-sonnet-5-5', user, LongGoalReview, GOAL_REVIEW_MAX_TOKENS)
-  const parsed = LongGoalReview.safeParse(result?.parsed)
+  if (v5) mind.goalReviewTries = { date: t.today, count: (mind.goalReviewTries?.date === t.today ? mind.goalReviewTries.count : 0) + 1 }
+  const schema = v5 ? LongGoalReviewV5 : LongGoalReview
+  const result = await t.ask('goalreview', 'claude-sonnet-5-5', user, schema, v5 ? GOAL_REVIEW_MAX_TOKENS_V5 : GOAL_REVIEW_MAX_TOKENS)
+  const parsed = schema.safeParse(result?.parsed)
   if (!result || !parsed.success || stopFailure(result.stopReason, result.parsed)) {
     if (!t.deps.dryRun) t.notes.push(`the long goal review gave nothing usable: trying again in ${WEEKLY_RETRY_MS / 60_000} minutes`)
     mind.goalReviewTriedAt = t.nowIso
     return
   }
   applyLongGoal(t, parsed.data)
-  if (parsed.data.action === 'continue') t.remember.push({ at: t.nowIso, kind: 'event', text: clampText(`I looked at my long goal and kept it: ${parsed.data.reason.trim() || 'It is still what I want.'}`, 300) })
-  delete mind.goalReviewTriedAt
+  if (v5) applyMoved(t, parsed.data as LongGoalReviewV5)
+  if (parsed.data.action === 'continue' && long) t.remember.push({ at: t.nowIso, kind: 'event', text: clampText(`I looked at my long goal and kept it: ${parsed.data.reason.trim() || 'It is still what I want.'}`, 300) })
+  // Under v5 the time of the last try stays, so a note that was lost cannot make the next tick ask again.
+  if (v5) mind.goalReviewTriedAt = t.nowIso
+  else delete mind.goalReviewTriedAt
   if (early) {
     mind.goalReviewEarlyOn = t.today
     delete mind.goalReviewEarly
@@ -220,7 +322,8 @@ function applyLongGoal(t: Tick, goal: WeeklyReview['longGoal']): void {
     t.notes.push('claim dropped, long goal: it claimed to be human')
     return
   }
-  t.goals.long = { text, reason, setAt: current?.text === text ? current.setAt : t.nowIso, reviewedAt: t.nowIso }
+  // The big work belongs to the goal's holder, not to its wording: a change of goal keeps it.
+  t.goals.long = { text, reason, setAt: current?.text === text ? current.setAt : t.nowIso, reviewedAt: t.nowIso, ...(current?.project ? { project: current.project } : {}) }
   t.remember.push({ at: t.nowIso, kind: 'event', text: clampText(`My long goal is now "${text}": ${reason}`, 300) })
   t.parts.push('new long goal')
 }
