@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Credits, type Credit } from '@forkling/schema'
 import { effectiveCapUsd } from '../src/budget.ts'
 import { CREDITS_PATH, parseLedgerComment, readCredits, readMoney, replyText, syncLedger } from '../src/credits.ts'
+import { renderedText } from '../src/issues.ts'
 import { FORKLING_MARK, MERGE_WRITES, type AuthorAssociation, type IssueClient, type IssueComment, type IssueState } from '../src/issues-types.ts'
 
 describe('parseLedgerComment (decided 6.2)', () => {
@@ -147,8 +148,9 @@ describe('syncLedger (decided 2.1, 6.1 to 6.3)', () => {
     const reply = issues.posted[0]!.body
     expect(reply.startsWith(MERGE_WRITES)).toBe(true)
     expect(reply).toContain(FORKLING_MARK)
-    expect(reply).toContain('$3.50')
-    expect(reply).toContain('earned')
+    // Text parts are escaped (\$3\.50 in the raw body); the words are checked as GitHub shows them.
+    expect(renderedText(reply)).toContain('$3.50')
+    expect(renderedText(reply)).toContain('earned')
     await syncLedger({ issues, dir })
     expect(issues.posted).toHaveLength(1)
   })
@@ -159,7 +161,7 @@ describe('syncLedger (decided 2.1, 6.1 to 6.3)', () => {
     const result = await syncLedger({ issues, dir })
     expect(result.changed).toBe(false)
     expect(issues.posted).toHaveLength(1)
-    expect(issues.posted[0]!.body).toContain('earned 3.50')
+    expect(renderedText(issues.posted[0]!.body)).toContain('earned 3.50')
     await syncLedger({ issues, dir })
     expect(issues.posted).toHaveLength(1)
   })
