@@ -329,6 +329,7 @@ const GhEvent = z
     event: z.string(),
     actor: z.object({ login: z.string() }).passthrough().nullable(),
     label: z.object({ name: z.string() }).passthrough().optional(),
+    commit_id: z.string().nullable().optional(),
     created_at: z.string(),
   })
   .passthrough()
@@ -592,7 +593,8 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
         return { name, by, byOwner: by !== '' && by.toLowerCase() === owner, at: set?.at ?? '' }
       })
       // Who closed it: the newest `closed` event while the issue is closed (an issue reopened and closed again counts its last close).
-      const closed = issue.state === 'open' ? undefined : [...events].filter((e) => e.event === 'closed').sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1)
+      // A close a commit made is left out: the server pushes commits as the owner's account, so its actor would read as Roman.
+      const closed = issue.state === 'open' ? undefined : [...events].filter((e) => e.event === 'closed' && !e.commit_id).sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1)
       const closedBy = closed ? { by: closed.actor?.login ?? '', byOwner: !!closed.actor?.login && closed.actor.login.toLowerCase() === owner, at: closed.created_at } : undefined
       const comments = ghComments.map((c): IssueComment => ({ id: c.id, authorAssociation: association(c.author_association), at: c.created_at, updatedAt: c.updated_at, body: c.body ?? '' }))
       // The author's login and the body exactly as GitHub gives them now (undefined when missing): lane C's acts and the queue check both.
@@ -602,6 +604,7 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
         locked: issue.locked,
         ...(issue.user?.login ? { author: issue.user.login } : {}),
         authorIsOwner: isOwner(issue.user?.login) && issue.author_association === 'OWNER',
+        ...(issue.created_at ? { createdAt: issue.created_at } : {}),
         ...(typeof issue.body === 'string' ? { body: issue.body } : {}),
         labels,
         comments,
