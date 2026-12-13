@@ -228,7 +228,7 @@ function endTrial(t: Tick, p: Proposal, step: PlanStep): void {
 }
 
 /** The Opus calls (propose, scout): booked before the call and on disk at once; with no usable answer, an hour's wait and 3 a day. */
-export const OPUS_TRIES: TryRule = { perDay: 3, total: 1000, waitMs: 3_600_000 }
+export const OPUS_TRIES: TryRule = { perDay: 1, total: 1000, waitMs: 3_600_000 }
 
 async function propose(t: Tick, step: PlanStep, index: number, known: Proposal | null): Promise<void> {
   const quest = t.quest!
