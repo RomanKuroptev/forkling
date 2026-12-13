@@ -1,8 +1,11 @@
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { SearchResult } from '@forkling/schema'
-import { FAKE_PUBLIC_ADDRESS, fakeModel, fakeResolver, loadRecordedWeb, recordedFetch, recordedPageReader, recordedSearch } from '../src/fast-forward-fakes.ts'
+import { FAKE_PUBLIC_ADDRESS, FAKE_V5_PROPOSAL, FAKE_V5_QUERY, fakeModel, fakeResolver, loadRecordedWeb, recordedFetch, recordedPageReader, recordedSearch } from '../src/fast-forward-fakes.ts'
 import type { LlmRequest } from '../src/llm.ts'
+import { ProposeOutput, ScoutOutput } from '../src/proposals/propose.ts'
+import { ReviewOutput } from '../src/proposals/check.ts'
+import { LongGoalReviewV5, SleepRewriteAnswer, WeeklyReview } from '@forkling/schema'
 
 const web = loadRecordedWeb(fileURLToPath(new URL('./fixtures/ff-v5/web.json', import.meta.url)))
 
@@ -55,8 +58,55 @@ describe('the fake model in a v5 world', () => {
     for (const s of answer.plan) {
       expect(typeof s.plain).toBe('string')
       expect((s.plain as string).length).toBeLessThanOrEqual(60)
-      expect(s).toMatchObject({ proposal: null, kind: null, query: null })
+      expect(s).toMatchObject({ proposal: null, kind: null })
+      // Only the day-1 search carries a query.
+      expect(s.query).toBe(s.verb === 'wander' ? FAKE_V5_QUERY : null)
     }
+  })
+
+  const ask = (kind: string, user: string) => ({ ...morning, kind, user }) as unknown as LlmRequest
+  const recorded = loadRecordedWeb(fileURLToPath(new URL('./fixtures/ff-v5/web.json', import.meta.url)))
+  const pageText = (url: string) => recorded.pages[url]!.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  const shown = 'sources: https://jams.example.org/rules https://prints.example.org/sell'
+
+  it('searches and draws the map on day 1, proposes on the next morning, then keeps to the plain days', async () => {
+    const llm = fakeModel({ v5: true })
+    const verbs = async () => ((await llm.complete(morning)).parsed as { plan: { verb: string; target: string | null }[] }).plan.map((s) => `${s.verb}:${s.target ?? ''}`)
+    expect(await verbs()).toEqual([`wander:${FAKE_V5_QUERY}`, 'propose:ways', 'tinker:a colour field 1', 'rest:', 'rest:'])
+    // The map comes before the proposal: until the scout call is answered, the morning asks for the map again.
+    expect((await verbs())[1]).toBe('propose:ways')
+    await llm.complete(ask('scout', shown))
+    expect(await verbs()).toEqual([`propose:${FAKE_V5_PROPOSAL}`, 'tinker:a colour field 1', 'rest:', 'rest:'])
+    await llm.complete(ask('propose', shown))
+    expect((await verbs())[0]).toBe('tinker:a colour field 1')
+  })
+
+  it('answers the scout and the proposal only with pages it was shown, quoting them word for word', async () => {
+    const llm = fakeModel({ v5: true })
+    const map = ScoutOutput.parse((await llm.complete(ask('scout', shown))).parsed)
+    expect(map.ways.length).toBe(2)
+    for (const w of map.ways) expect(pageText(w.url)).toContain(w.allowsAi)
+    expect(ScoutOutput.parse((await llm.complete(ask('scout', 'no sources'))).parsed).ways).toEqual([])
+    const proposal = ProposeOutput.parse((await llm.complete(ask('propose', shown))).parsed)
+    expect(proposal.facts.filter((f) => f.main)).toHaveLength(1)
+    for (const f of proposal.facts) expect(pageText(f.url)).toContain(f.quote)
+    expect((await llm.complete(ask('propose', 'no sources'))).parsed).toBeNull()
+  })
+
+  it('answers the second reader with one verdict per fact, the 3-day and weekly reviews, and the sleep rewrite on the batch and as a late call', async () => {
+    const llm = fakeModel({ v5: true })
+    const review = ReviewOutput.parse((await llm.complete(ask('factcheck', '<data source="fact-1">\n</data>\n<data source="fact-2">'))).parsed)
+    expect(review.facts).toHaveLength(2)
+    expect(review.verdict).toBe('send')
+    LongGoalReviewV5.parse((await llm.complete(ask('goalreview', ''))).parsed)
+    WeeklyReview.parse((await llm.complete(ask('weekly', ''))).parsed)
+    const day = 'starts with "Day 3"\n2026-12-16#1 | made | a thing\n2026-12-16#2 | thought | a thought'
+    const late = SleepRewriteAnswer.parse((await llm.complete(ask('sleeplate', day))).parsed)
+    expect(late.diary.paragraphs).toEqual([{ text: 'Day 3. I kept to my plan and made what I set out to make.', refs: ['2026-12-16#1'] }])
+    const id = await llm.submitBatch({ ...ask('sleep', day), kind: 'sleep' } as never)
+    const done = await llm.fetchBatch(id, SleepRewriteAnswer)
+    expect(done.status).toBe('done')
+    expect(SleepRewriteAnswer.parse(done.status === 'done' ? done.parsed : null).diary.paragraphs[0]!.text).toMatch(/^Day 3\b/)
   })
   it('answers as before without v5', async () => {
     const answer = (await fakeModel().complete(morning)).parsed as { plan: Record<string, unknown>[] }

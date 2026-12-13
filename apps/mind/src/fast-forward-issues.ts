@@ -155,6 +155,8 @@ export function fakeIssues(o: FakeIssuesOptions) {
   const open = (kind: FakeIssue['kind'], title: string, body: string): FakeIssue => {
     const issue: FakeIssue = { number: nextIssue++, kind, title, body, openedAt: now(), locked: false, labels: [], comments: [] }
     issues.set(issue.number, issue)
+    // The server opens every issue as the owner's account, with its kind as a label, as the real client does.
+    label(issue, kind, issue.openedAt, true)
     if (kind === 'proposal' || kind === 'act') {
       // Roman's first answer, and the stranger's label (labels by anyone else must change nothing, decided 2.2).
       const answer = firstAnswer(issue)
@@ -190,6 +192,11 @@ export function fakeIssues(o: FakeIssuesOptions) {
       number: issue.number,
       open: true,
       locked: issue.locked,
+      // Opened by the server as the owner's account: the queue reads only an issue the owner opened, with its body and time.
+      author: ROMAN,
+      authorIsOwner: true,
+      body: issue.body,
+      createdAt: iso(issue.openedAt),
       labels: issue.labels.filter((l) => Date.parse(l.at) <= t).map((l) => ({ ...l })),
       comments: issue.comments.filter((c) => Date.parse(c.at) <= t).map((c) => ({ ...c })),
     }
