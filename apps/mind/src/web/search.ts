@@ -6,7 +6,8 @@ import type { Usage } from '../budget.ts'
 import { SearchOffError, type LlmClient, type SearchHit } from '../llm.ts'
 import { readSearchDay, V5_PATHS } from '../world.ts'
 import { isIpLiteral } from './address.ts'
-import { BASE_HOSTS, normalHost, openAllowed, stripTracking } from './blocklist.ts'
+import { BASE_HOSTS, normalHost, openAllowed, secretValue, stripTracking } from './blocklist.ts'
+import type { Item } from './item.ts'
 import { narrowNewsWord } from './news-skip.ts'
 
 /**
@@ -25,6 +26,10 @@ const TIME_ZONE = 'Europe/Stockholm'
 /** The most entries sent as `blocked_domains`, the base hosts first; code filters every result against the whole list anyway. */
 export const MAX_BLOCKED_DOMAINS = 64
 
+/** The error a tick's `search` attempt carries when search is off, for the health file (`search: off`). */
+export const SEARCH_OFF = 'search is off'
+/** What a failed search is logged as: fixed and plain, never the SDK's own message. */
+export const SEARCH_FAILED = 'search failed'
 /** Searches a day (decided 7.9). */
 export const SEARCHES_PER_DAY = 20
 /** Searches one call may run: one, so a stored entry is one billed search. */
@@ -126,7 +131,8 @@ export function checkedResults(results: readonly SearchResult[], blocklist: read
     seen.add(r.url)
     if (!namedHost(r.url) || !openAllowed(r.url, blocklist)) continue
     if (narrowNewsWord(r.title) || (r.cited && narrowNewsWord(r.cited))) continue
-    kept.push(r)
+    // Cleaned again here, so a result from any source (a fake one too) is stored and shown the same way.
+    kept.push({ url: r.url, title: cut(cleanText(r.title) || new URL(r.url).hostname, 200), cited: r.cited === null ? null : cut(cleanText(r.cited), 300) || null })
   }
   const capped = kept.slice(0, MAX_SEARCH_RESULTS)
   return { results: capped, dropped: results.length - capped.length }
@@ -141,6 +147,8 @@ export type SearchOutcome =
   /** Search is off for the organisation. Nothing was booked. */
   | { kind: 'off'; query: string }
   | { kind: 'bad-query'; query: string }
+  /** The query has a visitor's name or something like a key in it; no call was made. */
+  | { kind: 'private'; query: string }
   /** The call failed. It may have been billed, so `usage` is `FAILED_SEARCH_USAGE`, for the caller to book; it counts toward the 20. */
   | { kind: 'failed'; query: string; reason: string; usage: Usage }
 
@@ -191,6 +199,19 @@ export const resetSearchOff = (): void => {
   offOn = null
 }
 
+/**
+ * A query that would tell the search engine something private: a known visitor's name as a whole word (names of 3 letters or
+ * more, any case), or a word that looks like a key or token (`secretValue`).
+ */
+export function privateQuery(query: string, visitorNames: readonly string[]): boolean {
+  if (query.split(/\s+/).some((w) => secretValue(w.replace(/^["'(]+|["'),.;:!?]+$/g, '')))) return true
+  const q = ` ${normalQuery(query)} `
+  return visitorNames.some((name) => {
+    const n = normalQuery(name)
+    return n.length >= 3 && q.includes(` ${n} `)
+  })
+}
+
 /** A query in a form two spellings of it share: lower case, letters and digits only, single spaces. */
 const normalQuery = (q: string): string => q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
@@ -199,11 +220,20 @@ const normalQuery = (q: string): string => q.toLowerCase().replace(/[^\p{L}\p{N}
  * through `source`, the results checked by code and stored with the attempt. The caller books `usage`, with `searches` at
  * `SEARCH_USD` each (a failed attempt carries `FAILED_SEARCH_USAGE`).
  */
-export async function runSearch(input: { dir: string; now: number; query: string; source: SearchSource; blocklist?: readonly string[] }): Promise<SearchOutcome> {
+export async function runSearch(input: {
+  dir: string
+  now: number
+  query: string
+  source: SearchSource
+  blocklist?: readonly string[]
+  /** Names of visitors Merge knows: a query with one of them is not sent to the search engine. */
+  visitorNames?: readonly string[]
+}): Promise<SearchOutcome> {
   const query = cleanText(input.query)
   if (query.length === 0 || query.length > 200) return { kind: 'bad-query', query }
   const word = narrowNewsWord(query)
   if (word) return { kind: 'news', query, word }
+  if (privateQuery(query, input.visitorNames ?? [])) return { kind: 'private', query }
   const date = searchDate(input.now)
   if (offOn === date) return { kind: 'off', query }
   const read = readDay(input.dir, date)
@@ -238,7 +268,27 @@ export async function runSearch(input: { dir: string; now: number; query: string
       return { kind: 'off', query }
     }
     // A plain fixed reason: the SDK's own message is not written anywhere Merge or the public repo sees.
-    return { kind: 'failed', query, reason: 'the search call failed', usage: FAILED_SEARCH_USAGE }
+    return { kind: 'failed', query, reason: SEARCH_FAILED, usage: FAILED_SEARCH_USAGE }
+  }
+}
+
+/**
+ * A search's results as an item for the read call (decided 7.10): its links are the results, in the tool's order, and its text
+ * lists each with the words a citation quoted from it. It is never a page of the trail and never a souvenir's source.
+ */
+export function searchItem(query: string, results: readonly SearchResult[]): Item {
+  const text = results.map((r, i) => `${i + 1}. ${r.title} (${new URL(r.url).hostname})${r.cited ? `\n   "${r.cited}"` : ''}`).join('\n')
+  return {
+    source: 'search',
+    kind: 'page',
+    tier: 'reference',
+    url: `search:${query}`,
+    title: `Search results for "${query}"`,
+    text,
+    links: results.map((r) => ({ title: r.title, url: r.url })),
+    images: [],
+    // Titles and cited words are anyone's: the read prompt wraps the links as data too.
+    open: true,
   }
 }
 
@@ -255,6 +305,9 @@ export function plainSearch(outcome: SearchOutcome): string {
       return 'search is off, so I could not search'
     case 'bad-query':
       return 'did not search: the query was empty or too long'
+    // The query is not repeated: it holds what should not be written down again.
+    case 'private':
+      return "did not search: the query had a visitor's name or something like a key in it"
     case 'failed':
       return `the search for "${outcome.query}" failed`
   }

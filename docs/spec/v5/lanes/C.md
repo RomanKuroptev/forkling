@@ -14,8 +14,10 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 3b. The act frame follow-up: hard links, the file read, granted at draft, the honesty read | `claude/v5-C-acts2` | #558 | merged |
 | 4. The act queue and the send | `claude/v5-C-send` | #530 | merged (fourth check passed) |
 | 4b. The queue follow-up: open tries, an empty owner, unreadable act files | `claude/v5-C-send2` | #562 | merged |
+| 4c. Act issues and comments built from parts by the issue client's `bodyOf` (after #554) | `claude/v5-C-bodyof` | #565 | merged |
 | 5. The budget journal: no paid call is lost when a tick throws | `claude/v5-C-journal` | #560 | merged (second check passed) |
-| 5b. The journal follow-up: a lost append heals by itself, no append after a failed one, a torn config | `claude/v5-C-journal2` | #563 | open |
+| 5b. The journal follow-up: a lost append heals by itself, no append after a failed one, a torn config | `claude/v5-C-journal2` | #563 | merged |
+| 6. Temporary files are never committed to a world | `claude/v5-C-tmp-ignore` | #566 | merged |
 
 ## The Opus price (decided 9.2)
 
@@ -246,6 +248,7 @@ These must be done before Roman switches `v5.on` for Merge:
 - The second reader gets three tries per act, at least 24 hours apart. Opening the act's issue gets the same: three tries, at least 24 hours apart, each written before the call, then the act fails ("its issue could not be opened"). The outbox commit for a linked file comes after the wait check, so a waiting act makes no commit.
 - An act file that cannot be read is left alone and reported in `problems` once a day per file (per server process); the other acts go on, but nothing is sent in that run, since the daily count cannot be trusted. `recoverActs` reads the files one at a time and skips a bad one.
 - The queue refuses to run with an empty or blank `owner`, and `issueShows` says `unknown` for one.
+- Act issues and their comments are built from parts by the issue client's `bodyOf` (decided with lane B on 9 December). Everything Merge, a page or a person wrote (places, texts, the link, files, the trial's title, the adapter's description, the send results) is a `code` part, shown raw with invisible characters as `<U+XXXX>`. Code-written sentences are `text` parts. The hash line is a `fixed` part, not `text`: a text part escapes its backticks, and `issueShows` compares line 3 exactly. A file too big to show is named by its address at the commit inside a `code` part, not as a link. A body the client would refuse (`bodyProblem`) fails the act once, instead of failing at every poll.
 - Temporary files are never committed to a world: the engine's staging step (`STAGE_ALL` in `tick/git.ts`, and the template's `mind.yml`) stages everything but `*.tmp`, so an existing world (Merge's) needs no edit; a new world also gets a `.gitignore` with `*.tmp` from the template. A `.tmp` already tracked in a world stays tracked until removed by hand. Build sessions' `projects/<id>/` commits (`builds/session.ts`) are unchanged.
 - Two acts that claim the same issue are both failed: one of them was written by hand.
 - A file that is not UTF-8, or holds a NUL, is not read for `claimsHuman`: it is not words. UTF-16 (a byte-order mark, or a NUL in at least 60% of the odd or even bytes) is refused instead, unless the adapter carries binary files.
