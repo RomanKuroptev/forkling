@@ -1,2 +1,4 @@
 # Temporary files the engine writes beside a file and renames over it. The engine never stages them either.
 *.tmp
+# The budget journal (v5): the server's own file, folded into brain/budget.json every tick. Never committed.
+brain/budget-journal.jsonl

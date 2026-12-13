@@ -113,7 +113,7 @@ jobs:
         run: |
           git config user.name "forkling-mind"
           git config user.email "forkling-mind@users.noreply.github.com"
-          git add -A -- . ':(exclude)*.tmp'
+          git add -A -- . ':(exclude)*.tmp' ':(exclude)brain/budget-journal.jsonl'
           if [ "$WORLD" = "true" ]; then
             git commit -m "chore(mind): ${SUMMARY:-tick}"
           else

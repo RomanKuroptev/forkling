@@ -16,11 +16,14 @@ export function gitRunner(dir: string): GitRunner {
 }
 
 /**
- * What every commit of the world stages: everything, except temporary files. The v5 writers write a `*.tmp` beside a file and
- * rename it over (the budget journal's prune, `mind/state.json`, hints, acts); one a crash left behind is never committed. The
- * exclusion is here, not only in the world's `.gitignore`, so a world made before the template had one (Merge's) needs no edit.
+ * What every commit of the world stages: everything, except temporary files and the budget journal. The v5 writers write a `*.tmp`
+ * beside a file and rename it over (the budget journal's prune, `mind/state.json`, hints, acts); one a crash left behind is never
+ * committed. The budget journal (v5) is the server's own file, never committed, so git never rewrites it (a pull with rebase, an
+ * abort); `brain/budget.json` is what the repo keeps. The exclusions are here, not only in the world's `.gitignore`, so a world made
+ * before the template had them (Merge's) needs no edit. A world where the journal is already tracked needs one
+ * `git rm --cached brain/budget-journal.jsonl` (lane C's gates), or its changes stay unstaged and a pull with rebase refuses.
  */
-export const STAGE_ALL = ['add', '-A', '--', '.', ':(exclude)*.tmp'] as const
+export const STAGE_ALL = ['add', '-A', '--', '.', ':(exclude)*.tmp', ':(exclude)brain/budget-journal.jsonl'] as const
 
 const ZWJ = '‍'
 

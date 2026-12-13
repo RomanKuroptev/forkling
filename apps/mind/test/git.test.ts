@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -19,7 +19,7 @@ function fakeGit(answer: (args: readonly string[], n: number) => number) {
   return { log, run, commands: () => log.map((a) => a.join(' ')) }
 }
 
-const STAGE = "add -A -- . :(exclude)*.tmp"
+const STAGE = "add -A -- . :(exclude)*.tmp :(exclude)brain/budget-journal.jsonl"
 const dirty = (args: readonly string[]) => (args[0] === 'diff' ? 1 : 0)
 
 describe('commitAndPush (spec 2.2: pull with rebase before every push)', () => {
@@ -92,6 +92,30 @@ describe('temporary files are never committed to a world', () => {
       // a later tick with only a .tmp changed commits nothing
       writeFileSync(join(dir, 'brain/credits.json.tmp'), '{')
       expect(await commitAndPush(gitRunner(dir), 'chore(mind): sync')).toBe('clean')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('the budget journal with lines in it is never committed, with no .gitignore in the world; everything else in brain/ is', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'forkling-git-journal-'))
+    try {
+      const g = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' })
+      g('init', '-q')
+      g('config', 'user.name', 'test')
+      g('config', 'user.email', 'test@example.invalid')
+      g('config', 'commit.gpgsign', 'false')
+      mkdirSync(join(dir, 'brain'))
+      const call = { at: '2026-12-10T10:00:00Z', kind: 'decide', model: 'claude-haiku-5-5', input: 1, cacheRead: 0, cacheWrite: 0, output: 1, usd: 0.5 }
+      writeFileSync(join(dir, 'brain/budget.json'), '{"journalN":3}\n')
+      writeFileSync(join(dir, 'brain/budget-journal.jsonl'), `${JSON.stringify({ n: 4, call })}\n${JSON.stringify({ n: 5, call })}\n`)
+      writeFileSync(join(dir, 'brain/credits.json'), '[]\n')
+      expect(await commitAndPush(gitRunner(dir), 'chore(mind): sync')).toBe('push-failed')
+      expect(g('ls-files').trim().split('\n').sort()).toEqual(['brain/budget.json', 'brain/credits.json'])
+      // A tick whose only change is a journal line commits nothing; the file stays on disk as it was.
+      writeFileSync(join(dir, 'brain/budget-journal.jsonl'), `${JSON.stringify({ n: 4, call })}\n${JSON.stringify({ n: 5, call })}\n${JSON.stringify({ n: 6, call })}\n`)
+      expect(await commitAndPush(gitRunner(dir), 'chore(mind): sync')).toBe('clean')
+      expect(readFileSync(join(dir, 'brain/budget-journal.jsonl'), 'utf8').trim().split('\n')).toHaveLength(3)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

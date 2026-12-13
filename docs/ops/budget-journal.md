@@ -8,6 +8,16 @@ Under v5 the mind writes each paid model call to `brain/budget-journal.jsonl` th
 
 Merge spends nothing while this shows, so there is no hurry and nothing is lost by waiting.
 
+**The journal is the server's own file and is never committed.** It is not on GitHub, and git does not track it (the engine leaves it out of every commit). Only `brain/budget.json` is in the repo. If the server's disk is ever lost and Merge's repo is cloned again, the lines that were not yet folded into `brain/budget.json` are gone with it, the same as any change to `brain/budget.json` that was not pushed yet.
+
+**At the fresh start**, if `git ls-files brain/budget-journal.jsonl` in Merge's world prints the file name, untrack it once (the mind stopped):
+
+```bash
+git rm --cached brain/budget-journal.jsonl
+git commit -m "chore: the budget journal is the server's own file"
+git push
+```
+
 **Two rules:** stop the server before you touch anything, and never edit anything in `brain/` while the server runs (its own writes and pushes then fail).
 
 ## Look first
