@@ -124,10 +124,11 @@ describe('the issue client', () => {
     expect((await read('closed', [closed('someone', '2026-12-08T09:00:00Z'), { event: 'reopened', actor: { login: 'someone' }, created_at: '2026-12-08T09:30:00Z' }, closed('OWNER', '2026-12-08T10:00:00Z')])).closedBy).toEqual({ by: 'OWNER', byOwner: true, at: '2026-12-08T10:00:00Z' })
     expect((await read('closed', [closed('Owner', '2026-12-08T09:00:00Z'), closed('someone', '2026-12-08T10:00:00Z')])).closedBy).toMatchObject({ by: 'someone', byOwner: false })
     expect((await read('open', [closed('Owner', '2026-12-08T09:00:00Z')])).closedBy).toBeUndefined()
-    // A close made by a commit ("closes #7" in a message the server pushed as the owner's account) is never Roman's.
+    // A close made by a commit ("closes #7" in a message the server pushed as the owner's account) is never Roman's, and as the newest
+    // close it stands: an older close of Roman's never counts in its place (the queue follow-ups after #542).
     const byCommit = { ...closed('Owner', '2026-12-08T11:00:00Z'), commit_id: 'abc123' }
-    expect((await read('closed', [byCommit])).closedBy).toBeUndefined()
-    expect((await read('closed', [closed('someone', '2026-12-08T09:00:00Z'), byCommit])).closedBy).toMatchObject({ by: 'someone', byOwner: false })
+    expect((await read('closed', [byCommit])).closedBy).toEqual({ by: 'a commit', byOwner: false, at: '2026-12-08T11:00:00Z' })
+    expect((await read('closed', [closed('Owner', '2026-12-08T09:00:00Z'), { event: 'reopened', actor: { login: 'Owner' }, created_at: '2026-12-08T09:30:00Z' }, byCommit])).closedBy).toMatchObject({ by: 'a commit', byOwner: false })
   })
 
   it('reads labels by replaying their events in order, and comments with their association', async () => {

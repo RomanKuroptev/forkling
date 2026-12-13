@@ -1,6 +1,6 @@
 import type { BudgetCall, InterestSource } from '@forkling/schema'
 import { createPrng, fadeInterests, feedTopic, isStrangerStart, recordWakeMood, SPARK_GAIN, updatePhases } from '@forkling/sim'
-import { canSpend, costUsd, estimateCallUsd, recordCall, SEARCH_USD, type Usage } from '../budget.ts'
+import { canSpend, costUsd, estimateCallUsd, recordJournaled, SEARCH_USD, type Usage } from '../budget.ts'
 import { pickDoors } from '../web/doors.ts'
 import { addStats } from '../web/stats.ts'
 import { MAX_LOOKS_PER_DAY, performLook } from '../web/look.ts'
@@ -170,8 +170,8 @@ export async function tripStep(t: Tick): Promise<void> {
   const book = (kind: 'read' | 'vision' | 'search', usage: Usage | undefined, usd: number, ok: boolean, note: string | undefined) => {
     if (usage) {
       const call: BudgetCall = { at: nowIso, kind, model: HAIKU, input: usage.input, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, output: usage.output, usd }
+      t.budget = recordJournaled(t.budget, call, t.budgetJournal)
       t.calls.push(call)
-      t.budget = recordCall(t.budget, call)
       t.attempts.push({ kind, model: HAIKU, usd, ok, ...(kind === 'search' && !ok && note ? { error: note.slice(0, 200) } : {}) })
     } else if (note) {
       t.attempts.push({ kind, model: HAIKU, usd: 0, ok: false, error: note.slice(0, 200) })

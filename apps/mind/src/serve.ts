@@ -13,8 +13,7 @@ import type { IssueClient } from './issues-types.ts'
 import { createExpandHandler } from './builds/expand-job.ts'
 import { createFoundBuildHandler } from './builds/found-build-job.ts'
 import { createTinkerHandler } from './builds/tinker-job.ts'
-import { BudgetLedger } from '@forkling/schema'
-import { guardLedger, monthOf, rollLedger } from './budget.ts'
+import { guardLedger, monthOf, readBudgetNow } from './budget.ts'
 import { readMoney } from './credits.ts'
 import { hasCredentials } from './credentials.ts'
 import { createNotesIntake, type NotesIntake } from './notes-intake.ts'
@@ -146,17 +145,8 @@ async function main(): Promise<void> {
       llm,
       turnstileSecret: env.TURNSTILE_SECRET,
       placeIds: () => loop.places()?.places.map((p) => p.id) ?? ['home', 'workshop'],
-      ledger: () => {
-        let stored: unknown = null
-        try {
-          stored = JSON.parse(readFileSync(join(dir, 'brain/budget.json'), 'utf8'))
-        } catch {
-          // No ledger yet: an empty month.
-        }
-        const month = monthOf(timezone, Date.now())
-        const parsed = BudgetLedger.safeParse(stored)
-        return guardLedger(rollLedger(parsed.success ? parsed.data : BudgetLedger.parse({ month }), month), readMoney(dir))
-      },
+      // brain/budget.json with the budget journal folded in (lane C's rule 8); with v5 off exactly the file, as before.
+      ledger: () => guardLedger(readBudgetNow(dir, monthOf(timezone, Date.now()), timezone), readMoney(dir)),
     })
     console.log('the mailbox is open: notes are screened before Merge reads them')
   } else console.log(`the mailbox is closed: ${env.TURNSTILE_SECRET ? 'no model to screen with' : 'no TURNSTILE_SECRET'}`)

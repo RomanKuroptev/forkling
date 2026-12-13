@@ -1,5 +1,5 @@
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, truncateSync, writeFileSync, writeSync } from 'node:fs'
-import { join } from 'node:path'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, truncateSync, writeFileSync, writeSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { BudgetCall as BudgetCallSchema, BudgetLedger, MindConfig, creditKind, earnedCapRaiseUsd, monthMoney, RENT_USD, type BudgetCall, type Credit, type QuestSummary } from '@forkling/schema'
 import { localDate } from '@forkling/sim'
@@ -255,6 +255,8 @@ export function writeAllSync(fd: number, data: Buffer, write: (fd: number, buf: 
 /** Appends one line, after cutting off a torn tail a crash mid-append left, then syncs it to disk. Only the mind process calls it. */
 function appendJournalLine(dir: string, text: string): void {
   const full = join(dir, BUDGET_JOURNAL)
+  // A fresh world has no brain/ until its first budget.json is written, which comes after the tick's first call.
+  mkdirSync(dirname(full), { recursive: true })
   if (existsSync(full)) {
     const old = readFileSync(full)
     if (old.length > 0 && old[old.length - 1] !== 0x0a) truncateSync(full, old.lastIndexOf(0x0a) + 1)

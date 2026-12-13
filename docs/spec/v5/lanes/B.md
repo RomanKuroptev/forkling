@@ -55,6 +55,21 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 8. The actcheck reader is Sonnet from `modelFor('actcheck')`, with no fallback, no tools, the neutral system prompt (not Merge's), and everything in data blocks. A non-empty `unreadable` list, or a missing or unparseable verdict, is a return. It returns `null` only when no call was made.
 9. Error text from the issue client, `commit` or an adapter is never logged where a token could show.
 
+## The budget journal wired into the tick (lane C's nine rules, `claude/v5-B-journal`)
+
+Lane C's nine rules (C.md, "Needs from other lanes") as wired, in order:
+1. `readWorld` reads `brain/budget.json` and folds the journal into it (`foldBudgetJournal`) before anything else; `WorldFiles.budgetOnDisk` keeps the stored ledger. `readWorld` also reads `readMoney` (C.md's swap): `WorldFiles.credits` is `Money`.
+2. `createTick` reads the config first, prunes once right after `readWorld` (a throw is a note, never fatal), and books the server's outside calls with `recordJournaled`. **The field is `Tick.budgetJournal`, not `Tick.journal`:** `journal` is already the day's journal page (context.ts), so C.md's name could not be used; the coordinator was told. It is `{ dir }` under v5 and null with v5 off, and also null in a dry run, which writes nothing.
+3. `ask.ts`, `sleep.ts` and `wander.ts` book each paid call with `recordJournaled(t.budget, call, t.budgetJournal)` straight after it, before anything else.
+4. `settleJobs` keeps `recordCall`.
+5. `writeWorld` writes `brain/budget.json` before `mind/state.json`. Its `written` list keeps the old order, so the tick log reads as before.
+6. `brain/budget.json` is also written when only `journalN` moved.
+7. The prune runs after the writes, only when `brain/budget.json` was written (a throw is a note).
+8. `serve.ts`'s notes ledger, `session-job.ts` and `complete.ts` read `readBudgetNow` (with the world's time zone), wrapped in `guardLedger(…, money)` as before; they keep `recordCall`.
+9. Health reports `spend.journal` and its warning, first, from the tick's folded ledger.
+
+Also: `ledgerStep` (`proposals/ledger-step.ts`, in `V5_INTAKE`) is `syncLedger`'s caller: one poll of the pinned ledger issue every 5 minutes (`MindState.quest.polls.ledger`), not in a dry run, not without an issue client; when it booked something the tick's money is read again; a failure is a note. With v5 off nothing changes: no journal file, no new keys, and the goldens are as before. Tests: `test/budget-journal-tick.test.ts` (a crash at each point from the call to the end of the tick, on the real `createTick`, `ask` and `writeWorld`: never counted less, never twice; the write order with a settled job; a full disk on an append stops every later call in the tick; health; v5 off) and `test/ledger-step.test.ts`.
+
 ## For lane D
 
 - The site never renders a check's `review.romanPartMissing`, `review.unsupported` or the second reader's `why` (decided 10.9). `check.json` stays in the repo.
@@ -194,6 +209,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - A label counts only when the owner set it after the proposal was sent (or, for `kept` and `dropped`, after the review), except an owner `no`, which counts whenever it was set. A revision of a proposal Roman has already seen goes onto its issue as a comment, not as a new issue.
 - The issue body opens with what Roman needs to see first: a rule it asks to open, statements no page supports, more than one setup, what it leaves out about his part, a measure that cannot be counted, and facts that could not be checked. Then come the proposal, a mark for each fact, and the second reader's verdict.
 - A step that carries a proposal id writes it in its stream entry's `proposal` field (an optional field added to `StreamEntry`), and the review counts the trial's steps from that field only. The words `(for proposal <id>)` stay in the line for the reader. The evidence is counted by code from the local day the trial started: the steps by verb, its projects' sessions, its acts, the money booked to it, and Roman's comments.
+- **Queue follow-ups after #542 and #547:** a dropped counts toward ending a trial only when set after Roman's answer that started or kept it (`answeredAt`, else `sentAt`). A version sent again after another (v1, v2, v1) has an old post that is not the newest of its id, so its body is posted again under the cycle marker `proposal:<id>:<hash16>:<n>` (adopted when its answer was lost), and a yes binds it. `closedBy` is the newest `closed` event; one a commit made is `a commit`, never the owner's, and an older close of Roman's never stands in for it. A waiting proposal fails as unread only after 14 days AND failed reads on at least 10 local days (`unreaddays:<id>` in `MindState.quest.tries`).
 - **The day-30 review, after the review of #547:**
   - The review is written with one call. It is tried once a day and three times in all, and each try is booked in `MindState.quest.tries` before the call. After three failures, code writes the review from the evidence alone.
   - The review is stored on the proposal with the state still `trial` or `kept`. Code's evidence lines are appended to it.

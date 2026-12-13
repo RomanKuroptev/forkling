@@ -4,6 +4,7 @@ import { writeText } from '../world.ts'
 import { proposalClockStep } from '../proposals/steps.ts'
 import { proposeStep } from '../proposals/propose.ts'
 import { checkStep } from '../proposals/check.ts'
+import { ledgerStep } from '../proposals/ledger-step.ts'
 import { queueStep } from '../proposals/queue.ts'
 import { trialReviewStep } from '../proposals/trials.ts'
 import type { SystemBlock, UserBlock } from '../prompts.ts'
@@ -29,6 +30,8 @@ export const V5_INTAKE: V5Step[] = [
   queueStep,
   // Lane B: what time alone does to proposals (decided 3.2.7, 3.2.9).
   proposalClockStep,
+  // Lane B for lane C: Roman's money comments on the pinned ledger issue, booked into brain/credits.json (decided 6).
+  ledgerStep,
 ]
 
 /** Steps that do the work of a step that landed (after the reply step): propose, the map, field notes, acts. */

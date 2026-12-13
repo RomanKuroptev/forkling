@@ -37,7 +37,11 @@ export const DUE_POLL_MS = 60_000
 export const GONE_DAYS = 7
 /** Days a waiting proposal's issue may fail to read, for any reason, before the proposal fails. */
 export const UNREAD_DAYS = 14
+/** And failed reads on at least this many local days of them: a server that was off most of the 14 days never fails a proposal. */
+export const UNREAD_MIN_DAYS = 10
 const unreadKey = (id: string) => `unread:${id}`
+/** The local days with a failed read, counted in `MindState.quest.tries` (`total` is the number of days). */
+const unreadDaysKey = (id: string) => `unreaddays:${id}`
 /** States after which a proposal's issue is not read again. */
 const CLOSED: readonly ProposalState[] = ['no', 'failed', 'dropped', 'ended']
 /** The poll entry that holds when an issue first read as gone, in this run of gone reads. */
@@ -74,7 +78,10 @@ export function answerLabel(issue: IssueState, state: ProposalState, since: stri
  * newest `dropped` set after the proposal was sent and newer than his newest `kept`. Null when there is none.
  */
 export function droppedDuringTrial(issue: IssueState, p: Proposal): { name: string; at: string } | null {
-  const after = p.sentAt ? Date.parse(p.sentAt) : -Infinity
+  // From Roman's answer that started (or kept) the trial: a dropped from before it, on an earlier round, never ends this one (the
+  // queue follow-ups after #542).
+  const since = p.answeredAt ?? p.sentAt
+  const after = since ? Date.parse(since) : -Infinity
   const newest = (name: string) => ownerLabels(issue).filter((l) => l.name === name && Date.parse(l.at) > after).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0]
   const dropped = newest('dropped')
   const kept = newest('kept')
@@ -124,7 +131,7 @@ function readerWouldReturn(review: ProposalReview): string[] {
  * model, a page or the second reader wrote is a `code` part, shown raw in a fence, so it can hide nothing, mention nobody and point
  * nowhere. Line 3 is the hash line; what Roman needs comes first, starting with what a yes does.
  */
-export function issueBody(p: Proposal, check: ProposalCheck | null): string {
+export function issueBody(p: Proposal, check: ProposalCheck | null, marker: string = proposalMarker(p)): string {
   const review = check?.review ?? null
   const fixed = (t: string): BodyPart => ({ fixed: t })
   const code = (c: string): BodyPart => ({ code: c })
@@ -174,7 +181,7 @@ export function issueBody(p: Proposal, check: ProposalCheck | null): string {
       fixed(''),
       fixed(`Answer with a label: \`yes\`, \`no\` or \`later\`. ${yesDoes(p)} A comment reaches me as information, and I may revise the proposal after it.`),
     ],
-    proposalMarker(p),
+    marker,
   )
 }
 
@@ -242,8 +249,14 @@ async function send(t: Tick, issues: IssueClient): Promise<void> {
     } else {
       // A revision of one Roman has seen: the new version goes on the same issue, once (a post whose answer was lost is adopted).
       const marker = proposalMarker(p)
+      const newest = newestPost(onIssue!, p.id)?.marker ?? null
       if (!ownMarked(onIssue!, marker)) await issues.comment(p.issue, body)
-      else if (p.sentHash === sentHash) {
+      else if (newest !== marker && !newest?.startsWith(`${marker}:`)) {
+        // A version Roman saw before, sent again after another (v1, v2, then v1): its old post is not the newest, so a yes would bind
+        // the newer text. The body is posted again under a cycle marker, which a lost answer to this post adopts (the queue follow-ups).
+        const cycle = `${marker}:${p.history.filter((h) => h.state === 'waiting').length + 1}`
+        if (!ownMarked(onIssue!, cycle)) await issues.comment(p.issue, issueBody(p, check, cycle))
+      } else if (p.sentHash === sentHash) {
         // The same version sent again (after a later): its post is there, so one short line tells Roman it waits for him again. Its
         // marker counts the sends, so a lost answer to this post is adopted, never posted twice.
         const again = `again:${p.id}:${p.history.filter((h) => h.state === 'waiting').length + 1}`
@@ -269,15 +282,15 @@ export function postedHashLine(issue: IssueState, id: string): string | null {
  * The newest post of `id` with GitHub's time of it (the third review of #542): the issue's creation for the body, the comment's
  * creation for a comment; null as the time when GitHub gave none. A `yes` or `kept` counts only when its label event is later.
  */
-export function newestPost(issue: IssueState, id: string): { line: string; at: string | null } | null {
+export function newestPost(issue: IssueState, id: string): { line: string; at: string | null; marker: string } | null {
   const posts = [
     ...(issue.authorIsOwner ? [{ body: issue.body ?? '', at: issue.createdAt ?? null }] : []),
     ...issue.comments.filter((c) => c.authorAssociation === 'OWNER').map((c) => ({ body: c.body, at: c.at as string | null })),
   ]
-  let found: { line: string; at: string | null } | null = null
+  let found: { line: string; at: string | null; marker: string } | null = null
   for (const post of posts) {
     const m = isMarkedBody(post.body) ? bodyMarker(post.body) : null
-    if (m?.startsWith(`proposal:${id}:`)) found = { line: (post.body.split('\n')[2] ?? '').replace(/\r$/, ''), at: post.at }
+    if (m?.startsWith(`proposal:${id}:`)) found = { line: (post.body.split('\n')[2] ?? '').replace(/\r$/, ''), at: post.at, marker: m }
   }
   return found
 }
@@ -403,6 +416,7 @@ async function readAnswers(t: Tick, issues: IssueClient): Promise<void> {
       await readAnswer(t, issues, p)
       delete questMind(t).polls[goneKey(p.id)]
       delete questMind(t).polls[unreadKey(p.id)]
+      delete questMind(t).tries[unreadDaysKey(p.id)]
     } catch (e) {
       ;(t.quest!.unread ??= new Set()).add(p.id)
       t.notes.push(`issues: #${p.issue} (${p.id}) could not be read: ${clampText(e instanceof Error ? e.message : String(e), 160)}`)
@@ -440,8 +454,12 @@ function unreadable(t: Tick, p: Proposal): void {
   const polls = questMind(t).polls
   const key = unreadKey(p.id)
   polls[key] ??= t.nowIso
-  if (t.nowMs - Date.parse(polls[key]) < UNREAD_DAYS * DAY_MS) return
+  const tries = questMind(t).tries
+  const days = tries[unreadDaysKey(p.id)]
+  if (days?.day !== t.today) tries[unreadDaysKey(p.id)] = { day: t.today, today: 1, total: (days?.total ?? 0) + 1, lastAt: t.nowIso, nextAt: null }
+  if (t.nowMs - Date.parse(polls[key]) < UNREAD_DAYS * DAY_MS || tries[unreadDaysKey(p.id)]!.total < UNREAD_MIN_DAYS) return
   delete polls[key]
+  delete tries[unreadDaysKey(p.id)]
   const reason = `its issue could not be read for ${UNREAD_DAYS} days`
   updateProposalNow(t, { ...withState(p, t.nowIso, 'failed', reason), endReason: reason })
   tell(t, `My proposal "${clampText(p.title, 60)}" failed: ${reason}.`)
@@ -455,6 +473,11 @@ function forgetCounts(t: Tick): void {
   for (const key of Object.keys(polls)) {
     const m = /^(?:gone|unread):(.+)$/.exec(key)
     if (m && !open.has(m[1]!)) delete polls[key]
+  }
+  const tries = questMind(t).tries
+  for (const key of Object.keys(tries)) {
+    const m = /^unreaddays:(.+)$/.exec(key)
+    if (m && !open.has(m[1]!)) delete tries[key]
   }
 }
 

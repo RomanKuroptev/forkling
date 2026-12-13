@@ -1,4 +1,4 @@
-import { canSpend, effectiveCapUsd, costUsd, estimateCallUsd, estimateTokens, MAX_PROMPT_TOKENS, recordCall } from '../budget.ts'
+import { canSpend, effectiveCapUsd, costUsd, estimateCallUsd, estimateTokens, MAX_PROMPT_TOKENS, recordJournaled } from '../budget.ts'
 import type { BudgetCall } from '@forkling/schema'
 import { effortFor, stopFailure, thinkingFor } from '../llm.ts'
 import { clampText } from '../decision.ts'
@@ -60,8 +60,9 @@ export function makeAsk(t: Tick): Ask {
         const thinking = thinkingFor(model, effort)
         const result = await deps.llm.complete({ kind, model, system, user, maxTokens, effort, ...(thinking ? { thinking } : {}), schema })
         const call: BudgetCall = { at: t.nowIso, kind, model, ...result.usage, usd: costUsd(model, result.usage) }
+        // Booked (and, under v5, journalled) straight after the call, before anything that could throw.
+        t.budget = recordJournaled(t.budget, call, t.budgetJournal)
         t.calls.push(call)
-        t.budget = recordCall(t.budget, call)
         if (decides) t.mind.lastThinkAt = t.nowIso
         const failure = stopFailure(result.stopReason, result.parsed)
         if (failure === 'refusal' || failure === 'cut_off') {
