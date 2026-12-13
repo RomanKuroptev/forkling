@@ -31,6 +31,13 @@ describe("lane C's optional act fields", () => {
     expect(Act.safeParse({ ...act, checkTries: ['yesterday'] }).success).toBe(false)
   })
 
+  it('takes up to three open tries, as times', () => {
+    const at = '2026-12-10T10:00:00.000Z'
+    expect(Act.safeParse({ ...act, openTries: [at, at, at] }).success).toBe(true)
+    expect(Act.safeParse({ ...act, openTries: [at, at, at, at] }).success).toBe(false)
+    expect(Act.safeParse({ ...act, openTries: ['yesterday'] }).success).toBe(false)
+  })
+
   it('takes sendingAt and reason', () => {
     expect(Act.safeParse({ ...act, sendingAt: '2026-12-10T10:00:00.000Z', reason: 'Roman said no' }).success).toBe(true)
     expect(Act.safeParse({ ...act, reason: 'x'.repeat(141) }).success).toBe(false)
