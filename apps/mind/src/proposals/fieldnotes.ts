@@ -10,7 +10,7 @@ import { proposalHash } from './hash.ts'
 import { quoteOnPage } from './match.ts'
 import { newProposalId } from './propose.ts'
 import { questSources, type QuestSource } from './sources.ts'
-import { clearQuestTry, mayTry, recordQuestTry, type TryRule } from './quest-mind.ts'
+import { clearQuestTry, clearTry, mayTry, questMind, recordQuestTry, type TryRule } from './quest-mind.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
 
 /**
@@ -151,6 +151,8 @@ const tell = (t: Tick, text: string) => {
  * it (the third review of #548).
  */
 export const NOTE_TRIES: TryRule = { perDay: 1, total: 3, waitMs: 86_400_000 }
+/** After 3 failed note calls in a row, field notes pause this long, then the count starts again: they never stop for good. */
+export const NOTE_PAUSE_MS = 7 * 86_400_000
 /** Every paid note call of a local day, usable or not, under a key of that day that is never cleared: at most 2 a day. */
 export const NOTE_DAY: TryRule = { perDay: 2, total: 2, waitMs: 0 }
 const dayKey = (t: Tick) => `fieldnote:day:${t.today}`
@@ -189,7 +191,11 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
   const key = stepKey(t, index)
   if (!mayTry(t, key, STEP_TRIES)) return tell(t, 'I already tried to write this field note today.')
   if (!mayTry(t, dayKey(t), NOTE_DAY)) return tell(t, 'I did not write the field note: I already wrote two today.')
-  if (!mayTry(t, 'fieldnote', NOTE_TRIES)) return tell(t, 'I did not write the field note: my last try gave nothing usable, so I wait a day.')
+  // Three failures in a row pause field notes for 7 days from the last; then the count starts again (an outage never ends them).
+  const failed = questMind(t).tries.fieldnote
+  if (failed && failed.total >= NOTE_TRIES.total && t.nowMs - Date.parse(failed.lastAt) >= NOTE_PAUSE_MS) clearTry(t, 'fieldnote')
+  if (!mayTry(t, 'fieldnote', NOTE_TRIES))
+    return tell(t, (questMind(t).tries.fieldnote?.total ?? 0) >= NOTE_TRIES.total ? 'I did not write the field note: my last three tries gave nothing usable, so field notes rest for a week.' : 'I did not write the field note: my last try gave nothing usable, so I wait a day.')
   recordQuestTry(t, key, STEP_TRIES)
   recordQuestTry(t, dayKey(t), NOTE_DAY)
   recordQuestTry(t, 'fieldnote', NOTE_TRIES)
