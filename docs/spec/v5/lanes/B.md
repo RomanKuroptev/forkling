@@ -39,6 +39,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 
 - v5 must not go on before the fact check (#545) and lane C's actcheck (#530) are merged. The purpose prompt tells Merge that the second reader checks every proposal and act, and that has to be true first.
 - The issue client's safety fixes (#554) must be merged first too, because the queue, hints and trials post through it.
+- The field note step with its second reader (#548) and hints reaching the decide prompt (#549) must be merged too: the system prompt (#550) already describes both (the `write` verb's field note and the `reply` verb's `hint:<id>`).
 
 ## Needs from other lanes
 
@@ -70,6 +71,8 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - Each granted power is said as it stands: "granted to you for a trial", or "granted to you and kept by Roman after its trial".
   - Its acts either wait for Roman's yes, or, for an adapter in `actsWithoutAsking`, "Roman lets its acts go without asking him each time; code sends them".
   - The propose verb's map line says "the ways you found that could pay you, where each is, what it allows and what it would need from Roman". It does not say "places", because places are Merge's rooms in this prompt.
+  - The no-way-to-earn test runs over the whole rendered v5 system prompt and the quest-day golden, with a wide list of words. One known hit is allowed by its exact words only: closed rule 2's "real-money prediction markets", which names a closed door, not a way.
+  - The propose verb also says a proposal may ask Roman for another use of money earned beyond the rent (purpose line 3); it is the same proposal, no new mechanism.
   - The purpose is Roman's approved wording of 13 Dec 2026, six lines in `PURPOSE_LINES`, word for word (recorded in decided.md by #564); a test pins it and still checks that no way to earn is named.
 - **Lane F's lines (slice 9):**
   - `proposals/quest-day.ts`, in `V5_USER_BLOCKS`, for the decide and morning calls only:
@@ -149,7 +152,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - The day's slots (one proposal and one map revision a day) are counted from the propose steps started today and from the files (a draft or a map written today), whichever is more. This needs no new state.
 - `searchAvailable` is true when `deps.search` is set and fewer than 20 searches are in today's search file. Lane A may narrow it ("search is off").
 - The loop passes its clock to the tick as `deps.clock`. The quest prefixes (`proposals/`, `quest/`, `fieldnotes/`, `acts/`, `outbox/`) count as something Merge made, for the loop's quick commit.
-- With v5 on, the system prompt drops "nobody gives you goals". It adds "## Your purpose" after "Your world", the `propose` verb, a field-note sentence on `write`, a hint sentence on `reply`, and a line about the plain line. Then come two blocks: "What stays closed" (spec section 5, word for word, tested against the spec file) and the three lists of spec 4.2. An adapter "exists" when the engine has it in `deps.adapters`. A power is granted while `mind/powers.json` holds it in `trial` or `kept`. Lane A's line for a wander's `query` is not in it yet.
+- With v5 on, the system prompt drops "nobody gives you goals". It adds "## Your purpose" after "Your world", the `propose` verb, a field-note sentence on `write`, a hint sentence on `reply`, and a line about the plain line. Then come two blocks: "What stays closed" (spec section 5 word for word, tested against the spec file, except rule 1: it is Merge's copy, `CLOSED_FOR_NOW_FOR_MERGE[0]`, "No first contact: nothing is sent to anyone who did not open a front door to it.", without the parenthesis whose examples would name ways to earn; both come from `proposals/rules.ts`, the review of #550) and the three lists of spec 4.2. An adapter "exists" when the engine has it in `deps.adapters`. A power is granted while `mind/powers.json` holds it in `trial` or `kept`. Lane A's line for a wander's `query` is not in it yet.
 - What a propose or scout call may cite: the pages behind its souvenirs, the search results of the last 3 days and the pages read on trips in the last 3 days, newest first, at most 60. A fact or a map row at any other address is left out, with a note. A proposal whose main claim cites one is not written.
 - A new proposal's id is the slug of its title, with `-2`, `-3` and so on when the id is taken. An id is never reused.
 - The map's "allows AI" quote is first matched against what Merge already holds (a souvenir, or a search result's cited line). Only otherwise is the page fetched, through the fact check's reader, at most 5 pages per map. A page that is not read gives `found: null` ("page not read").

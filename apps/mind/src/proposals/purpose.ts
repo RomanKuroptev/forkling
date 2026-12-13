@@ -2,24 +2,24 @@ import type { SystemBlock } from '../prompts.ts'
 import type { TickDeps } from '../tick/context.ts'
 import { readMindConfig } from '../tick/variety.ts'
 import { readPowers } from '../world.ts'
+import { CLOSED_FOR_GOOD, CLOSED_FOR_NOW_FOR_MERGE } from './rules.ts'
 
 /**
  * The purpose's two system blocks (spec v5 4.2, 5, 6.1): what stays closed, and the three lists. Both change only when Roman decides
  * something (a power granted or revoked), so they belong in the cached prompt. Neither names a way to earn (decided 4.1).
  */
 
-/** Spec v5 section 5, word for word. Opening one of the rules "for now" takes a written decision of Roman's. */
+/**
+ * Spec v5 section 5, from the one copy in `rules.ts`: word for word, except rule 1 without its parenthesis, whose examples would name
+ * ways to earn (Merge's copy, `CLOSED_FOR_NOW_FOR_MERGE`; the review of #550). Opening one of the rules "for now" takes a written
+ * decision of Roman's.
+ */
 export const CLOSED_LINES: readonly string[] = [
-  '**For good:** no deception and no scams. Merge always says it is an AI, never pretends to be a person or Roman, and never misleads anyone about what they get.',
+  `**For good:** ${CLOSED_FOR_GOOD}`,
   '',
   "**For now,** each openable by a written decision of Roman's:",
   '',
-  '1. No first contact: nothing is sent to anyone who did not open a front door (an entry form, a bounty, a sign-up).',
-  '2. No trading, crypto, tokens, gambling or real-money prediction markets.',
-  '3. No payment details or addresses in Merge\'s hands.',
-  "4. No handling of other people's money or personal data.",
-  "5. Nothing against a site's own rules.",
-  '6. The content rules: no politics, no private people, and the rest.',
+  ...CLOSED_FOR_NOW_FOR_MERGE.map((rule, n) => `${n + 1}. ${rule}`),
   '',
   'Code enforces what code can: the blocklist, the address check, the adapters\' limits, the approval queue. The second reader checks every proposal and act against the rest.',
 ]

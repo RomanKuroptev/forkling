@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildSystem } from '../src/prompts.ts'
 import { PURPOSE_LINES } from '../src/prompts/system.ts'
 import { closedBlock, CLOSED_LINES, powerLine, powersBlock } from '../src/proposals/purpose.ts'
+import { CLOSED_FOR_NOW_FOR_MERGE } from '../src/proposals/rules.ts'
 import { DEFAULT_SEED } from '../src/seed.ts'
 import type { TickDeps } from '../src/tick/context.ts'
 import { sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
@@ -9,13 +10,22 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+/** Words that would name a way to earn (decided 4.1; the review of #550). */
+const WAYS_TO_EARN =
+  /\b(?:ads?|advertis\w*|stickers?|bount\w*|entry forms?|tips?|donat\w*|sponsor\w*|contests?|prizes?|gigs?|clients?|sell\w*|sales?|shops?|stores?|market(?:place)?s?|ko-?fi|gumroad|fiverr|upwork|kickstarter|subscri\w*|paywalls?|merch\w*|freelanc\w*|commissions?|patreon|itch|etsy|affiliate\w*)\b/gi
+
 const deps = (adapters: string[]) => ({ adapters: Object.fromEntries(adapters.map((a) => [a, {}])) }) as unknown as TickDeps
 
 describe('the purpose in the system prompt (spec v5 4.2, 5, 6.1)', () => {
-  it('gives spec section 5 word for word', () => {
+  it('gives spec section 5 word for word, but rule 1 as Merge reads it, without the examples that name ways to earn', () => {
     const spec = readFileSync(join(__dirname, '../../../docs/spec/v5/spec-v5.md'), 'utf8')
     const section = spec.slice(spec.indexOf('## 5. What stays closed'), spec.indexOf('## 6. The mind'))
-    for (const line of CLOSED_LINES.filter((l) => l)) expect(section).toContain(line)
+    const rule1 = '1. No first contact: nothing is sent to anyone who did not open a front door to it.'
+    expect(CLOSED_LINES).toContain(rule1)
+    expect(CLOSED_LINES).toContain(`1. ${CLOSED_FOR_NOW_FOR_MERGE[0]}`)
+    expect(section).toContain('1. No first contact: nothing is sent to anyone who did not open a front door (an entry form, a bounty, a sign-up).')
+    for (const line of CLOSED_LINES.filter((l) => l && l !== rule1)) expect(section).toContain(line)
+    expect(CLOSED_LINES.join('\n')).not.toMatch(/entry form|bounty|sign-up/)
   })
 
   it('lists the powers granted, those that exist and are not, and the line for anything else', () => {
@@ -46,9 +56,17 @@ describe('the purpose in the system prompt (spec v5 4.2, 5, 6.1)', () => {
     }
   })
 
-  it('names no way to earn', () => {
-    const text = [...PURPOSE_LINES, ...closedBlock().lines, ...powersBlock({ deps: deps([]), dir: sampleWorldDir('day-1') }).lines].join('\n')
-    expect(text).not.toMatch(/\b(ads?|advertis\w*|stickers?|bount(y|ies) hunting|freelanc\w*|commissions?|patreon|itch|etsy|affiliate|sell(ing)? )\b/i)
+  it('names no way to earn, anywhere in the whole v5 system prompt or the quest-day blocks', () => {
+    const blocks = [closedBlock(), powersBlock({ deps: deps(['fake']), dir: sampleWorldDir('day-20') })]
+    const texts = [
+      buildSystem({ seed: DEFAULT_SEED, build: true, v5: { blocks } }),
+      buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [closedBlock(), powersBlock({ deps: deps([]), dir: sampleWorldDir('day-1') })] } }),
+      readFileSync(join(__dirname, 'golden/v5-quest-day.txt'), 'utf8'),
+    ]
+    // One known hit, allowed by its exact words only: closed rule 2 forbids 'real-money prediction markets'; it names a closed door, not a way.
+    const allowed = ['real-money prediction markets']
+    for (const text of texts) expect(allowed.reduce((s, p) => s.split(p).join(''), text).match(WAYS_TO_EARN) ?? []).toEqual([])
+    expect(texts[0]).toContain(allowed[0])
   })
 
   it("is Roman's approved wording of 13 Dec 2026, six lines, word for word", () => {
