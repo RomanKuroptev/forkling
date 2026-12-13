@@ -656,6 +656,20 @@ describe('a closed issue (the coordinator\'s rule on #542)', () => {
     await poll('2026-12-18T09:10:00Z', gh.client)
     expect(read().state).toBe('no')
   })
+  it("an owner close after Roman's own later counts as no; one before it does not", async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('later', '2026-12-11T09:00:00Z'))
+    close(gh, 'owner', '2026-12-11T08:00:00Z') // closed first, labelled later after: the later stands
+    await poll('2026-12-11T09:10:00Z', gh.client)
+    expect(read().state).toBe('later')
+    await poll('2026-12-11T09:20:00Z', gh.client)
+    expect(read().state).toBe('later')
+    close(gh, 'owner', '2026-12-12T09:00:00Z') // reopened and closed again after the later: he is done
+    await poll('2026-12-12T09:10:00Z', gh.client)
+    expect(read()).toMatchObject({ state: 'no', answeredAt: '2026-12-12T09:00:00Z' })
+  })
   it('closed by anyone else changes nothing and is noted; a label Roman set still wins', async () => {
     const gh = memoryIssues()
     put(proposal())
