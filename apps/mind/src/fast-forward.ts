@@ -60,7 +60,7 @@ export interface FastForwardOptions {
   llm: LlmClient
   /** Real fetch or a fake one; every request is watched for a host off the allowlist. */
   fetchImpl: FetchImpl
-  /** Waits between two requests to one host, in real time. Injected so a test does not wait. */
+  /** Waits between two requests to one host, in real time (the watcher's second and the fetcher's gap per host). Injected so a run on a fake web does not wait. */
   realSleep?: (ms: number) => Promise<void>
   workCheck: WorkChecker
   pack: SpeciesPack
@@ -367,7 +367,10 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
         return o.fetchImpl(url, init)
       }
     : o.fetchImpl
-  const web = { fetchImpl: watchedFetch(recordedFetch, offList, o.realSleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))) }
+  // One sleep for both waits: the watcher's second between requests and the fetcher's gap per host (60 s for some). A fake,
+  // recorded or snapshot web passes a no-op; a real web keeps the real waits, to be polite to real hosts.
+  const sleep = o.realSleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const web = { fetchImpl: watchedFetch(recordedFetch, offList, sleep), sleep }
 
   const loop = createLoop({
     dir: o.dir,
