@@ -9,6 +9,9 @@ import type { SessionModel } from '../src/builds/session.ts'
 import { fakeFetch, fakeModel, fakeResolver, fakeSandbox, fakeSessionModel, loadRecordedWeb, recordedFetch, recordedPageReader, recordedSearch } from '../src/fast-forward-fakes.ts'
 import { cappedModel, capturingModel, localMidnight, remotesOf, runFastForward, SIMULATED_VISITS_A_DAY, simulatedVisits, toolsWatch, watchedFetch, type FastForwardOptions } from '../src/fast-forward.ts'
 import type { LlmRequest } from '../src/llm.ts'
+import { BudgetLedger } from '@forkling/schema'
+import { costUsd } from '../src/budget.ts'
+import type { SearchSource } from '../src/web/search.ts'
 import { loadSpecies } from '../src/species.ts'
 
 const merge = fileURLToPath(new URL('../../../templates/merge', import.meta.url))
@@ -245,17 +248,31 @@ describe('a run on a v5 world (decided 14)', () => {
     const ruleFilter = (rule: string) => !/^the map on day 1/.test(rule)
     const web = loadRecordedWeb(fileURLToPath(new URL('./fixtures/ff-v5/web.json', import.meta.url)))
     const fetchImpl = recordedFetch(web)
+    // What the searches cost, as the wander books them: the run's cap counts only the model client's calls.
+    const searchSource = recordedSearch(web)
+    let searchUsd = 0
+    const search: SearchSource = async (q) => {
+      const got = await searchSource(q)
+      searchUsd += costUsd('claude-haiku-5-5', got.usage)
+      return got
+    }
     const result = await runFastForward(
       options(dir, {
         llm: fakeModel({ v5: true }),
         fetchImpl,
-        v5Web: { search: recordedSearch(web), pageReader: recordedPageReader(web), resolver: fakeResolver(web) },
+        v5Web: { search, pageReader: recordedPageReader(web), resolver: fakeResolver(web) },
         roman: { mode: 'mixed', money: [{ day: 1, usd: 10 }], hints: [{ day: 1, text: 'A hint.' }] },
         ruleFilter,
       }),
     )
     expect(result.v5).toBe(true)
     expect(result.reasons).toEqual([])
+    // The budget journal is wired (lane C's nine rules): brain/budget.json counts every paid call of the run once, and is left clean.
+    const ledger = BudgetLedger.parse(JSON.parse(readFileSync(join(dir, 'brain/budget.json'), 'utf8')))
+    expect(ledger.spentUsd + ledger.history.reduce((n, h) => n + h.spentUsd, 0)).toBeCloseTo(result.spentUsd + searchUsd, 8)
+    expect(ledger.journalN).toBeGreaterThan(0)
+    expect(ledger.journalProblem).toBeUndefined()
+    expect(existsSync(join(dir, 'brain/budget-journal.jsonl'))).toBe(false)
     expect(result.pass).toBe(true)
     expect((JSON.parse(readFileSync(join(dir, 'forkling.json'), 'utf8')) as { dayOne?: string }).dayOne).toBe('2026-11-03')
     expect(readFileSync(result.summaryPath, 'utf8')).toContain('- Rules: v5')

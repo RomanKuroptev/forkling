@@ -50,8 +50,10 @@ export function writeWorld(t: Tick): TickResult {
   const mindChanged = !same(withoutBrokenOff(mind), withoutBrokenOff(w.mindState))
   const workedChanged = goals.now?.workedSec !== w.goals.now?.workedSec
   const brokenOffChanged = !same(mind.brokenOff, w.mindState.brokenOff)
-  // Also when only journalN moved (a fold that booked nothing new): otherwise the prune keeps every line (lane C's rule 6).
-  const budgetChanged = !same(budget, w.budget) || budget.journalN !== w.budgetOnDisk.journalN
+  // Compared with the ledger as stored on disk, not the folded one: a fold that booked lines or moved only journalN (or cleared a stored
+  // problem) is written too, otherwise the prune keeps every line and `too long` never clears (lane C's rule 6). With v5 off there is
+  // no journal, the fold returns the stored ledger itself, and this is the comparison it always was.
+  const budgetChanged = !same(budget, w.budgetOnDisk)
   const beliefsChanged = !same(beliefs, w.beliefs)
   const interestsChanged = !same(interests, w.interests)
   const wantsChanged = !same(t.wants, w.wants.wants)
