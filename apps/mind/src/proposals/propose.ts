@@ -227,7 +227,7 @@ function endTrial(t: Tick, p: Proposal, step: PlanStep): void {
   t.parts.push(`ended trial ${p.id}`)
 }
 
-/** The Opus calls (propose, scout): booked before the call and on disk at once; with no usable answer, an hour's wait and 3 a day. */
+/** The Opus calls (propose, scout): booked before the call and on disk at once; with no usable answer, an hour's wait and 1 a day (decided 16.6). */
 export const OPUS_TRIES: TryRule = { perDay: 1, total: 1000, waitMs: 3_600_000 }
 
 async function propose(t: Tick, step: PlanStep, index: number, known: Proposal | null): Promise<void> {

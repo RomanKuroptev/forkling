@@ -71,6 +71,14 @@ describe('the mid-tick write of mind state', () => {
     expect(existsSync(join(dir, 'mind/state.json.tmp'))).toBe(false)
   })
 
+  it('removes a temporary file a process left when it died mid-write', () => {
+    writeFileSync(join(dir, 'mind/state.json.tmp'), '{"half":')
+    const t = createTick(dir, deps(reviewer([]), '2026-12-10T13:00:00Z'))
+    recordQuestTry(t, 'k', RULE)
+    expect(existsSync(join(dir, 'mind/state.json.tmp'))).toBe(false)
+    expect((stateOnDisk().quest as { tries: Record<string, unknown> }).tries.k).toMatchObject({ total: 1 })
+  })
+
   it('writes nothing in a dry run or with v5 off', () => {
     const before = readFileSync(join(dir, 'mind/state.json'), 'utf8')
     const dry = createTick(dir, deps(reviewer([]), '2026-12-10T13:00:00Z', { dryRun: true }))

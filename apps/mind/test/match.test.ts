@@ -56,9 +56,25 @@ const cases: [quote: string, page: string, found: boolean][] = [
   ['the prize is 5', 'Rules: the prize is 5 more coins.', true],
   ['10 points for a win', 'Scores: 10 points for a win.', true],
   ['10 points for a win', 'Scores: top-10 points for a win.', true],
-  // "-" then a digit is not an end separator, so a range or a date after the quote does not refuse it (the rule as written).
-  ['the prize is $5', 'Rules: the prize is $5-10 a week.', true],
-  ['the date is 2026', 'Rules: the date is 2026-12-09.', true],
+  // The fourth check: scale words in any form, scale abbreviations, ranges.
+  ...['5 mkr', '5 Mkr', '5 tkr', '5 MSEK', '5 mn', '5 mln', '5 Mio.', '5 Millionen', '5 millions', '5 milliards', '5 millioner', '5 thousands', '5 trillion', '5 lakh', '5 crore', '5 t'].map(
+    (p): [string, string, boolean] => ['the prize is 5', `Rules: the prize is ${p} in all.`, false],
+  ),
+  ['the prize is $5', 'Rules: the prize is $5 B in all.', false],
+  ['the prize is $5', 'Rules: the prize is $5-10 a week.', false],
+  ['the prize is $5', 'Rules: the prize is $5\u2013$10 a week.', false],
+  ['the prize is $5', 'Rules: the prize is $5 \u2014 $10 a week.', false],
+  ['the prize is 5', 'Rules: the prize is 5 to 10 coins.', false],
+  ['10 points for a win', 'Scores: 5-10 points for a win.', false],
+  ['10 points for a win', 'Scores: 5 \u2013 10 points for a win.', false],
+  ['$10 for a win here', 'Scores: $5-$10 for a win here.', false],
+  // A date after a quote that ends in its year is a dash and a digit: refused under the range rule, which is accepted (safe direction).
+  ['the jam ends 2026', 'Rules: the jam ends 2026-12-09.', false],
+  // Still found: units and words after a number, a dash with no digit after it.
+  ...['5 km', '5 kg', '5 kr', '5 minutes', '5 members', '5 months'].map((p): [string, string, boolean] => ['the prize is 5', `Rules: the prize is ${p} away.`, true]),
+  ['avgiften är 5', 'Regler: avgiften är 5,- kr per år.', true],
+  ['the prize is $5', 'Rules: the prize is $5.- per person.', true],
+  ['the prize is 5', 'Rules: the prize is 5 today, not more.', true],
 ]
 
 describe('a quoted number is never cut short (the third check of #545)', () => {

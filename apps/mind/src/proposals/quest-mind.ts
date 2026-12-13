@@ -96,6 +96,8 @@ export function recordQuestTry(t: Pick<Tick, 'mind' | 'today' | 'nowMs' | 'nowIs
 export function writeQuestNow(t: Pick<Tick, 'mind' | 'dir' | 'deps' | 'config'>): void {
   if (t.deps.dryRun || !t.config.v5.on || !t.mind.quest) return
   const full = join(t.dir, 'mind/state.json')
+  // A temporary file left by a process that died mid-write is never committed or read.
+  rmSync(`${full}.tmp`, { force: true })
   let onDisk: Record<string, unknown> = {}
   if (existsSync(full)) {
     let parsed: unknown
