@@ -379,3 +379,13 @@ describe('request files that do not fit (a warning, so a hand edit never makes a
     expect(w.length).toBeLessThanOrEqual(200)
   })
 })
+
+describe('quest files that do not read (spec v5, the fourth review of #549)', () => {
+  it('warns with the paths, sorted, inside the limit; nothing when every file reads', () => {
+    const warnings = buildHealth(null, line(0), ctx(0, { badQuestFiles: ['proposals/b.md', 'mind/hints.json'] })).warnings
+    expect(warnings).toContain('a quest file does not read: mind/hints.json, proposals/b.md')
+    expect(buildHealth(null, line(0), ctx(0, { badQuestFiles: [] })).warnings.join(' ')).not.toMatch(/quest file/)
+    const many = Array.from({ length: 40 }, (_, i) => `proposals/proposal-number-${i}.md`)
+    expect(buildHealth(null, line(0), ctx(0, { badQuestFiles: many })).warnings.find((x) => /quest file/.test(x))!.length).toBeLessThanOrEqual(200)
+  })
+})

@@ -18,8 +18,11 @@ export interface QuestSource {
    * cited line. At most 3. Empty for a page only read.
    */
   lines: string[]
-  /** Where it came from, for the prompt. */
-  from: 'souvenir' | 'search' | 'read'
+  /**
+   * Where it came from, for the prompt. `fact` is a proposal's fact that passed its fact check with the second reader's `yes` (field
+   * notes only); every other line is only what its site says.
+   */
+  from: 'souvenir' | 'search' | 'read' | 'fact'
 }
 
 /** Days of searches and trips a call is shown. */
@@ -73,7 +76,9 @@ export function questSources(t: Pick<Tick, 'dir' | 'today' | 'tz' | 'nowMs' | 'n
       if (from === 'search') searches++
     }
     const source = known ?? { url, title, lines: [], from }
-    if (line && source.lines.length < MAX_LINES && !source.lines.includes(line)) source.lines.push(line)
+    // A search result's line is the search engine's words: it is kept only on an entry that came from search, never added to a
+    // souvenir's or a read page's words (the third review of #548).
+    if (line && (from !== 'search' || source.from === 'search') && source.lines.length < MAX_LINES && !source.lines.includes(line)) source.lines.push(line)
     if (!source.title && title) source.title = title
     byUrl.set(url, source)
   }

@@ -2,7 +2,7 @@
  * The mind verbs (ten in v4, and propose in v5) and the validation of a plan made of them (spec 2.4 and 2.6). Pure. Code checks a plan and gives
  * its reasons back to the next decide call; it never chooses a step.
  */
-import { MAX_FIELD_NOTES_PER_WEEK, parseHintTarget, PROPOSAL_LIMITS, PROPOSE_WAYS, type ProposalState } from '@forkling/schema'
+import { HINT_LIMITS, MAX_FIELD_NOTES_PER_WEEK, parseHintTarget, PROPOSAL_LIMITS, PROPOSE_WAYS, type ProposalState } from '@forkling/schema'
 import { planCost, stepCost, type PricedStep, type Prices } from './allowance.ts'
 import { tiredLimits, type MoodState } from './mood.ts'
 import { sameWork, writesOnTopic, type WrittenPage } from './topic-cluster.ts'
@@ -94,7 +94,7 @@ export interface FieldNotesContext {
 export interface HintsContext {
   /** Hints passed on and not yet answered. */
   waiting: ReadonlySet<string>
-  /** Hints that have waited 48 hours or more: the plan must answer each. */
+  /** Hints that have waited `HINT_LIMITS.dueHours` (72) hours or more: the plan must answer each. */
   overdue: ReadonlySet<string>
 }
 
@@ -438,7 +438,7 @@ export function validateMindPlan(input: readonly MindStep[], c: MindPlanContext)
   if (c.hints && c.hints.overdue.size > 0 && c.bedMs - c.startMs >= REPLY_MIN_LEFT_MS) {
     const answered = new Set(steps.filter((s) => s.verb === 'reply').map((s) => s.target?.trim() ?? ''))
     for (const id of c.hints.overdue) {
-      if (c.hints.waiting.has(id) && !answered.has(id)) reasons.push(`Roman's hint "${id}" has waited 48 hours or more for your answer: add a reply step for it`)
+      if (c.hints.waiting.has(id) && !answered.has(id)) reasons.push(`Roman's hint "${id}" has waited ${HINT_LIMITS.dueHours} hours or more for your answer: add a reply step for it`)
     }
   }
 

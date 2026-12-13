@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { quoteOnPage } from '../src/proposals/match.ts'
+import { cutsNumber, quoteInHeldLine, quoteOnPage } from '../src/proposals/match.ts'
 
 /**
  * The third check of #545: a quoted number is never cut short. When the quote ends in a digit, the page may not go on with one
@@ -81,5 +81,28 @@ describe('a quoted number is never cut short (the third check of #545)', () => {
   it('has at least 30 cases', () => expect(cases.length).toBeGreaterThanOrEqual(30))
   it.each(cases)('%j on %j: %s', (quote, page, found) => {
     expect(quoteOnPage(quote, page)).toBe(found)
+  })
+})
+
+describe('a number cut at a separator (the fifth review of #548)', () => {
+  const page = 'Rules. AI-assisted entries win prizes of up to $5,000 in total for each round.'
+  it('refuses a quote that ends on a separator after a digit when the number goes on', () => {
+    expect(quoteOnPage('entries win prizes of up to $5,', page)).toBe(false)
+    expect(cutsNumber('up to $5,000', 0, 'up to $5,')).toEqual({ start: false, end: true })
+    expect(quoteOnPage('entries win prizes of up to $5.', 'entries win prizes of up to $5.000 each')).toBe(false)
+    // A real sentence end still matches.
+    expect(quoteOnPage('the entry fee costs $5.', 'The entry fee costs $5. Then you wait.')).toBe(true)
+  })
+  it('refuses a quote that starts with a separator and a digit right after a digit', () => {
+    expect(cutsNumber('$5,000 a year', 2, ',000 a year')).toMatchObject({ start: true })
+    expect(quoteOnPage(',000 a year for each winner', 'It pays $5,000 a year for each winner.')).toBe(false)
+  })
+  it('a held line that ends or starts on a separator next to a digit, or in a short scale, is an unsafe edge', () => {
+    const held = 'AI-assisted entries win prizes of up to $5,'
+    expect(quoteInHeldLine('entries win prizes of up to $5', held)).toBe(false)
+    expect(quoteInHeldLine(held, held)).toBe(false)
+    expect(quoteInHeldLine('000 a year for each winner', ',000 a year for each winner')).toBe(false)
+    for (const line of ['the fund pays out 5k', 'the fund pays out $5m', 'the fund pays out 5 mkr.']) expect(quoteInHeldLine(line, line), line).toBe(false)
+    expect(quoteInHeldLine('the fund pays out', 'the fund pays out 5k')).toBe(true)
   })
 })

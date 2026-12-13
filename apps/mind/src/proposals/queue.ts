@@ -9,8 +9,9 @@ import { readProposalCheck } from '../world.ts'
 import { checkOutcome } from './check.ts'
 import { proposalHash } from './hash.ts'
 import { pollDue, questMind } from './quest-mind.ts'
+import { questUnreadable } from './quest-state.ts'
 import { clockChange, DAY_MS } from './state.ts'
-import { updateProposal, updateProposalNow } from './steps.ts'
+import { questWaits, updateProposal, updateProposalNow } from './steps.ts'
 
 /**
  * The issue queue (spec v5 3.4, 6.4, decided 2, 3.2): a checked proposal goes to Roman as an issue in Merge's own repo, and his labels
@@ -208,6 +209,12 @@ export function whyNotSend(p: Proposal, check: ProposalCheck | null, today: stri
 /** Sends the checked proposals that may go now (decided 3.2.4, 3.2.5): while none waits and fewer than two trials run, the oldest first. */
 async function send(t: Tick, issues: IssueClient): Promise<void> {
   const quest = t.quest!
+  // A proposal file that does not read could be a waiting proposal or a running trial, hidden from the counts below: nothing new is
+  // sent while one does not read (the rule the propose step keeps; the follow-ups after #549). Answers are still read.
+  if (questUnreadable(quest, 'proposals', true)) {
+    if (quest.proposals.some((p) => p.state === 'checked')) t.notes.push('issues: nothing new is sent while a proposal file does not read')
+    return
+  }
   const ordered = [...quest.proposals].filter((p) => p.state === 'checked').sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   for (const p of ordered) {
     if (quest.proposals.some((q) => q.state === 'waiting')) return
@@ -493,7 +500,7 @@ function keepComments(p: Proposal, comments: { id: number; at: string; text: str
  */
 export async function queueStep(t: Tick): Promise<void> {
   const issues = t.deps.issues
-  if (!t.quest || !issues) return
+  if (!t.quest || !issues || questWaits(t, ['proposals'], 'the issue queue')) return
   const due = t.quest.proposals.filter((p) => p.issue !== null && clockChange(p, t.nowMs) !== null)
   // A due limit reads again before the clock acts, at most once a minute (its own poll entry), so a lost issue is never read every
   // tick. On a tick that does not read, a due proposal counts as unread: the clock acts only on an issue read in the same tick.
