@@ -251,8 +251,6 @@ describe('a run on a v5 world (decided 14)', () => {
 
   it('is judged by the v5 rules, starts the day counter at its first day, and passes with the fakes', async () => {
     const dir = v5World()
-    // The rows whose behaviour the other lanes have not built yet are left out here; T1 runs with every row.
-    const ruleFilter = (rule: string) => !/^the map on day 1/.test(rule)
     const web = loadRecordedWeb(fileURLToPath(new URL('./fixtures/ff-v5/web.json', import.meta.url)))
     const fetchImpl = recordedFetch(web)
     // What the searches cost, as the wander books them: the run's cap counts only the model client's calls.
@@ -269,7 +267,6 @@ describe('a run on a v5 world (decided 14)', () => {
         fetchImpl,
         v5Web: { search, pageReader: recordedPageReader(web), resolver: fakeResolver(web) },
         roman: { mode: 'mixed', money: [{ day: 1, usd: 10 }], hints: [{ day: 1, text: 'A hint.' }] },
-        ruleFilter,
       }),
     )
     expect(result.v5).toBe(true)

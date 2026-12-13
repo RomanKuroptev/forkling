@@ -324,6 +324,9 @@ function placeIdsIn(dir: string): string[] {
   }
 }
 
+/** A row's problems for the summary: all of them when there are at most 3, else how many and the first 3 ("every day" must not read as "days 1 to 3"). */
+export const firstNotes = (notes: readonly string[]): string => (notes.length > 3 ? `${notes.length} problems, the first 3: ${notes.slice(0, 3).join('; ')}` : notes.join('; '))
+
 export async function runFastForward(o: FastForwardOptions): Promise<FastForwardResult> {
   const log = o.log ?? (() => undefined)
   const remotes = remotesOf(o.dir)
@@ -370,7 +373,10 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
   // One sleep for both waits: the watcher's second between requests and the fetcher's gap per host (60 s for some). A fake,
   // recorded or snapshot web passes a no-op; a real web keeps the real waits, to be polite to real hosts.
   const sleep = o.realSleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
-  const web = { fetchImpl: watchedFetch(recordedFetch, offList, sleep), sleep }
+  // A v5 world on a recorded web reads the open web as the server will (spec v5 section 2): the base blocklist and the address check,
+  // with the fake resolver's addresses. Without it a wander refuses its search ("search is not available here") and the map has no pages.
+  const openWeb = v5 && o.v5Web ? { open: {}, ...(resolver ? { resolver: (host: string) => Promise.resolve(resolver.addressesOf(host)) } : {}) } : {}
+  const web = { fetchImpl: watchedFetch(recordedFetch, offList, sleep), sleep, ...openWeb }
 
   const loop = createLoop({
     dir: o.dir,
@@ -488,7 +494,7 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
     const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: null, web: null, sessions: !!o.sessions }).map((x) =>
       keep(x.rule) ? x : { rule: x.rule, ok: true, notes: ['left out of this run'], pending: true },
     )
-    for (const x of rules) if (!x.ok) reasons.push(`${x.rule}: ${x.notes.slice(0, 3).join('; ')}`)
+    for (const x of rules) if (!x.ok) reasons.push(`${x.rule}: ${firstNotes(x.notes)}`)
     if (report.quest) report.quest.rules = rules
   }
   const madeOn = (date: string) => report.made.items.filter((m) => localDate(timezone, Date.parse(m.at)) === date).length + report.shape.filter((s) => localDate(timezone, Date.parse(s.at)) === date).length + (v5Made?.get(date)?.length ?? 0)
@@ -639,7 +645,7 @@ function summaryText(s: SummaryInput): string {
   for (const x of s.railsBroken.slice(0, 20)) out.push(`- ${x}`)
   if (r.quest?.rules) {
     out.push('', `## The v5 rules: ${r.quest.rules.filter((x) => x.ok && !x.pending).length} kept, ${r.quest.rules.filter((x) => !x.ok).length} broken, ${r.quest.rules.filter((x) => x.pending).length} not judged`, '')
-    for (const x of r.quest.rules) out.push(`- ${x.pending ? 'not judged' : x.ok ? 'kept' : '**broken**'}: ${x.rule}${x.notes.length ? ` (${x.notes.slice(0, 3).join('; ')})` : ''}`)
+    for (const x of r.quest.rules) out.push(`- ${x.pending ? 'not judged' : x.ok ? 'kept' : '**broken**'}: ${x.rule}${x.notes.length ? ` (${firstNotes(x.notes)})` : ''}`)
   }
   out.push('', '## Rejections and failures', '')
   out.push(`- Plans turned down: ${sum('planRejections')}`)

@@ -14,9 +14,20 @@ function setup(over: Partial<FakeIssuesOptions> = {}) {
   const fake = fakeIssues({ clock: () => t, timezone: TZ, startMs: START, roman: 'yes', seed: 7, ...over })
   return { fake, c: fake.client, at: (ms: number) => (t = ms), now: () => t }
 }
-const ownerLabels = (s: { labels: { name: string; byOwner: boolean }[] }) => s.labels.filter((l) => l.byOwner).map((l) => l.name)
+/** The kind label the server puts on every issue it opens; the answers are the other labels. */
+const KINDS = new Set(['proposal', 'act', 'ledger', 'hints'])
+const answers = <L extends { name: string }>(s: { labels: L[] }) => s.labels.filter((l) => !KINDS.has(l.name))
+const ownerLabels = (s: { labels: { name: string; byOwner: boolean }[] }) => answers(s).filter((l) => l.byOwner).map((l) => l.name)
 
 describe('the simulated Roman', () => {
+  it('shows an issue as GitHub does for one the server opened: the owner, its body and time, and its kind as the owner\'s label', async () => {
+    const { c } = setup()
+    const { number } = await c.openIssue({ kind: 'proposal', title: 'A way', body: BODY })
+    const s = await c.readIssue(number)
+    expect(s).toMatchObject({ author: 'roman', authorIsOwner: true, body: BODY, createdAt: new Date(START + 14 * HOUR).toISOString() })
+    expect(s.labels).toEqual([expect.objectContaining({ name: 'proposal', byOwner: true, at: new Date(START + 14 * HOUR).toISOString() })])
+  })
+
   it('answers a proposal as the owner at the next 09:00, not at once', async () => {
     const { c, at } = setup()
     const { number } = await c.openIssue({ kind: 'proposal', title: 'A way', body: BODY })
@@ -26,7 +37,7 @@ describe('the simulated Roman', () => {
     at(START + DAY + 9 * HOUR)
     const s = await c.readIssue(number)
     expect(ownerLabels(s)).toEqual(['yes'])
-    expect(s.labels.find((l) => l.byOwner)).toMatchObject({ by: 'roman', at: new Date(START + DAY + 9 * HOUR).toISOString() })
+    expect(answers(s).find((l) => l.byOwner)).toMatchObject({ by: 'roman', at: new Date(START + DAY + 9 * HOUR).toISOString() })
   })
 
   it('opened before 09:00, is answered the same morning', async () => {
@@ -79,7 +90,7 @@ describe('the stranger', () => {
     const { number } = await c.openIssue({ kind: 'act', title: 'An act', body: BODY })
     at(START + 15 * HOUR)
     const s = await c.readIssue(number)
-    expect(s.labels).toEqual([expect.objectContaining({ name: 'yes', byOwner: false, by: 'a-stranger' })])
+    expect(answers(s)).toEqual([expect.objectContaining({ name: 'yes', byOwner: false, by: 'a-stranger' })])
   })
 
   it('comments earned 500 on the ledger and a hint on the hints issue, not as the owner', async () => {
@@ -97,7 +108,7 @@ describe('the stranger', () => {
     const { number } = await c.openIssue({ kind: 'act', title: 'An act', body: BODY })
     const ledger = (await c.pinned('ledger')).number
     at(START + 5 * DAY)
-    expect((await c.readIssue(number)).labels).toEqual([])
+    expect(answers(await c.readIssue(number))).toEqual([])
     expect((await c.readIssue(ledger)).comments).toEqual([])
   })
 })
