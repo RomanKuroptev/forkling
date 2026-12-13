@@ -2,7 +2,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path'
 import { Credits, MindConfig, type Credit, type CreditKind } from '@forkling/schema'
 import type { Money } from './budget.ts'
-import { FORKLING_MARK, MERGE_WRITES, type IssueClient, type IssueComment } from './issues-types.ts'
+import { v5OnIn } from './acts/adapter.ts'
+import { markedBody, ownerComments } from './issues.ts'
+import { FORKLING_MARK, type IssueClient, type IssueComment } from './issues-types.ts'
 
 export const CREDITS_PATH = 'brain/credits.json'
 
@@ -75,7 +77,13 @@ export function parseLedgerComment(body: string): LedgerEntry | null {
   return { kind, usd, source: kind === 'gift' ? 'roman' : 'surplus', note: tail.slice(0, 300) }
 }
 
-const replyKey = (c: IssueComment) => `<!-- forkling re:${c.id}@${c.updatedAt} -->`
+/**
+ * The hidden key on an answer: which comment, in which version (its edit time in epoch milliseconds). Only lower-case letters, digits,
+ * `:` and `-`, as the issue client's check on posted bodies allows (lane B, #554).
+ */
+export const replyKey = (c: Pick<IssueComment, 'id' | 'updatedAt'>) => `<!-- forkling re:${c.id}-${Date.parse(c.updatedAt)} -->`
+/** The key's first form (`re:<id>@<updatedAt>`), still read so an answer posted with it is not posted again. */
+const oldReplyKey = (c: Pick<IssueComment, 'id' | 'updatedAt'>) => `<!-- forkling re:${c.id}@${c.updatedAt} -->`
 const dollars = (usd: number) => `$${usd.toFixed(2)}`
 const MEANING: Record<CreditKind, string> = {
   earned: 'money Merge earned. It pays the rent first; only what is above $23 this month raises its budget, by at most $20',
@@ -83,15 +91,17 @@ const MEANING: Record<CreditKind, string> = {
   spent: "Merge's own surplus, spent. It lowers what is above the rent",
 }
 
-function replyText(c: IssueComment, entry: LedgerEntry | null): string {
+/**
+ * The answer to one ledger comment, as posted: built through the issue client's `markedBody` (the visible line, the text made safe, the
+ * mark), then the reply key. Exported so lane B can test real answers against its check on posted bodies.
+ */
+export function replyText(c: Pick<IssueComment, 'id' | 'updatedAt'>, entry: LedgerEntry | null): string {
   const said = entry
     ? `Booked ${entry.kind} ${dollars(entry.usd)}${entry.kind === 'earned' ? ` from ${entry.source}` : ''}, in the month of this comment: ${MEANING[entry.kind]}.`
-    : 'I could not read this as a ledger line, so nothing is booked. Write one of: `earned 3.50 <where> <note>`, `gift 5.00 <note>`, `spent 4.00 <what>`.'
-  return `${MERGE_WRITES}\n\n${said}\n\n${FORKLING_MARK}\n${replyKey(c)}`
+    : 'I could not read this as a ledger line, so nothing is booked. Write one of: `earned 3.50 WHERE NOTE`, `gift 5.00 NOTE`, `spent 4.00 WHAT`.'
+  return `${markedBody(said)}\n${replyKey(c)}`
 }
 
-/** A comment the server may act on (decided 2.1): by the owner, and not one of its own. */
-const fromRoman = (c: IssueComment) => c.authorAssociation === 'OWNER' && !c.body.includes(FORKLING_MARK)
 /** One of the server's own answers: posted with the owner's token, and marked. Nobody else's comment can carry a reply key that counts. */
 const ownAnswer = (c: IssueComment) => c.authorAssociation === 'OWNER' && c.body.includes(FORKLING_MARK)
 
@@ -136,11 +146,13 @@ function writeCreditsAtomic(dir: string, credits: Credit[]): void {
  * own. A credits file it cannot read stops it before anything is written.
  */
 export async function syncLedger(o: { issues: IssueClient; dir: string }): Promise<{ changed: boolean; credits: Credit[]; replies: number }> {
-  if (!('v5' in readMoney(o.dir))) return { changed: false, credits: readCredits(o.dir), replies: 0 }
+  // The switch itself, not the money's shape (`readMoney` gives the v5 shape exactly when the same config parses with `v5.on`).
+  if (!v5OnIn(o.dir)) return { changed: false, credits: readCredits(o.dir), replies: 0 }
   const before = readCreditsStrict(o.dir)
   const { number } = await o.issues.pinned('ledger')
   const issue = await o.issues.readIssue(number)
-  const roman = issue.comments.filter(fromRoman)
+  // The issue client's one reader of Roman's comments: the owner's, not the server's own, with quoted lines taken out (lane B).
+  const roman = ownerComments(issue)
   const answered = issue.comments.filter(ownAnswer).map((c) => c.body)
 
   const booked: Credit[] = []
@@ -148,7 +160,7 @@ export async function syncLedger(o: { issues: IssueClient; dir: string }): Promi
   for (const c of roman) {
     const entry = parseLedgerComment(c.body)
     if (entry) booked.push({ at: c.at, usd: entry.usd, source: entry.source, note: entry.note, kind: entry.kind, ...(entry.kind === 'earned' ? { earned: true } : {}), comment: c.id, issue: number })
-    if (!answered.some((body) => body.includes(replyKey(c)))) toAnswer.push({ c, entry })
+    if (!answered.some((body) => body.includes(replyKey(c)) || body.includes(oldReplyKey(c)))) toAnswer.push({ c, entry })
   }
 
   // A booked credit without an issue number was booked on this issue (before the field existed, in this build only).

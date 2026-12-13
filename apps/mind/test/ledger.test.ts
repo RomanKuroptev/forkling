@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Credits, type Credit } from '@forkling/schema'
 import { effectiveCapUsd } from '../src/budget.ts'
-import { CREDITS_PATH, parseLedgerComment, readCredits, readMoney, syncLedger } from '../src/credits.ts'
+import { CREDITS_PATH, parseLedgerComment, readCredits, readMoney, replyText, syncLedger } from '../src/credits.ts'
 import { FORKLING_MARK, MERGE_WRITES, type AuthorAssociation, type IssueClient, type IssueComment, type IssueState } from '../src/issues-types.ts'
 
 describe('parseLedgerComment (decided 6.2)', () => {
@@ -304,6 +304,37 @@ describe('syncLedger (decided 2.1, 6.1 to 6.3)', () => {
     expect(effectiveCapUsd({ capUsd: 15, month: '2026-12' }, readMoney(dir))).toBe(35)
   })
 
+  it('writes the reply key with no @, capitals or dots, and still reads the old form', async () => {
+    const c = comment(1, 'gift 5', 'OWNER', '2026-12-05T10:00:00Z')
+    const body = replyText(c, { kind: 'gift', usd: 5, source: 'roman', note: '' })
+    expect(body.split('\n').at(-1)).toBe(`<!-- forkling re:1-${Date.parse('2026-12-05T10:00:00Z')} -->`)
+    expect(body.startsWith(MERGE_WRITES)).toBe(true)
+    expect(body).toContain(FORKLING_MARK)
+    const visible = replyText(c, null).replace(/<!-- forkling[^>]*-->/g, '')
+    expect(visible).not.toMatch(/[<>]/)
+    const old = comment(9000, `${MERGE_WRITES}\n\nBooked.\n\n${FORKLING_MARK}\n<!-- forkling re:1@2026-12-05T10:00:00Z -->`)
+    const dir = world()
+    const issues = fakeIssues([c, old])
+    await syncLedger({ issues, dir })
+    expect(issues.posted).toEqual([])
+    expect(readCredits(dir)).toHaveLength(1)
+  })
+
+  it("reads Roman's comments through the issue client, so a quote of a reply is not his", async () => {
+    const dir = world()
+    const quoted = comment(2, `> ${MERGE_WRITES}\n>\n> Booked earned $12.00 from jam.`)
+    await syncLedger({ issues: fakeIssues([quoted]), dir })
+    expect(readCredits(dir)).toEqual([])
+  })
+
+  it('does nothing unless v5.on is set in the config', async () => {
+    const dir = world()
+    writeFileSync(join(dir, 'mind/config.json'), JSON.stringify({ v5: { on: false } }))
+    const issues = fakeIssues([comment(1, 'gift 5')])
+    expect(await syncLedger({ issues, dir })).toMatchObject({ changed: false, replies: 0 })
+    expect(issues.posted).toEqual([])
+  })
+
   it('ignores a reply key posted by anyone but the server', async () => {
     const dir = world()
     const forged = comment(50, `${FORKLING_MARK}
@@ -320,6 +351,6 @@ describe('syncLedger (decided 2.1, 6.1 to 6.3)', () => {
     expect(readCredits(dir)).toHaveLength(120)
     for (let i = 0; i < 12; i++) await syncLedger({ issues, dir })
     expect(issues.posted).toHaveLength(120)
-    expect(new Set(issues.posted.map((p) => /re:(\d+)@/.exec(p.body)![1])).size).toBe(120)
+    expect(new Set(issues.posted.map((p) => /re:(\d+)-\d+ -->/.exec(p.body)![1])).size).toBe(120)
   })
 })
