@@ -36,7 +36,8 @@ import type { Decision } from '../decision.ts'
 import type { WorkChecker } from '../builds/browser-check.ts'
 import type { Sandbox } from '../builds/sandbox-run.ts'
 import type { StartingPoint } from '../web/doors.ts'
-import type { Fetcher, FetcherOptions, OpenWeb } from '../web/fetch.ts'
+import type { Fetcher, FetcherOptions } from '../web/fetch.ts'
+import type { OpenWebDep } from '../web/server-web.ts'
 import type { WanderState } from '../web/wander-state.ts'
 import type { CallKind, LlmClient, LlmResult } from '../llm.ts'
 import type { CreditGate } from '../credit.ts'
@@ -68,9 +69,10 @@ export interface TickDeps {
   /**
    * The open web for wander (spec v5 2.1): the server's own addresses (`web/server-web.ts`). The wander fetcher gets it only while this
    * tick's config has `v5.on`, with this tick's blocklist; `web` itself never carries it, so tinker's manuals and meme reads stay on
-   * their lists (decided 15.9). Absent (the Actions tick, v5 off at the server's start), the allowlist is the whole list.
+   * their lists (decided 15.9). Its `pauses` (hosts the fact check's reader found paused) join `mind.pausedHosts` under v5. Absent (the
+   * Actions tick, v5 off at the server's start), the allowlist is the whole list.
    */
-  openWeb?: Pick<OpenWeb, 'selfAddresses'>
+  openWeb?: OpenWebDep
   /** Work out the prompt and what it would cost, but call nothing and write nothing. */
   dryRun?: boolean
   /** The engine ref that runs this tick, written into the tick log so a replay can use the same sim. */

@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,6 +19,8 @@ import { sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
 const cat = loadSpecies('cat')
 const usage = { input: 600, cacheRead: 0, cacheWrite: 0, output: 20, searches: 1 }
 const ENV = { FORKLING_PUBLIC_ADDRESSES: '203.0.114.7, 2a02:c207::7' }
+/** A machine with no network interfaces: only the variable counts. */
+const none = () => ({})
 
 let dir: string
 beforeEach(() => {
@@ -27,6 +29,11 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
+/** mind/state.json as the sample world has it (an empty object when there is none). */
+const stateOnDisk = (): { pausedHosts?: Record<string, string> } => {
+  const full = join(dir, 'mind/state.json')
+  return existsSync(full) ? (JSON.parse(readFileSync(full, 'utf8')) as { pausedHosts?: Record<string, string> }) : {}
+}
 const setConfig = (config: unknown) => {
   mkdirSync(join(dir, 'mind'), { recursive: true })
   writeFileSync(join(dir, 'mind/config.json'), JSON.stringify(config))
@@ -61,7 +68,7 @@ describe('with v5 off, the server adds nothing', () => {
     if (config) setConfig(config)
     else rmSync(join(dir, 'mind/config.json'), { force: true })
     const { llm } = searchingModel()
-    const got = serverWeb({ dir, env: ENV, llm, base: {} })
+    const got = serverWeb({ dir, interfaces: none, env: ENV, llm, base: {} })
     expect(got.deps).toEqual({})
     expect(Object.keys(got.deps)).toHaveLength(0)
     expect(got.warnings).toEqual([])
@@ -75,7 +82,7 @@ describe('with v5 on', () => {
   it("fails closed without the server's own addresses: no open web, no search, no page reader, and a warning", () => {
     const { llm } = searchingModel()
     for (const env of [{}, { FORKLING_PUBLIC_ADDRESSES: '' }, { FORKLING_PUBLIC_ADDRESSES: ' , ' }]) {
-      const got = serverWeb({ dir, env, llm, base: {} })
+      const got = serverWeb({ dir, interfaces: none, env, llm, base: {} })
       expect(got.deps).toEqual({})
       expect(got.warnings).toEqual(['the open web is off: FORKLING_PUBLIC_ADDRESSES is not set'])
       expect(serverWebHealth(dir, got)).toEqual(got.warnings)
@@ -84,22 +91,91 @@ describe('with v5 on', () => {
 
   it('fails closed when an entry is not an address, rather than dropping it', () => {
     const { llm } = searchingModel()
-    const got = serverWeb({ dir, env: { FORKLING_PUBLIC_ADDRESSES: '203.0.114.7, my-server' }, llm, base: {} })
+    const got = serverWeb({ dir, interfaces: none, env: { FORKLING_PUBLIC_ADDRESSES: '203.0.114.7, my-server' }, llm, base: {} })
     expect(got.deps).toEqual({})
     expect(got.warnings).toEqual(['the open web is off: FORKLING_PUBLIC_ADDRESSES has an entry that is not an IP address'])
   })
 
+  // The review of #584: an entry that is an address but not the server's public one is as bad as a host name.
+  it.each([
+    ['a loopback address', '127.0.0.1'],
+    ['the unspecified address', '0.0.0.0'],
+    ['a private address', '10.0.0.7'],
+    ['an IPv4-mapped IPv6 address', '::ffff:203.0.114.7'],
+    ['an IPv6 address with a zone id', 'fe80::1%eth0'],
+    ['a public IPv6 address with a zone id', '2a02:c207::7%eth0'],
+    ['a link-local IPv6 address', 'fe80::1'],
+    ['the IPv6 loopback', '::1'],
+    ['a good address with a bad one', '203.0.114.7, 127.0.0.1'],
+  ])('fails closed on %s alone or among others (%s)', (_name, value) => {
+    const { llm } = searchingModel()
+    const got = serverWeb({ dir, interfaces: none, env: { FORKLING_PUBLIC_ADDRESSES: value }, llm, base: {} })
+    expect(got.deps).toEqual({})
+    expect(got.warnings).toEqual(['the open web is off: FORKLING_PUBLIC_ADDRESSES has an entry that is not a public IP address'])
+    expect(got.warnings.join(' ')).not.toContain(value.split(',')[0]!.trim())
+  })
+
+  it('takes an address in capitals as the same address', () => {
+    const got = serverWeb({ dir, interfaces: none, env: { FORKLING_PUBLIC_ADDRESSES: '2A02:C207::7' }, llm: null, base: {} })
+    expect(got.deps.openWeb?.selfAddresses).toEqual(['2a02:c207::7'])
+  })
+
+  it("only the IPv4 set: the machine's public IPv6 is refused too, and /health says the variable lacks a family (never the address)", async () => {
+    const interfaces = () => ({
+      lo: [{ address: '127.0.0.1', family: 'IPv4', internal: true }, { address: '::1', family: 'IPv6', internal: true }],
+      eth0: [
+        { address: '203.0.114.7', family: 'IPv4', internal: false },
+        { address: '2a02:c207::7', family: 'IPv6', internal: false },
+        { address: 'fe80::1', family: 'IPv6', internal: false, scopeid: 2 },
+      ],
+    })
+    const web = fakeWeb()
+    const got = serverWeb({ dir, interfaces, env: { FORKLING_PUBLIC_ADDRESSES: '203.0.114.7' }, llm: null, base: web.base })
+    expect(got.deps.openWeb?.selfAddresses).toEqual(['203.0.114.7', '2a02:c207::7'])
+    expect(got.warnings).toEqual(['search is off: there is no model', 'FORKLING_PUBLIC_ADDRESSES has no IPv6 address, but this machine has a public one (it is refused all the same)'])
+    expect(serverWebHealth(dir, got).join(' ')).not.toMatch(/2a02|203\.0/)
+    // The wander fetcher refuses a host that resolves to the machine's IPv6, before any request.
+    const t = createTick(dir, { now: new Date('2026-12-11T09:00:00.000Z'), llm: null, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, web: web.base, ...got.deps })
+    web.base.resolver = staticResolver({ 'self6.example': ['2a02:c207:0:0:0:0:0:7'] })
+    const t6 = createTick(dir, { now: new Date('2026-12-11T09:00:00.000Z'), llm: null, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, web: web.base, ...got.deps })
+    expect(t.fetcher?.open).toBeDefined()
+    await expect(t6.fetcher!.text('https://self6.example/')).rejects.toThrow()
+    expect(await got.deps.pageReader!.readFull('https://self6.example/x')).toEqual({ ok: false, error: 'could not read: the address is not a public one' })
+    expect(web.requested).toEqual([])
+  })
+
+  it('only the IPv6 set while the machine has a public IPv4: the same line for IPv4', () => {
+    const interfaces = () => ({ eth0: [{ address: '203.0.114.7', family: 'IPv4', internal: false }] })
+    const got = serverWeb({ dir, interfaces, env: { FORKLING_PUBLIC_ADDRESSES: '2a02:c207::7' }, llm: null, base: {} })
+    expect(got.deps.openWeb?.selfAddresses).toEqual(['2a02:c207::7', '203.0.114.7'])
+    expect(got.warnings).toContain('FORKLING_PUBLIC_ADDRESSES has no IPv4 address, but this machine has a public one (it is refused all the same)')
+  })
+
+  it('behind NAT (no public address on any interface): the variable alone, and no family line', () => {
+    const interfaces = () => ({ eth0: [{ address: '10.0.0.5', family: 'IPv4', internal: false }, { address: 'fe80::5', family: 'IPv6', internal: false }] })
+    const got = serverWeb({ dir, interfaces, env: { FORKLING_PUBLIC_ADDRESSES: '203.0.114.7' }, llm: null, base: {} })
+    expect(got.deps.openWeb?.selfAddresses).toEqual(['203.0.114.7'])
+    expect(got.warnings).toEqual(['search is off: there is no model'])
+  })
+
+  it('the variable stays required even when an interface has a public address', () => {
+    const interfaces = () => ({ eth0: [{ address: '203.0.114.7', family: 'IPv4', internal: false }] })
+    const got = serverWeb({ dir, interfaces, env: {}, llm: null, base: {} })
+    expect(got.deps).toEqual({})
+    expect(got.warnings).toEqual(['the open web is off: FORKLING_PUBLIC_ADDRESSES is not set'])
+  })
+
   it('wires the open web, the search and the page reader when the addresses are set', () => {
     const { llm } = searchingModel()
-    const got = serverWeb({ dir, env: ENV, llm, base: {} })
-    expect(got.deps.openWeb).toEqual({ selfAddresses: ['203.0.114.7', '2a02:c207::7'] })
+    const got = serverWeb({ dir, interfaces: none, env: ENV, llm, base: {} })
+    expect(got.deps.openWeb?.selfAddresses).toEqual(['203.0.114.7', '2a02:c207::7'])
     expect(typeof got.deps.search).toBe('function')
     expect(typeof got.deps.pageReader?.readFull).toBe('function')
     expect(got.warnings).toEqual([])
   })
 
   it('has no search without a model, and says so; the open web and the page reader stay', () => {
-    const got = serverWeb({ dir, env: ENV, llm: null, base: {} })
+    const got = serverWeb({ dir, interfaces: none, env: ENV, llm: null, base: {} })
     expect(got.deps.search).toBeUndefined()
     expect(got.deps.openWeb).toBeDefined()
     expect(got.deps.pageReader).toBeDefined()
@@ -108,7 +184,7 @@ describe('with v5 on', () => {
 
   it("the search is lane A's search call on the server's model (the tick books it; Roman's hosts are filtered by code in runSearch)", async () => {
     const { llm, requests } = searchingModel()
-    const { search } = serverWeb({ dir, env: ENV, llm, base: {} }).deps
+    const { search } = serverWeb({ dir, interfaces: none, env: ENV, llm, base: {} }).deps
     const got = await search!('pigments')
     expect(requests).toHaveLength(1)
     expect(requests[0]).toMatchObject({ kind: 'search', model: 'claude-haiku-5-5', maxUses: 1 })
@@ -118,7 +194,7 @@ describe('with v5 on', () => {
 
   it('the page reader reads a public page through the open rules', async () => {
     const web = fakeWeb()
-    const { pageReader } = serverWeb({ dir, env: ENV, llm: null, base: web.base }).deps
+    const { pageReader } = serverWeb({ dir, interfaces: none, env: ENV, llm: null, base: web.base }).deps
     const got = await pageReader!.readFull('https://example.org/ochre?utm_source=x')
     expect(got).toMatchObject({ ok: true, finalUrl: 'https://example.org/ochre' })
     expect(got.ok && got.text).toContain('Ochre is an earth pigment')
@@ -127,7 +203,7 @@ describe('with v5 on', () => {
   it("refuses a private address, the server's own address and a blocked host, before any request", async () => {
     const web = fakeWeb()
     setConfig({ v5: { on: true }, blocklist: ['example.org'] })
-    const { pageReader } = serverWeb({ dir, env: ENV, llm: null, base: web.base }).deps
+    const { pageReader } = serverWeb({ dir, interfaces: none, env: ENV, llm: null, base: web.base }).deps
     expect(await pageReader!.readFull('https://inside.example/x')).toEqual({ ok: false, error: 'could not read: the address is not a public one' })
     expect(await pageReader!.readFull('https://self.example/x')).toEqual({ ok: false, error: 'could not read: the address is not a public one' })
     expect(await pageReader!.readFull('https://example.org/x')).toEqual({ ok: false, error: 'could not read: the address may not be read' })
@@ -136,15 +212,46 @@ describe('with v5 on', () => {
 
   it('the page reader reads nothing once v5 is switched off, without a restart', async () => {
     const web = fakeWeb()
-    const { pageReader } = serverWeb({ dir, env: ENV, llm: null, base: web.base }).deps
+    const { pageReader } = serverWeb({ dir, interfaces: none, env: ENV, llm: null, base: web.base }).deps
     setConfig({ v5: { on: false } })
     expect(await pageReader!.readFull('https://example.org/ochre')).toEqual({ ok: false, error: 'could not read: the open web is off' })
     expect(web.requested).toEqual([])
   })
 
+  it('the page reader leaves alone a host the tick has paused (mind/state.json), without a request', async () => {
+    const web = fakeWeb()
+    writeFileSync(join(dir, 'mind/state.json'), JSON.stringify({ ...stateOnDisk(), pausedHosts: { 'example.org': '2099-01-01T00:00:00.000Z' } }))
+    const { pageReader } = serverWeb({ dir, interfaces: none, env: ENV, llm: null, base: web.base }).deps
+    expect(await pageReader!.readFull('https://example.org/ochre')).toEqual({ ok: false, error: 'could not read: the site asked me to wait' })
+    expect(web.requested).toEqual([])
+  })
+
+  it('a host that answers the page reader 429 is paused for the reader and for the next tick, which saves it', async () => {
+    const web = fakeWeb()
+    const inner = web.base.fetchImpl
+    web.base.fetchImpl = async (url, init) => (url.includes('/busy') ? (web.requested.push(url), new Response('slow down', { status: 429 })) : inner(url, init))
+    const got = serverWeb({ dir, interfaces: none, env: ENV, llm: null, base: web.base })
+    expect((await got.deps.pageReader!.readFull('https://example.org/busy')).ok).toBe(false)
+    const asked = web.requested.length
+    expect(await got.deps.pageReader!.readFull('https://example.org/ochre')).toEqual({ ok: false, error: 'could not read: the site asked me to wait' })
+    expect(web.requested.length).toBe(asked)
+    expect(Object.keys(got.deps.openWeb!.pauses!())).toEqual(['example.org'])
+    const t = createTick(dir, { now: new Date(), llm: null, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, web: web.base, ...got.deps })
+    expect(Object.keys(t.mind.pausedHosts)).toContain('example.org')
+    expect(Object.keys(t.fetcher!.pausedHosts())).toContain('example.org')
+  })
+
+  it("with v5 off, the reader's pauses are not merged into the tick", async () => {
+    const t = createTick(dir, { now: new Date(), llm: null, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, web: {}, openWeb: { selfAddresses: ['203.0.114.7'], pauses: () => ({ 'example.org': '2099-01-01T00:00:00.000Z' }) } }) // v5 on here
+    expect(Object.keys(t.mind.pausedHosts)).toContain('example.org')
+    setConfig({ v5: { on: false } })
+    const off = createTick(dir, { now: new Date(), llm: null, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, web: {}, openWeb: { selfAddresses: ['203.0.114.7'], pauses: () => ({ 'example.org': '2099-01-01T00:00:00.000Z' }) } })
+    expect(off.mind.pausedHosts).toEqual(stateOnDisk().pausedHosts ?? {})
+  })
+
   it('/health warns when v5 was switched on after the server started', () => {
     setConfig({ v5: { on: false } })
-    const atStart = serverWeb({ dir, env: ENV, llm: null, base: {} })
+    const atStart = serverWeb({ dir, interfaces: none, env: ENV, llm: null, base: {} })
     expect(serverWebHealth(dir, atStart)).toEqual([])
     setConfig({ v5: { on: true } })
     expect(serverWebHealth(dir, atStart)).toEqual(['the open web is off until the server restarts: v5.on was set after it started'])

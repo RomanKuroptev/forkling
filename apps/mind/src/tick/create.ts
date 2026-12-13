@@ -16,6 +16,7 @@ import { buildSystem } from '../prompts.ts'
 import { readWorld } from '../world.ts'
 import { livePrices, reconcileMade, visibleNotes } from '@forkling/sim'
 import { createFetcher } from '../web/fetch.ts'
+import { laterPauses } from '../web/server-web.ts'
 import { readWorks } from '../builds/works.ts'
 import { readPlaces } from '../places.ts'
 import { readWanderState } from '../web/wander-state.ts'
@@ -65,6 +66,9 @@ export function createTick(dir: string, deps: TickDeps): Tick {
   // What the body really did on the plan step since the last write: the step's effect waits on it.
   const body = playback.state
   const mind = structuredClone(w.mindState)
+  // Spec v5: hosts the fact check's page reader found paused (429 or 403) join the tick's, so wander leaves them alone and they are saved.
+  const readerPauses = v5On && deps.openWeb?.pauses ? deps.openWeb.pauses() : {}
+  if (Object.keys(readerPauses).length > 0) mind.pausedHosts = laterPauses(mind.pausedHosts, readerPauses)
   // The daily allowance is topped up at the first awake tick of each day: what was saved, plus the daily points (300 until the Sunday formula sets another figure), up to the most that may be held (spec v4 5.2).
   if (!asleep && mind.allowance?.day !== today) {
     const granted = grantPoints(mind.allowance?.points ?? 0, { at: nowIso, points: mind.dailyPoints?.value ?? DAILY_POINTS, source: 'daily' }, mind.grants ?? [])
@@ -158,7 +162,7 @@ export function createTick(dir: string, deps: TickDeps): Tick {
     notebook: [],
     trips: mind.trips?.date === today ? mind.trips : { date: today, reads: 0, trips: 0, looks: 0, starts: [] },
     // The open web only while this tick's config has v5 on, with this tick's blocklist; otherwise exactly the allowlist fetcher.
-    fetcher: deps.web ? createFetcher({ ...deps.web, ...(deps.openWeb && v5On ? { open: { ...deps.openWeb, blocklist: mindConfig.config.blocklist } } : {}), paused: mind.pausedHosts }) : null,
+    fetcher: deps.web ? createFetcher({ ...deps.web, ...(deps.openWeb && v5On ? { open: { selfAddresses: deps.openWeb.selfAddresses, blocklist: mindConfig.config.blocklist } } : {}), paused: mind.pausedHosts }) : null,
     wander: readWanderState(dir, today),
     sources: w.sources,
     pendingTrip: null,
