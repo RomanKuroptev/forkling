@@ -46,21 +46,31 @@ const NUMBER_CAME_BEFORE = /(?:\p{N}[.,' ]?|(?<![\p{L}\p{N}])[-−])$/u
 /** Before a quote that starts with a number or a currency sign and a digit: the start of a range ("5-10 points", "$5 - $10"). */
 const RANGE_CAME_BEFORE = /\p{N} *- *$/u
 
-/** Where the quote stands on its own in normalised text, or -1. */
-function boundedIndex(text: string, q: string): number {
+/**
+ * Whether a match of `q` at `at` in `text` cuts a number at its start or its end: the number checks of `boundedIndex`, alone. Both
+ * strings are expected with dashes as "-" (as `normalizeForMatch` leaves them); the page souvenir check (`web/souvenir.ts`) uses it too.
+ */
+export function cutsNumber(text: string, at: number, q: string): { start: boolean; end: boolean } {
   const endsInDigit = DIGIT.test(q.at(-1)!)
   const startsWithNumber = DIGIT.test(q[0]!) || (/[.,]/.test(q[0]!) && DIGIT.test(q[1] ?? ''))
   const startsWithAmount = startsWithNumber || (/\p{Sc}/u.test(q[0]!) && DIGIT.test(q[1] ?? ''))
+  const rest = text.slice(at + q.length, at + q.length + 20)
+  const head = text.slice(Math.max(0, at - 20), at)
+  return {
+    start: (startsWithNumber && NUMBER_CAME_BEFORE.test(head)) || (startsWithAmount && RANGE_CAME_BEFORE.test(head)),
+    // A number is never cut short: "$0" is not "$0.50", "5" not "5 000 kr", "5k" or "5 million", "1" not "1%".
+    end: endsInDigit && (NUMBER_GOES_ON.test(rest) || (!q.includes('%') && /^ *%/.test(rest))),
+  }
+}
+
+/** Where the quote stands on its own in normalised text, or -1. */
+function boundedIndex(text: string, q: string): number {
   for (let at = text.indexOf(q); at >= 0; at = text.indexOf(q, at + 1)) {
     const before = at === 0 ? '' : text[at - 1]!
     const after = at + q.length >= text.length ? '' : text[at + q.length]!
-    const rest = text.slice(at + q.length, at + q.length + 20)
-    const head = text.slice(Math.max(0, at - 20), at)
-    const edgeStart =
-      (!WORD_CHAR.test(q[0]!) || !before || !WORD_CHAR.test(before)) && !(startsWithNumber && NUMBER_CAME_BEFORE.test(head)) && !(startsWithAmount && RANGE_CAME_BEFORE.test(head))
-    // A number is never cut short: "$0" is not "$0.50", "5" not "5 000 kr", "5k" or "5 million", "1" not "1%".
-    const cutNumber = endsInDigit && (NUMBER_GOES_ON.test(rest) || (!q.includes('%') && /^ *%/.test(rest)))
-    const edgeEnd = (!WORD_CHAR.test(q.at(-1)!) || !after || !WORD_CHAR.test(after)) && !cutNumber
+    const cut = cutsNumber(text, at, q)
+    const edgeStart = (!WORD_CHAR.test(q[0]!) || !before || !WORD_CHAR.test(before)) && !cut.start
+    const edgeEnd = (!WORD_CHAR.test(q.at(-1)!) || !after || !WORD_CHAR.test(after)) && !cut.end
     if (edgeStart && edgeEnd) return at
   }
   return -1

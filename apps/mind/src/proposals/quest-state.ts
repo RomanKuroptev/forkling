@@ -10,6 +10,11 @@ export interface QuestState {
   ways: WaysMap | null
   fieldNotes: FieldNote[]
   hints: Hints
+  /**
+   * The ids whose issue this tick could not read (the second review of #542): their 7-day clock waits a tick, so a failure never
+   * changes a state, and they are not sent. Every other proposal goes on.
+   */
+  unread?: Set<string>
 }
 
 /** The quest's files, or the empty quest with a note when one of them does not fit (the tick goes on; the file is left as it is). */

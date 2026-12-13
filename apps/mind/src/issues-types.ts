@@ -53,6 +53,14 @@ export interface IssueState {
   body?: string
   labels: IssueLabel[]
   comments: IssueComment[]
+  /** When GitHub says it was opened (ISO), when it gives the time: an answer binds a post only when it is newer than the post. */
+  createdAt?: string
+  /**
+   * Who closed it, while it is closed: the actor of its newest `closed` event that no commit made, compared with the owner like a
+   * label's (`byOwner`). A close made by a commit ("closes #N" in a message pushed as the owner's account) is never Roman's: it is
+   * left out. Absent while it is open, or when no such event is there.
+   */
+  closedBy?: { by: string; byOwner: boolean; at: string }
 }
 
 export interface IssueClient {

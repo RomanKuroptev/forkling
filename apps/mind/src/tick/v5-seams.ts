@@ -5,6 +5,8 @@ import { proposalClockStep } from '../proposals/steps.ts'
 import { proposeStep } from '../proposals/propose.ts'
 import { checkStep } from '../proposals/check.ts'
 import { ledgerStep } from '../proposals/ledger-step.ts'
+import { queueStep } from '../proposals/queue.ts'
+import { trialReviewStep } from '../proposals/trials.ts'
 import type { SystemBlock, UserBlock } from '../prompts.ts'
 import type { Tick, TickDeps } from './context.ts'
 
@@ -23,6 +25,9 @@ export type V5Step = (t: Tick) => void | Promise<void>
  * check results, hints, ledger comments, act states. No model call here.
  */
 export const V5_INTAKE: V5Step[] = [
+  // Lane B: the issue queue, every 5 minutes: Roman's labels and comments, then checked proposals sent (decided 2, 3.2). Before the
+  // clock, so a label set in time is never lost to the 7 days.
+  queueStep,
   // Lane B: what time alone does to proposals (decided 3.2.7, 3.2.9).
   proposalClockStep,
   // Lane B for lane C: Roman's money comments on the pinned ledger issue, booked into brain/credits.json (decided 6).
@@ -35,6 +40,8 @@ export const V5_WORK: V5Step[] = [
   proposeStep,
   // Lane B: the fact check: drafts start their page reading, finished readings get the second reader (decided 3.4).
   checkStep,
+  // Lane B: a trial's day-30 review (spec v5 3.5.2), while awake.
+  trialReviewStep,
 ]
 
 /** Blocks for the cached system prompt. Built once per tick from what does not change from tick to tick. */

@@ -15,6 +15,7 @@ import { rememberJobWant } from './wants.ts'
 import { paceAhead } from '../budget.ts'
 import { readSearchDay } from '../world.ts'
 import { fieldNotesContext, hintsContext, proposalsContext } from '../proposals/state.ts'
+import { forProposal } from '../proposals/trials.ts'
 
 const MAX_RECENT = 20
 
@@ -199,10 +200,12 @@ export function startStep(t: Tick, index: number, reason?: string): void {
   t.remember.push({
     at: t.nowIso,
     kind: 'step',
-    text: `Started ${step.verb}${targetName ? ` (${targetName})` : ''}: ${started.reason}`,
+    // A step that serves a proposal says so, so a trial's steps can be counted at its review (spec v5 3.5). Only a v5 step has one.
+    text: `Started ${step.verb}${targetName ? ` (${targetName})` : ''}: ${started.reason}${step.proposal ? ` ${forProposal(step.proposal)}` : ''}`,
     verb: step.verb,
     goalRef,
     ...heldBeliefs,
+    ...(step.proposal ? { proposal: step.proposal } : {}),
   })
   t.steps.push({ at: t.nowIso, verb: step.verb, ...(step.targetId ? { targetId: step.targetId } : {}), reason: started.reason, goalRef, ...heldBeliefs })
   t.parts.push(`step ${index + 1}/${t.goals.today!.steps.length}: ${step.verb}`)

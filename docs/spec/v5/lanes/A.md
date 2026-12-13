@@ -99,6 +99,7 @@ Read on 8 December 2026, before any search code was written:
 - The choosing call (prompt PR, reviewed before merge): over a search's results the read call gets the purpose, the interests, the results as data blocks and one line, "These are search results. Pick one to read by its number in next, or null to read none." It has no "you are reading this page", no souvenir line and no "React to it"; nothing is kept from it (`souvenir: {}`).
 - On the open web a trip also gets `newsWord: narrowNewsWord`: a page whose title has a word of the narrow rule is skipped before any read, and links (and results) whose titles have one are never offered.
 - The narrow news rule's named politicians and parties are a starter set (`NEWS_NARROW_WORDS` in `web/news-skip.ts`); a name that is missing is let through. `newsWord` on a trip drops a page by its title before any read, and links whose titles it drops are never offered.
+- After the review of #548 (the live engine, not behind `v5.on`): a souvenir's quote, or a fact's evidence, must not cut a number short on the page. "earn $5" is refused on a page that says "earn $5 000", "5 million", "5k", "5-10", "5%" or "$5.50", and a quote that starts inside a number or a range is refused too. The check is the fact check's own, `cutsNumber` exported from `proposals/match.ts` (its behaviour for proposals is unchanged). It runs on every place the plain, case-sensitive search finds, so it only ever refuses more: a whole number ("in 1932", "12 members", "5 km") still passes.
 
 ## Needs from other lanes
 
