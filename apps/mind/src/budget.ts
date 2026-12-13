@@ -1,9 +1,10 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, truncateSync, writeFileSync, writeSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { z } from 'zod'
 import { BudgetCall as BudgetCallSchema, BudgetLedger, MindConfig, creditKind, earnedCapRaiseUsd, monthMoney, RENT_USD, type BudgetCall, type Credit, type QuestSummary } from '@forkling/schema'
 import { localDate } from '@forkling/sim'
 import { v5OnIn } from './acts/adapter.ts'
+import { treeBusy } from './tree-busy.ts'
 import type { V5_CALL_KINDS } from './llm.ts'
 
 export type ModelId = 'claude-haiku-5-5' | 'claude-sonnet-5-5' | 'claude-opus-5-5'
@@ -178,9 +179,23 @@ export type BudgetJournal = { dir: string; timezone: string }
  * the tick in its ledger, a session at `settleJobs` (its call has no `job` then).
  */
 const failedAppend = new Map<string, number>()
+/**
+ * The highest journal number this process has seen taken, per world folder: by every append (the tick's and a session's, including
+ * one that failed), every catch-up and every fold. A session numbers after it too, so a budget.json on disk older than what this
+ * process knows (a checkout in the middle of a `git pull --rebase`, the review of #585) can never make it take a number at or below
+ * one already counted. Keys are `resolve(dir)`.
+ */
+const highWater = new Map<string, number>()
+const key = (dir: string) => resolve(dir)
+const seen = (dir: string, n: number | undefined) => {
+  if (n !== undefined && n > (highWater.get(key(dir)) ?? 0)) highWater.set(key(dir), n)
+}
 
-/** For tests: forget the failed appends this process saw. */
-export const resetJournalWriters = (): void => failedAppend.clear()
+/** For tests: forget the failed appends and the high-water marks this process saw. */
+export const resetJournalWriters = (): void => {
+  failedAppend.clear()
+  highWater.clear()
+}
 
 /**
  * The tick's ledger brought up to the journal on disk: the lines another booker (a build session) appended since are folded in, in
@@ -190,15 +205,17 @@ export const resetJournalWriters = (): void => failedAppend.clear()
  */
 export function catchUpJournal(journal: BudgetJournal, ledger: BudgetLedger): BudgetLedger {
   if (ledger.journalProblem) return ledger
-  let failed = failedAppend.get(journal.dir)
+  let failed = failedAppend.get(key(journal.dir))
   // A ledger without a problem whose journalN has passed the failed number was read from a budget.json that counts it.
   if (failed !== undefined && (ledger.journalN ?? 0) >= failed) {
-    failedAppend.delete(journal.dir)
+    failedAppend.delete(key(journal.dir))
     failed = undefined
   }
   const folded = foldBudgetJournal(journal.dir, ledger, journal.timezone, failed === undefined ? undefined : failed - 1)
   if (failed === undefined || folded.journalProblem) return folded
-  return { ...folded, journalN: Math.max(folded.journalN ?? 0, failed), journalProblem: 'unwritable' }
+  const passed: BudgetLedger = { ...folded, journalN: Math.max(folded.journalN ?? 0, failed), journalProblem: 'unwritable' }
+  seen(journal.dir, passed.journalN)
+  return passed
 }
 
 /**
@@ -208,6 +225,8 @@ export function catchUpJournal(journal: BudgetJournal, ledger: BudgetLedger): Bu
  * counted, a budget.json or journal that cannot be trusted): the call is then booked at settle, as before.
  */
 export function journalSessionCall(dir: string, call: BudgetCall): boolean {
+  // While git may be rewriting the working tree, the files on disk may be older ones, or about to be reset: nothing is appended.
+  if (treeBusy()) return false
   let diskN = 0
   const budgetPath = join(dir, 'brain/budget.json')
   if (existsSync(budgetPath)) {
@@ -219,20 +238,21 @@ export function journalSessionCall(dir: string, call: BudgetCall): boolean {
       return false
     }
   }
-  const failed = failedAppend.get(dir)
+  const failed = failedAppend.get(key(dir))
   if (failed !== undefined) {
     // Appends go on only once a budget.json on disk counts the failed number.
     if (diskN < failed) return false
-    failedAppend.delete(dir)
+    failedAppend.delete(key(dir))
   }
   const { entries, problem } = readBudgetJournal(dir, diskN)
   if (problem) return false
-  const n = (entries.at(-1)?.n ?? diskN) + 1
+  const n = Math.max(highWater.get(key(dir)) ?? 0, diskN, entries.at(-1)?.n ?? 0) + 1
+  seen(dir, n)
   try {
     appendJournalLine(dir, JSON.stringify({ n, call }))
     return true
   } catch {
-    failedAppend.set(dir, n)
+    failedAppend.set(key(dir), n)
     return false
   }
 }
@@ -252,11 +272,12 @@ export function recordJournaled(ledger: BudgetLedger, call: BudgetCall, journal:
   const booked = recordCall(caught, call)
   if (caught.journalProblem) return booked
   const n = (caught.journalN ?? 0) + 1
+  seen(journal.dir, n)
   try {
     appendJournalLine(journal.dir, JSON.stringify({ n, call }))
     return { ...booked, journalN: n }
   } catch {
-    failedAppend.set(journal.dir, n)
+    failedAppend.set(key(journal.dir), n)
     return { ...booked, journalN: n, journalProblem: 'unwritable' }
   }
 }
@@ -397,7 +418,10 @@ export function readBudgetJournal(dir: string, journalN = 0): { entries: Journal
 export function foldBudgetJournal(dir: string, ledger: BudgetLedger, timezone: string, upTo?: number): BudgetLedger {
   const { journalProblem: _old, ...rest } = ledger
   let out: BudgetLedger = rest
-  if (!existsSync(join(dir, BUDGET_JOURNAL))) return ledger.journalProblem === undefined ? ledger : out
+  if (!existsSync(join(dir, BUDGET_JOURNAL))) {
+    seen(dir, ledger.journalN)
+    return ledger.journalProblem === undefined ? ledger : out
+  }
   const { entries, problem } = readBudgetJournal(dir, ledger.journalN ?? 0)
   // `upTo` (catchUpJournal): entries above it are left alone, as an append that failed may have left one.
   for (const { n, call } of entries) {
@@ -409,6 +433,7 @@ export function foldBudgetJournal(dir: string, ledger: BudgetLedger, timezone: s
     out = { ...recordCall(out, call), journalN: n }
   }
   if (out.journalN === undefined) out = { ...out, journalN: 0 }
+  seen(dir, out.journalN)
   return problem ? { ...out, journalProblem: problem } : out
 }
 
@@ -433,8 +458,8 @@ export function pruneBudgetJournal(dir: string): void {
   }
   if (journalN === undefined) return
   // A failed append is counted once a budget.json that passes its number is on disk: appends may go on after it.
-  const failed = failedAppend.get(dir)
-  if (failed !== undefined && journalN >= failed) failedAppend.delete(dir)
+  const failed = failedAppend.get(key(dir))
+  if (failed !== undefined && journalN >= failed) failedAppend.delete(key(dir))
   // Lines missing above what budget.json counts: leave the journal as it is, for Roman to look at (the fold has stopped the guard).
   const { entries: keep, problem } = readBudgetJournal(dir, journalN)
   if (problem === 'unreadable') return

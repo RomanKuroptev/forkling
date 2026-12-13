@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { whileTreeBusy } from '../tree-busy.ts'
 
 /** Runs one git command in the world repo. Injected, so tests never touch a real repository. */
 export type GitRunner = (args: readonly string[]) => Promise<{ code: number; stdout: string }>
@@ -63,6 +64,11 @@ export const MAX_PUSH_TRIES = 3
  * call with `retryPush` sends it. The message is passed through `inertCommitText`.
  */
 export async function commitAndPush(git: GitRunner, message: string, opts: { retryPush?: boolean } = {}): Promise<PushOutcome> {
+  // A pull with rebase checks out other trees and an abort resets this one: held from the first command to the last (tree-busy.ts).
+  return whileTreeBusy(() => commitAndPushNow(git, message, opts))
+}
+
+async function commitAndPushNow(git: GitRunner, message: string, opts: { retryPush?: boolean }): Promise<PushOutcome> {
   await git(STAGE_ALL)
   const clean = (await git(['diff', '--cached', '--quiet'])).code === 0
   if (clean && !opts.retryPush) return 'clean'
