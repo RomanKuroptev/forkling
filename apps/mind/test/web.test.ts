@@ -68,3 +68,50 @@ describe('checkSouvenir (spec 6.3)', () => {
     expect(checkSouvenir({ kind: 'fact', content: 'y'.repeat(201), evidence: 'nine days' }, source)).toEqual({ ok: false, reason: 'fact over 200 characters' })
   })
 })
+
+describe('checkSouvenir never cuts a number short (the review of #548)', () => {
+  const quote = (content: string, page: string) => checkSouvenir({ kind: 'quote', content }, page).ok
+  const NOT_FOUND = { ok: false, reason: 'quote not found word for word' }
+
+  it('refuses a quote that ends inside a longer number on the page', () => {
+    expect(quote('Sellers on the site earn $5', 'Sellers on the site earn $5 000 a year.')).toBe(false)
+    expect(quote('the town raised 5', 'In 2024 the town raised 5 million kronor.')).toBe(false)
+    expect(quote('the town raised 5', 'In 2024 the town raised 5k kronor.')).toBe(false)
+    expect(quote('a lesson costs 5', 'Here a lesson costs 5-10 euros.')).toBe(false)
+    expect(quote('a lesson costs 5', 'Here a lesson costs 5–10 euros.')).toBe(false)
+    expect(quote('prices went up 5', 'Here prices went up 5% last year.')).toBe(false)
+    expect(quote('entry costs $0', 'Here entry costs $0.50 on Sundays.')).toBe(false)
+    expect(quote('entry costs $5', 'Here entry costs $500.')).toBe(false)
+  })
+
+  it('refuses a quote that starts inside a longer number or a range', () => {
+    expect(quote('000 a year from it', 'Sellers earn $5 000 a year from it.')).toBe(false)
+    expect(quote('5 a year from it', 'Sellers earn 15 a year from it.')).toBe(false)
+    expect(quote('$10 per lesson here', 'It costs $5 - $10 per lesson here.')).toBe(false)
+  })
+
+  it("says the quote was not found, and holds a fact's evidence to the same rule", () => {
+    expect(checkSouvenir({ kind: 'quote', content: 'Sellers on the site earn $5' }, 'Sellers on the site earn $5 000 a year.')).toEqual(NOT_FOUND)
+    expect(checkSouvenir({ kind: 'fact', content: 'Sellers earn five dollars.', evidence: 'Sellers on the site earn $5' }, 'Sellers on the site earn $5 000 a year.')).toEqual({ ok: false, reason: 'evidence not found word for word' })
+  })
+
+  it('accepts a quote whose number is whole on the page', () => {
+    expect(quote('Sellers on the site earn $5 000', 'Sellers on the site earn $5 000 a year.')).toBe(true)
+    expect(quote('Sellers on the site earn $5', 'Sellers on the site earn $5. Most earn less.')).toBe(true)
+    expect(quote('The bridge was finished in 1932', 'The bridge was finished in 1932, after six years.')).toBe(true)
+    expect(quote('The bridge was finished in 1932', 'The bridge was finished in 1932')).toBe(true)
+    expect(quote('the town raised 5 million', 'In 2024 the town raised 5 million kronor.')).toBe(true)
+    expect(quote('prices went up 5%', 'Here prices went up 5% last year.')).toBe(true)
+    expect(quote('a walk of 5 km', 'It is a walk of 5 km to the shore.')).toBe(true)
+    expect(quote('there were 12 members', 'In 1990 there were 12 members at the start.')).toBe(true)
+  })
+
+  it('accepts a whole match after a cut one on the same page', () => {
+    expect(quote('they paid $5', 'First they paid $5 000. Later they paid $5 and left.')).toBe(true)
+  })
+
+  it('accepts nothing it refused before: the page is still matched exactly, dashes and case as written', () => {
+    expect(quote('a lesson costs 5-10', 'Here a lesson costs 5–10 euros.')).toBe(false)
+    expect(quote('A lesson costs 5', 'a lesson costs 5 euros.')).toBe(false)
+  })
+})
