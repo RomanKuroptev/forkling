@@ -83,6 +83,8 @@ export const Act = z
     checkedSha: z.string().regex(/^[a-f0-9]{64}$/, '64 hex characters').optional(),
     /** The second reader's tries (lane C, decided 16.6): written before each paid call, so a call that dies is not retried the same day. */
     checkTries: z.array(Timestamp).max(3).optional(),
+    /** Tries to open the act's issue (lane C): written before each, so a lost reply does not open an issue every day for ever. */
+    openTries: z.array(Timestamp).max(3).optional(),
   })
   .strict()
 export type Act = z.infer<typeof Act>
