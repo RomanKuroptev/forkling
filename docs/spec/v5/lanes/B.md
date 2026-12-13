@@ -167,24 +167,28 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
 - **After the reviews of #542:**
   - The body is built by `bodyOf`: code's own lines are `fixed` parts (code constants, ids, numbers and hashes only), and everything a model, a page or the second reader wrote (the title, the four parts, each claim with its page and quote, the second reader's remarks, read errors) is a code part, shown raw in a fence.
   - Line 3 of every post of a proposal (the issue body or a revision's comment) is code's hash line: "The proposal text has the sha256 `<hash>`." It is worded unlike lane C's act line on purpose.
-  - The body says first, and again in the answer line, what a yes does: "A `yes` starts a 30-day trial and grants: <needs> (or: no powers)."
-  - `no` beats `later` beats `yes`, and `dropped` beats `kept`, whatever the order.
+  - The body says on line 4, directly under the hash line, and again in the answer line, what a yes does: "A `yes` starts a 30-day trial and grants: <needs> (or: no powers)."
+  - `no` beats `later` beats `yes`, and `dropped` beats `kept`, whatever the order. An owner `no` that is on the issue now counts whenever it was set (the second review of #542): the issue of every proposal that has one and is not closed (`no`, `failed`, `dropped`, `ended`) is read, and outside `waiting`, `review` and a running trial a `no` closes the proposal. A `yes` or `kept` binds only the version Roman saw; a `no` or `later` is taken on any version.
   - **Sending** needs a check file whose `hash` is the proposal's current hash and code's own outcome of it (`checkOutcome`) to pass. A proposal code passed is always sent: the second reader's `return` alone never holds it back; it is listed at the top of the issue ("The second reader would send this back…", its reasons as a code part). The outcome fails when the main quote was not found or its page not read, when the main claim is not `yes` with `mainClaimChecked`, or when a rule closed for good is broken. A proposal is never sent after a `no`, nor within 14 local days of a `later`.
   - **The issue:**
     - The body carries the hidden marker `proposal:<id>:<first 16 of the hash>`.
     - `findByMarker` reads every issue the owner created, open and closed, every page, whatever its labels now, and adopts only one with no pull request, GitHub's `OWNER` association, the owner's login, a marked body and exactly that marker. A read cut short or failed throws, never "not found". One lookup at a time per marker.
     - `PostingLimitReached` means not posted yet: the proposal stays `checked` and goes at a later poll.
     - No server code path sets or removes a label (a test reads every source file for a label endpoint or `DELETE`).
-    - The proposal file is written with `issue`, `state: waiting` and `sentHash` the moment the issue exists, before the lock. A failed lock is retried at the next poll.
+    - The proposal file is written with `issue`, `state: waiting` and `sentHash` the moment the issue exists (`updateProposalNow`, so not in a dry run and in the tick log), before the lock. A failed lock is retried at the next poll.
+    - A closed issue is never adopted, and a revision is never commented onto a closed issue: the proposal stays `checked` with a note. (Whether a closed issue should count as an answer is open with the coordinator.)
+    - A revision reads its issue first: it is refused while the issue carries an owner `no`, and a comment of the owner's account that already carries this version's marker is adopted instead of posting again.
+    - A `yes` set after the 7-day clock made the proposal `later` gets one code-written comment (marker `late:<id>:<ms of the label>`, looked for before posting) saying it came after the proposal ended and to set `yes` again on the new version.
   - **An answer** is applied only when:
     - the owner opened the issue (`readIssue`'s `authorIsOwner`: the owner's login and GitHub's `OWNER`), and it carries the `proposal` label;
     - the newest post of this proposal (the body, or a marked comment of the owner's account with its marker) has on line 3 exactly the hash line of `sentHash`;
     - the proposal's current hash equals `sentHash`.
     A stranger's issue is never read, whatever it carries.
   - **A yes** writes `granted` (lane C's field) from the needs of the version Roman saw, once, in the same write that starts the trial; a later answer never changes it, and nothing parsed from a model ever sets it.
-  - **A failure:** one issue that cannot be read is a note, and the rest are read. On that tick the 7-day clock waits (`QuestState.answersUnread`) and nothing is sent.
+  - **A failure:** one issue that cannot be read is a note, and the rest are read. The mark is per proposal (`QuestState.unread`, the second review of #542): that proposal's 7-day clock waits and it is not sent; every other proposal goes on. While a limit is due the issue is read again at most once a minute (`polls['queue:due']`, on disk), and on a tick that does not read, a due proposal counts as unread. A trial in `review` ends anyway once twice the limit has passed since its review (the third review of #547).
+  - **A gone issue** (`IssueGone`: 404, 410 or a redirect, which the client no longer follows but reads as its status, while the repo itself still reads) starts a count in `polls['gone:<id>']`; a read that goes through ends it, and a network failure or 5xx neither counts nor ends it. After 7 days the proposal ends with the reason "its issue is gone": `failed`, or `ended` for a running trial, whose powers end with it.
   - Roman's comments are kept with the time they were made.
-- A label counts only when the owner set it after the proposal was sent (or, for `kept` and `dropped`, after the review). A revision of a proposal Roman has already seen goes onto its issue as a comment, not as a new issue.
+- A label counts only when the owner set it after the proposal was sent (or, for `kept` and `dropped`, after the review), except an owner `no`, which counts whenever it was set. A revision of a proposal Roman has already seen goes onto its issue as a comment, not as a new issue.
 - The issue body opens with what Roman needs to see first: a rule it asks to open, statements no page supports, more than one setup, what it leaves out about his part, a measure that cannot be counted, and facts that could not be checked. Then come the proposal, a mark for each fact, and the second reader's verdict.
 
 ## Schema additions

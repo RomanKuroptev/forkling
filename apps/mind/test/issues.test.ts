@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bodyMarker, bodyOf, bodyProblem, createIssueClient, defangPosted, isMarkedBody, localMidnight, markedBody, MAX_ISSUE_BODY, ownerComments, ownerLabels, POST_LIMITS, PostingLimitReached, showInvisible } from '../src/issues.ts'
+import { bodyMarker, bodyOf, bodyProblem, createIssueClient, defangPosted, IssueGone, isMarkedBody, localMidnight, markedBody, MAX_ISSUE_BODY, ownerComments, ownerLabels, POST_LIMITS, PostingLimitReached, showInvisible } from '../src/issues.ts'
 import { FORKLING_MARK, MERGE_WRITES, type IssueState } from '../src/issues-types.ts'
 
 const TOKEN = 'ghp_secret123'
@@ -76,9 +76,27 @@ describe('the issue client', () => {
     expect(sent.title).not.toMatch(/@[a-z]/)
     for (const call of gh.calls) {
       expect(call.auth).toBe(`Bearer ${TOKEN}`)
-      expect(call.redirect).toBe('error')
+      // 'manual': a redirect is never followed; it arrives as its own status (the second review of #542).
+      expect(call.redirect).toBe('manual')
       expect(call.url).not.toContain(TOKEN)
     }
+  })
+
+  it('an issue that answers 404, 410 or a redirect while the repo reads is gone; a 5xx, or a repo that does not read, is not', async () => {
+    const repo = { [`GET ${base}`]: () => ({ json: { full_name: 'Owner/merge' } }) }
+    for (const status of [301, 404, 410]) {
+      const { client: c } = client({ ...repo, [`GET ${base}/issues/7`]: () => ({ status, json: { message: 'gone' } }) })
+      const e = await c.readIssue(7).catch((x: unknown) => x)
+      expect(e).toBeInstanceOf(IssueGone)
+      expect(e).toMatchObject({ number: 7, status })
+    }
+    const { client: c502 } = client({ ...repo, [`GET ${base}/issues/7`]: () => ({ status: 502, json: { message: 'bad gateway' } }) })
+    const e502 = await c502.readIssue(7).catch((x: unknown) => x)
+    expect(e502).not.toBeInstanceOf(IssueGone)
+    expect(String(e502)).toContain('GitHub answered 502')
+    // The repo itself answers 404 (a lost token, a renamed repo): a failure to read, never a gone issue.
+    const { client: lost } = client({})
+    expect(await lost.readIssue(7).catch((x: unknown) => x)).not.toBeInstanceOf(IssueGone)
   })
 
   it('refuses a body without the marks, and one that is too long, before any request', async () => {
