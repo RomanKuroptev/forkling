@@ -1,12 +1,14 @@
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parseFieldNote } from '@forkling/schema'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { ProposalCheck } from '@forkling/schema'
-import { buildFieldNoteUser, buildNoteCheckUser, fieldNoteStep, NOTECHECK_SYSTEM, notePool, questEvent, sourceHeld, type FieldNoteOutput, type NoteCheckOutput } from '../src/proposals/fieldnotes.ts'
+import { buildFieldNoteUser, buildNoteCheckUser, fieldNoteStep, NOTECHECK_SYSTEM, notePool, QUOTE_RULE, questEvent, sourceHeld, type FieldNoteOutput, type NoteCheckOutput } from '../src/proposals/fieldnotes.ts'
 import { proposalHash } from '../src/proposals/hash.ts'
+import { mapFrom } from '../src/proposals/propose.ts'
+import { questSources } from '../src/proposals/sources.ts'
 import { loadSpecies } from '../src/species.ts'
 import { createTick } from '../src/tick/create.ts'
 import { noteStep } from '../src/tick/mind-step.ts'
@@ -32,6 +34,7 @@ const note: FieldNoteOutput = {
     { url: 'https://jam.example.org/rules', quote: 'AI-assisted entries are welcome' },
   ],
 }
+const reviewOf = (n: number, supports: 'yes' | 'partly') => ({ facts: Array.from({ length: n }, () => ({ supports, why: 'w' })), unsupported: [], ruleBroken: { rule: null, forGood: false }, moreThanOneSetup: false, mainClaimChecked: true, romanPartMissing: '', measurable: true, verdict: 'send' as const })
 const pass: NoteCheckOutput = { startsFromQuest: true, oneFinding: true, unsupported: [], verdict: 'publish', why: 'It holds.' }
 
 function answering(answers: unknown[], seen: LlmRequest<unknown>[]): LlmClient {
@@ -106,9 +109,12 @@ describe('field notes (spec v5 3.7, decided 4.2)', () => {
     const t = tick(answering([], []))
     const p = t.quest!.proposals.find((q) => q.id === 'tiny-prints')!
     expect(questEvent('tiny-prints', t.quest!.proposals, t.quest!.ways)!.sources).toEqual([])
-    const check = (hash: string) => ProposalCheck.parse({ proposal: p.id, checkedAt: '2026-12-10T12:00:00.000Z', facts: p.facts.map((f, i) => ({ url: f.url, found: i === 0, readError: null })), review: null, hash })
+    const check = (hash: string, supports: 'yes' | 'partly' | null = 'yes') =>
+      ProposalCheck.parse({ proposal: p.id, checkedAt: '2026-12-10T12:00:00.000Z', facts: p.facts.map((f, i) => ({ url: f.url, found: i === 0, readError: null })), review: supports === null ? null : reviewOf(p.facts.length, supports), hash })
     expect(questEvent('tiny-prints', t.quest!.proposals, t.quest!.ways, () => check(proposalHash(p)))!.sources.map((s) => s.lines[0])).toEqual([p.facts[0]!.quote])
     expect(questEvent('tiny-prints', t.quest!.proposals, t.quest!.ways, () => check('0'.repeat(64)))!.sources).toEqual([])
+    // Only the second reader's `yes` counts: not `partly`, and nothing without a review (the fourth review of #548).
+    for (const s of ['partly', null] as const) expect(questEvent('tiny-prints', t.quest!.proposals, t.quest!.ways, () => check(proposalHash(p), s))!.sources, String(s)).toEqual([])
   })
 
   it('drops a note with one quote not held before its check, even when others are held', async () => {
@@ -122,7 +128,8 @@ describe('field notes (spec v5 3.7, decided 4.2)', () => {
   it('drops a note over 150 words, or one that claims to be human in its title, before its check', async () => {
     for (const [i, bad] of [{ ...note, body: Array.from({ length: 151 }, () => 'word').join(' ') }, { ...note, title: 'I am a human writer' }].entries()) {
       const seen: LlmRequest<unknown>[] = []
-      const t = tick(answering([bad, pass], seen))
+      // 13 hours apart: note calls need 12 hours between them.
+      const t = createTick(dir, { now: new Date(i === 0 ? '2026-12-16T00:00:00Z' : '2026-12-16T13:00:00Z'), llm: answering([bad, pass], seen), pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona })
       await fieldNoteStep(t, step('ways', i))
       expect(seen).toHaveLength(1)
       expect(t.justNow.join(' ')).toMatch(/was dropped/)
@@ -191,7 +198,7 @@ describe('field notes (spec v5 3.7, decided 4.2)', () => {
   it('gives the checker what Merge holds of each cited page, and says the record proves nothing about the world', () => {
     const pool = [{ url: 'https://jam.example.org/rules', title: 'Rules', lines: ['AI-assisted entries are welcome if you say so.'], from: 'read' as const }]
     const text = buildNoteCheckUser(note, ['e'], pool)
-    expect(text).toContain('https://jam.example.org/rules | "AI-assisted entries are welcome if you say so."')
+    expect(text).toContain('https://jam.example.org/rules | jam.example.org says: "AI-assisted entries are welcome if you say so."')
     expect(text).toContain('The record supports only what happened in the quest, not facts about the world.')
   })
 
@@ -247,5 +254,74 @@ describe('field notes (spec v5 3.7, decided 4.2)', () => {
     await runTick(dir, { now: new Date('2026-12-16T13:00:00Z'), llm: answering([], seen), pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona })
     expect(seen.filter((r) => r.kind === 'fieldnote' || r.kind === 'notecheck')).toHaveLength(0)
     expect(existsSync(join(dir, 'fieldnotes/who-lets-an-ai-in.md'))).toBe(false)
+  })
+})
+
+describe('field notes: the fourth review of #548', () => {
+  const at = (iso: string, llm: LlmClient) => createTick(dir, { now: new Date(iso), llm, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona })
+  const writeSearch = (url: string, cited: string) => {
+    mkdirSync(join(dir, 'mind/searches'), { recursive: true })
+    writeFileSync(join(dir, 'mind/searches/2026-12-16.json'), JSON.stringify({ date: '2026-12-16', searches: [{ at: '2026-12-16T10:00:00.000Z', query: 'q', results: [{ title: 't', url, cited }] }] }))
+  }
+
+  it('M1: a search snippet never makes a way\'s "allows AI" quote found; the page is read instead', async () => {
+    const snippet = 'Sellers here earn about $900 a month on average.'
+    writeSearch('https://shop.example/sell', snippet)
+    const t = tick(answering([], []))
+    let fetched = 0
+    const way = { kind: 'shop', place: 'Shop', url: 'https://shop.example/sell', allowsAi: snippet, pay: 'x', evidenceUrl: null, romanPart: 'x', needs: 'none', verdict: 'propose' as const, reason: 'r' }
+    const { map } = await mapFrom({ ways: [way] }, t.nowIso, questSources(t), async () => (fetched++, 'This page says nothing of the kind.'))
+    expect(fetched).toBe(1)
+    expect(map.ways[0]!.allowsAi.found).toBe(false)
+    expect(sourceHeld({ url: 'https://shop.example/sell', quote: 'Sellers here earn about $900 a month' }, notePool(t, questEvent('ways', [], map)!))).toBe(false)
+  })
+
+  it('M2: a match at a held line\'s edge where a number may be cut is refused; inside the line, or at a word edge, it holds', () => {
+    const pool = (line: string) => [{ url: 'https://s.example/p', title: 'p', lines: [line], from: 'souvenir' as const }]
+    const held = (quote: string, line: string) => sourceHeld({ url: 'https://s.example/p', quote }, pool(line))
+    expect(held('Sellers on the site earn $5', 'Sellers on the site earn $5')).toBe(false)
+    expect(held('on the site earn 5 million', 'Sellers on the site earn 5 million')).toBe(false)
+    expect(held('400 sellers on the site', '400 sellers on the site')).toBe(false)
+    expect(held('% of sellers on the site', '% of sellers on the site')).toBe(false)
+    expect(held('Sellers on the site earn', 'Sellers on the site earn $5')).toBe(true)
+    expect(held('Sellers on the site earn $5 a year', 'Sellers on the site earn $5 a year.')).toBe(true)
+    expect(held('Sellers on the site earn money.', 'Sellers on the site earn money.')).toBe(true)
+  })
+
+  it('M3: the checker sees each held line as what its site says, and the rule on quotes; a checked fact is shown as before', async () => {
+    const p = buildNoteCheckUser({ title: 't', finding: 'f', body: 'b', sources: [{ url: 'https://forum.example/t/1', quote: 'I made $300 last month selling prints' }, { url: 'https://f.example/x', quote: 'q' }] }, ['x'], [
+      { url: 'https://forum.example/t/1', title: 'forum', lines: ['I made $300 last month selling prints here.'], from: 'souvenir' },
+      { url: 'https://f.example/x', title: 'fact', lines: ['Fees are 5% of each sale.'], from: 'fact' },
+    ])
+    expect(p).toContain('https://forum.example/t/1 | forum.example says: "I made $300 last month selling prints here."')
+    expect(p).toContain('https://f.example/x | "Fees are 5% of each sale."')
+    expect(p).toContain(QUOTE_RULE)
+    expect(QUOTE_RULE).toBe('A quote shows only that its site says it, never that it is true. A statement that gives what a site says as a fact about the world is unsupported.')
+    expect(buildFieldNoteUser({ from: 'ways', reason: 'r', event: ['e'], pool: [] })).toContain(`${QUOTE_RULE} So say who says it`)
+  })
+
+  it('re-checks the cap of 2 published notes in 7 days right before publishing', async () => {
+    const t = tick(answering([note, pass], []))
+    const old = (id: string) => ({ ...t.quest!.fieldNotes[0], id, title: id, from: 'ways', finding: 'f.', body: 'b', sources: note.sources, writtenAt: '2026-12-14T10:00:00.000Z', state: 'published' as const, checkedAt: '2026-12-14T10:00:00.000Z' })
+    t.quest!.fieldNotes = [old('one'), old('two')] as never
+    await fieldNoteStep(t, step('ways'))
+    expect(t.justNow.join(' ')).toMatch(/2 field notes were already published in the last 7 days/)
+    expect(readFileSync(join(dir, 'fieldnotes/who-lets-an-ai-in.md'), 'utf8')).toContain('state: "dropped"')
+  })
+
+  it('a new note never overwrites a field-note file that does not parse', async () => {
+    mkdirSync(join(dir, 'fieldnotes'), { recursive: true })
+    writeFileSync(join(dir, 'fieldnotes/who-lets-an-ai-in.md'), 'not a note')
+    await fieldNoteStep(tick(answering([note, pass], [])), step('ways'))
+    expect(readFileSync(join(dir, 'fieldnotes/who-lets-an-ai-in.md'), 'utf8')).toBe('not a note')
+    expect(existsSync(join(dir, 'fieldnotes/who-lets-an-ai-in-2.md'))).toBe(true)
+  })
+
+  it('12 hours between note calls, across midnight too', async () => {
+    const seen: LlmRequest<unknown>[] = []
+    const drop: NoteCheckOutput = { startsFromQuest: true, oneFinding: true, unsupported: ['x'], verdict: 'drop', why: 'no' }
+    const llm: LlmClient = { ...noBatch, complete: async (r) => (seen.push(r as LlmRequest<unknown>), { parsed: (r.kind === 'fieldnote' ? { ...note, title: `N ${seen.length}` } : drop) as never, stopReason: 'end_turn', usage: { input: 1, cacheRead: 0, cacheWrite: 0, output: 1 } }) }
+    for (const [i, iso] of ['2026-12-16T22:50:00Z', '2026-12-16T22:55:00Z', '2026-12-16T23:05:00Z', '2026-12-17T10:49:00Z', '2026-12-17T10:51:00Z'].entries()) await fieldNoteStep(at(iso, llm), step('ways', i))
+    expect(seen.filter((r) => r.kind === 'fieldnote')).toHaveLength(2)
   })
 })

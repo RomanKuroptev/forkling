@@ -18,8 +18,11 @@ export interface QuestSource {
    * cited line. At most 3. Empty for a page only read.
    */
   lines: string[]
-  /** Where it came from, for the prompt. */
-  from: 'souvenir' | 'search' | 'read'
+  /**
+   * Where it came from, for the prompt. `fact` is a proposal's fact that passed its fact check with the second reader's `yes` (field
+   * notes only); every other line is only what its site says.
+   */
+  from: 'souvenir' | 'search' | 'read' | 'fact'
 }
 
 /** Days of searches and trips a call is shown. */

@@ -5,7 +5,7 @@ import { clampText } from '../decision.ts'
 import { claimsHuman } from '../honesty.ts'
 import type { Tick } from '../tick/context.ts'
 import { readProposalCheck } from '../world.ts'
-import { quoteOnPage } from './match.ts'
+import { quoteInHeldLine, quoteOnPage } from './match.ts'
 import { buildProposeUser, buildScoutUser } from './prompts.ts'
 import { knownAddress, questSources, type QuestSource } from './sources.ts'
 import { mapDue, latestTrialEnd, romanCommented } from './state.ts'
@@ -134,7 +134,9 @@ export async function mapFrom(out: ScoutOutput, at: string, sources: readonly Qu
     const quote = w.allowsAi.trim().slice(0, 300)
     let found: boolean | null = false
     if (quote) {
-      const local = sources.find((s) => knownAddress([s], w.url))?.lines.some((l) => quoteOnPage(quote, l))
+      // Only a page's own words count: a search result's snippet never makes a quote "found", for the map, for Roman or for a note
+      // (the fourth review of #548); without a page's own line, the page is read.
+      const local = sources.find((s) => s.from !== 'search' && knownAddress([s], w.url))?.lines.some((l) => quoteInHeldLine(quote, l))
       if (local) found = true
       else {
         const page = readPage ? await readPage(w.url) : null
