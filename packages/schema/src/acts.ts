@@ -105,6 +105,8 @@ export const Power = z
     grantedAt: Timestamp,
     state: PowerState,
     approvalsInARow: z.number().int().nonnegative().default(0),
+    /** When its trial's file was first found unreadable, in a run of unreadable reads; gone once the file reads again. */
+    unreadableSince: Timestamp.optional(),
   })
   .strict()
 export type Power = z.infer<typeof Power>
