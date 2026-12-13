@@ -60,8 +60,9 @@ export interface ReadOutcome {
  * One read call for one item: skip rules first (no model call), then the picture of a record, then Haiku at low effort with
  * the page as a data block, then the code's own judgement of the souvenir it offered. Never throws on a model failure.
  */
-export async function performRead(deps: ReadDeps, item: Item): Promise<ReadOutcome> {
-  const skipped = skipReason(item, deps.readRecently)
+export async function performRead(deps: ReadDeps, item: Item, options: { choosing?: boolean } = {}): Promise<ReadOutcome> {
+  // A search's results (decided 7.10) are read only to choose where to go: they are short by nature, so the skip rules do not apply.
+  const skipped = options.choosing ? null : skipReason(item, deps.readRecently)
   if (skipped) return { answer: null, souvenir: {}, skipped, usd: 0 }
   if (!deps.llm) return { answer: null, souvenir: {}, usd: 0, note: 'no model' }
 
