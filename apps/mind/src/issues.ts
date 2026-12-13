@@ -381,12 +381,12 @@ export class PostingLimitReached extends Error {
 
 /** GitHub's answer was not OK; `status` is its HTTP status (a redirect is not followed, so 301 arrives as itself). */
 export class GitHubAnswered extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
+  // Plain fields, not parameter properties: Node runs this file with its types stripped, which has no parameter properties.
+  readonly status: number
+  constructor(status: number, message: string) {
     super(`GitHub answered ${status}: ${message}`)
     this.name = 'GitHubAnswered'
+    this.status = status
   }
 }
 
@@ -395,12 +395,13 @@ export class GitHubAnswered extends Error {
  * repo) for the issue, while the repo itself still reads. A network failure, a 5xx or a repo that cannot be read is never this.
  */
 export class IssueGone extends Error {
-  constructor(
-    readonly number: number,
-    readonly status: number,
-  ) {
+  readonly number: number
+  readonly status: number
+  constructor(number: number, status: number) {
     super(`#${number} is gone (GitHub answered ${status})`)
     this.name = 'IssueGone'
+    this.number = number
+    this.status = status
   }
 }
 
