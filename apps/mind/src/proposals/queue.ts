@@ -69,6 +69,18 @@ export function answerLabel(issue: IssueState, state: ProposalState, since: stri
   return null
 }
 
+/**
+ * Roman's `dropped` on a running trial or a kept one, at any poll (the coordinator's decision for Roman's control): the owner's
+ * newest `dropped` set after the proposal was sent and newer than his newest `kept`. Null when there is none.
+ */
+export function droppedDuringTrial(issue: IssueState, p: Proposal): { name: string; at: string } | null {
+  const after = p.sentAt ? Date.parse(p.sentAt) : -Infinity
+  const newest = (name: string) => ownerLabels(issue).filter((l) => l.name === name && Date.parse(l.at) > after).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0]
+  const dropped = newest('dropped')
+  const kept = newest('kept')
+  return dropped && (!kept || Date.parse(dropped.at) > Date.parse(kept.at)) ? { name: dropped.name, at: dropped.at } : null
+}
+
 /** What a label does to a proposal (decided 3.2.6 to 3.2.9). `today` is the local date the trial starts on. */
 export function applyAnswer(p: Proposal, label: { name: string; at: string }, nowIso: string, today: string): Proposal {
   switch (label.name) {
@@ -347,7 +359,9 @@ async function readAnswer(t: Tick, issues: IssueClient, p: Proposal): Promise<vo
   const ownerNo = isRunningTrial(p.state) ? null : (ownerLabels(issue).find((l) => l.name === 'no') ?? null)
   // A close by the owner decides first: it is newer than any yes it does not yield to (closedAsNo).
   if (closedAsNo(t, next, issue)) return
-  const label = p.state === 'waiting' || p.state === 'review' ? answerLabel(issue, p.state, since) : ownerNo && { name: ownerNo.name, at: ownerNo.at }
+  // In review, a `dropped` set before the review was posted still counts (the fourth review of #547); a `kept` newer than it still wins.
+  const label =
+    p.state === 'review' ? (droppedDuringTrial(issue, p) ?? answerLabel(issue, p.state, since)) : p.state === 'waiting' ? answerLabel(issue, p.state, since) : ownerNo && { name: ownerNo.name, at: ownerNo.at }
   // A failed notice is a note: it never makes the issue unread.
   if (!label) await lateYes(t, issues, p, issue).catch((e: unknown) => t.notes.push(`issues: could not tell Roman on #${issue.number} that his yes came late: ${clampText(e instanceof Error ? e.message : String(e), 120)}`))
   if (label) {

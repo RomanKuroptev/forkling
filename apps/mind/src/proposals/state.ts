@@ -123,8 +123,10 @@ export function clockChange(p: Proposal, nowMs: number): ClockChange | null {
   if (p.state === 'review') {
     const reviewed = p.history.filter((h) => h.state === 'review').at(-1)
     const due = reviewed ? Date.parse(reviewed.at) + limit : NaN
-    if (Number.isFinite(due) && nowMs >= due) {
-      const at = new Date(due).toISOString()
+    // A review with no review entry (or one whose time does not read) has no start to count from: it is due now (the fourth review
+    // of #547), so its powers never outlive a lost history.
+    if (!Number.isFinite(due) || nowMs >= due) {
+      const at = new Date(Number.isFinite(due) ? due : nowMs).toISOString()
       const reason = `no label ${PROPOSAL_LIMITS.noAnswerDays} days after the review, so the trial ended`
       return { proposal: { ...withHistory(p, at, 'ended', reason), endReason: reason }, reason }
     }
