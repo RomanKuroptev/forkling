@@ -270,7 +270,14 @@ describe('a run on a v5 world (decided 14)', () => {
     // The budget journal is wired (lane C's nine rules): brain/budget.json counts every paid call of the run once, and is left clean.
     const ledger = BudgetLedger.parse(JSON.parse(readFileSync(join(dir, 'brain/budget.json'), 'utf8')))
     expect(ledger.spentUsd + ledger.history.reduce((n, h) => n + h.spentUsd, 0)).toBeCloseTo(result.spentUsd + searchUsd, 8)
-    expect(ledger.journalN).toBeGreaterThan(0)
+    // Every paid call of the run went through the journal (no job ran, so none was booked by settleJobs): one number per call. The tick
+    // log lists attempts too; one the guard refused cost nothing (the fake model bills every call it answers).
+    const tickCalls = readdirSync(join(dir, 'mind/ticks')).flatMap((f) => readFileSync(join(dir, 'mind/ticks', f), 'utf8').split('\n').filter(Boolean).flatMap((l) => (JSON.parse(l) as { calls: { usd: number }[] }).calls.filter((c) => c.usd > 0)))
+    expect(tickCalls.length).toBeGreaterThan(0)
+    // Far below its cap, the guard never closed: a journal that could not be written (a world with no brain/ yet) would close it.
+    const refusedByGuard = readdirSync(join(dir, 'mind/ticks')).flatMap((f) => readFileSync(join(dir, 'mind/ticks', f), 'utf8').split('\n').filter(Boolean).flatMap((l) => (JSON.parse(l) as { calls: { error?: string }[] }).calls.filter((c) => c.error === 'monthly budget reached')))
+    expect(refusedByGuard).toEqual([])
+    expect(ledger.journalN).toBe(tickCalls.length)
     expect(ledger.journalProblem).toBeUndefined()
     expect(existsSync(join(dir, 'brain/budget-journal.jsonl'))).toBe(false)
     expect(result.pass).toBe(true)
