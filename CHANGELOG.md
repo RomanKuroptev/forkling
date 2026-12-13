@@ -6,6 +6,9 @@ Engine releases, newest first. Dates are the tag dates in git (UTC); a release m
 
 ### Fixed
 - Build results are no longer booked again once there are more than 100 of them: the settled-jobs check now keeps a time watermark (`mind.jobs.seenUntil`) for the ids it drops from its last-100 list (#561). This fix is in the live engine, not behind `v5.on`.
+- Model and web text in commit messages and work pull requests (build-session captions, tick summaries, work titles and ideas) can no longer close issues, mention people or link to issues on GitHub. The text reads the same (#572). Not behind `v5.on`.
+- A souvenir's quote must hold whole numbers: "$5" is no longer a quote of a page that says "$5,000" (#573, #548). Not behind `v5.on`.
+- Temporary files (`*.tmp`) are never committed to a world (#566). Not behind `v5.on`; Merge's own `mind.yml` gets the change at the fresh start.
 
 ### Changed
 - Walls have faint seams, so a wall seen close up still reads as a wall; the phone view has a slightly wider lens (#546). Not behind `v5.on`.
