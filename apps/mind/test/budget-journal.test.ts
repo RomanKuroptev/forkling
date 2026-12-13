@@ -99,6 +99,14 @@ describe('recordJournaled with a journal (v5)', () => {
     expect(journalText()).toBe(line(1, call(0.1)))
   })
 
+  it('creates brain/ when a world has none yet (a fresh world before its first budget.json)', () => {
+    rmSync(join(dir, 'brain'), { recursive: true, force: true })
+    const l = recordJournaled(ledger(), call(0.3), { dir })
+    expect(l.journalProblem).toBeUndefined()
+    expect(l.journalN).toBe(1)
+    expect(journalText()).toBe(line(1, call(0.3)))
+  })
+
   it('when the line cannot be written, the call is still booked and the guard stops', () => {
     mkdirSync(journalPath()) // a folder where the file should be: the append fails
     const l = recordJournaled(ledger(), call(0.3), { dir })

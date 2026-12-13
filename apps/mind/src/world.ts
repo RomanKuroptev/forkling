@@ -7,7 +7,6 @@ import {
   Audience,
   Beliefs,
   BudgetLedger,
-  type Credit,
   type FieldNote,
   Forkling,
   Goals,
@@ -30,7 +29,8 @@ import {
   type Note,
   type NotesHidden,
 } from '@forkling/schema'
-import { readCredits } from './credits.ts'
+import { readMoney } from './credits.ts'
+import { foldBudgetJournal, type Money } from './budget.ts'
 import { readNotes, readNotesHidden } from './notes.ts'
 import { DEFAULT_SEED } from './seed.ts'
 
@@ -40,9 +40,15 @@ export interface WorldFiles {
   forkling: Forkling
   goals: Goals
   mindState: MindState
+  /** `brain/budget.json` with the budget journal folded in (lane C's rule 1; with v5 off there is no journal and it is the file as stored). */
   budget: BudgetLedger
-  /** `brain/credits.json` (spec v4 5.3): money Roman has added, or none. The effective cap is `budget.capUsd` plus this month's. */
-  credits: Credit[]
+  /** `brain/budget.json` exactly as stored on disk, before the fold: `writeWorld` compares its `journalN` (lane C's rule 6). */
+  budgetOnDisk: BudgetLedger
+  /**
+   * `brain/credits.json` (spec v4 5.3) through `readMoney`: money Roman has added, or none; under v5 with the world's time zone. The
+   * effective cap is `budget.capUsd` plus this month's.
+   */
+  credits: Money
   /** `mind/sources.json`: each source's weekly numbers. */
   sources: SourceStats
   /** The forkling's own `brain/persona.md`, or empty. Pet era: nothing reads it any more. */
@@ -145,6 +151,9 @@ const safeJson = (full: string): unknown => {
 export function readWorld(dir: string, monthFor: (forkling: Forkling) => string, o: { adapters?: Readonly<Record<string, unknown>> } = {}): WorldFiles {
   const forkling = readJson(dir, 'forkling.json', Forkling)
   const personaPath = join(dir, 'brain/persona.md')
+  // The stored ledger, then the budget journal folded into it, before anything else in the tick reads it (lane C's rule 1). The fold
+  // runs whenever the journal file exists, whatever the config says; with v5 off the file never exists and the ledger is untouched.
+  const stored = readJson(dir, 'brain/budget.json', BudgetLedger, { month: monthFor(forkling) })
   const summaryPath = join(dir, 'memory/summary.md')
 
   return {
@@ -152,8 +161,9 @@ export function readWorld(dir: string, monthFor: (forkling: Forkling) => string,
     forkling,
     goals: readJson(dir, 'mind/goals.json', Goals, {}),
     mindState: readJson(dir, 'mind/state.json', MindState, {}),
-    budget: readJson(dir, 'brain/budget.json', BudgetLedger, { month: monthFor(forkling) }),
-    credits: readCredits(dir),
+    budget: foldBudgetJournal(dir, stored, forkling.timezone),
+    budgetOnDisk: stored,
+    credits: readMoney(dir),
     sources: readJson(dir, 'mind/sources.json', SourceStats, {}),
     persona: existsSync(personaPath) ? readFileSync(personaPath, 'utf8') : '',
     seed: existsSync(join(dir, 'self/seed.md')) ? readFileSync(join(dir, 'self/seed.md'), 'utf8') : DEFAULT_SEED,
