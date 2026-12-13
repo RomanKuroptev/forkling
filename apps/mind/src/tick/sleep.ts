@@ -1,6 +1,6 @@
 import { dayNumber, SleepRewriteAnswer, type BudgetCall, type StreamEntry } from '@forkling/schema'
 import { applyBeliefOps, checkReflection, fitDiaryLines, rewriteWants, wantsFromRewrite } from '@forkling/sim'
-import { canSpend, effectiveCapUsd, costUsd, estimateCallUsd, estimateTokens, MAX_PROMPT_TOKENS, recordCall } from '../budget.ts'
+import { canSpend, effectiveCapUsd, costUsd, estimateCallUsd, estimateTokens, MAX_PROMPT_TOKENS, recordJournaled } from '../budget.ts'
 import { claimsHuman } from '../honesty.ts'
 import { stopFailure, thinkingFor } from '../llm.ts'
 import { buildSleepUser } from '../prompts/sleep.ts'
@@ -132,9 +132,9 @@ async function collect(t: Tick, rw: Rewrite): Promise<void> {
     }
     if (outcome.status === 'done') {
       const call: BudgetCall = { at: nowIso, kind: 'sleep', model: MODEL, ...outcome.usage, usd: costUsd(MODEL, outcome.usage, { batch: true }) }
+      t.budget = recordJournaled(t.budget, call, t.budgetJournal)
       t.calls.push(call)
       t.attempts.push({ kind: 'sleep', model: MODEL, usd: call.usd, ok: true })
-      t.budget = recordCall(t.budget, call)
       return apply(t, rw.date, outcome.parsed, rw.logbookDay)
     }
     if (outcome.status === 'failed') {

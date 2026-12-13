@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { proposalClockStep, questFilesStep } from '../proposals/steps.ts'
 import { proposeStep } from '../proposals/propose.ts'
 import { checkStep } from '../proposals/check.ts'
+import { ledgerStep } from '../proposals/ledger-step.ts'
 import { queueStep } from '../proposals/queue.ts'
 import { trialReviewStep } from '../proposals/trials.ts'
 import { hintReplyStep, hintsBlock, hintsStep } from '../proposals/hints.ts'
@@ -36,6 +37,8 @@ export const V5_INTAKE: V5Step[] = [
   proposalClockStep,
   // Lane B: a quest file that does not read is said to Merge once a day (the fourth review of #549).
   questFilesStep,
+  // Lane B for lane C: Roman's money comments on the pinned ledger issue, booked into brain/credits.json (decided 6).
+  ledgerStep,
 ]
 
 /** Steps that do the work of a step that landed (after the reply step): propose, the map, field notes, acts. */
