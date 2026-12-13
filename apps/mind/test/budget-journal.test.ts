@@ -109,11 +109,51 @@ describe('foldBudgetJournal', () => {
     expect(again.byKind.decide?.calls).toBe(2)
   })
 
-  it('applies entries in number order and skips a number already seen', () => {
-    writeFileSync(journalPath(), line(1, call(0.1)) + line(2, call(0.2)) + line(2, call(0.2)) + line(3, call(0.3)))
+  it('skips the entries budget.json already counts and books the rest in order', () => {
+    writeFileSync(journalPath(), line(1, call(0.1)) + line(2, call(0.2)) + line(3, call(0.3)))
     const l = foldBudgetJournal(dir, ledger({ journalN: 1 }), tz)
     expect(l.spentUsd).toBe(0.5)
     expect(l.journalN).toBe(3)
+    expect(l.journalProblem).toBeUndefined()
+  })
+
+  describe('every entry must be the one before plus 1 (a gap, a repeat or a number out of order is unreadable)', () => {
+    const cases: [string, number[], number, number][] = [
+      // name, the n of each line (each costs n dollars), the ledger journalN, the n folded up to
+      ['a gap', [1, 3], 0, 1],
+      ['a repeat', [1, 2, 2, 3], 0, 2],
+      ['out of order', [1, 3, 2], 0, 1],
+      ['a repeat inside what budget.json already counts', [1, 1, 2], 2, 2],
+      ['out of order inside what budget.json already counts', [2, 1, 3], 3, 3],
+      ['lines missing before the first', [3, 4], 1, 1],
+    ]
+    for (const [name, ns, journalN, upTo] of cases) {
+      it(`${name}: ${ns.join(', ')} with journalN ${journalN} stops at the first bad line`, () => {
+        writeFileSync(journalPath(), ns.map((n) => line(n, call(n))).join(''))
+        const l = foldBudgetJournal(dir, ledger({ journalN }), tz)
+        expect(l.journalProblem).toBe('unreadable')
+        expect(l.journalN).toBe(upTo)
+        const counted = ns.filter((n, i) => n > journalN && n <= upTo && ns.indexOf(n) === i).reduce((s, n) => s + n, 0)
+        expect(l.spentUsd).toBe(counted)
+        expect(canSpend(l, 0)).toBe(false)
+      })
+    }
+
+    it('the first entry may be at or below journalN + 1 (a crash between the budget write and the prune)', () => {
+      writeFileSync(journalPath(), line(4, call(0.4)) + line(5, call(0.5)) + line(6, call(0.6)))
+      const l = foldBudgetJournal(dir, ledger({ journalN: 5 }), tz)
+      expect(l.journalProblem).toBeUndefined()
+      expect(l.spentUsd).toBe(0.6)
+      expect(l.journalN).toBe(6)
+    })
+
+    it('the prune leaves a journal with missing lines as it is', () => {
+      writeLedger(ledger({ journalN: 1 }))
+      const text = line(3, call(0.3)) + line(4, call(0.4))
+      writeFileSync(journalPath(), text)
+      pruneBudgetJournal(dir)
+      expect(journalText()).toBe(text)
+    })
   })
 
   it('returns the ledger untouched when there is no journal', () => {
@@ -212,6 +252,21 @@ describe('pruneBudgetJournal', () => {
     expect(journalText()).toBe(text)
   })
 
+  it('removes a copy a prune that died before its rename left behind', () => {
+    writeLedger(ledger({ journalN: 1 }))
+    writeFileSync(journalPath(), line(1, call(0.1)) + line(2, call(0.2)))
+    writeFileSync(`${journalPath()}.tmp`, 'half a cop')
+    pruneBudgetJournal(dir)
+    expect(existsSync(`${journalPath()}.tmp`)).toBe(false)
+    expect(journalText()).toBe(line(2, call(0.2)))
+  })
+
+  it('removes a stale copy even when there is no journal', () => {
+    writeFileSync(`${journalPath()}.tmp`, 'x')
+    pruneBudgetJournal(dir)
+    expect(readdirSync(join(dir, 'brain'))).toEqual([])
+  })
+
   it('does nothing when budget.json has no journalN (v5 off), even if a journal file is there', () => {
     writeLedger(ledger())
     writeFileSync(journalPath(), line(1, call(0.1)))
@@ -221,20 +276,57 @@ describe('pruneBudgetJournal', () => {
 })
 
 describe('readBudgetNow (the guards outside a tick)', () => {
-  it('v5 off: reads budget.json and rolls it as before, never reads the journal, writes nothing', () => {
+  it('v5 off (no journal file): reads budget.json and rolls it exactly as before, writes nothing', () => {
     const stored = ledger({ spentUsd: 2 })
     writeLedger(stored)
-    writeFileSync(journalPath(), line(1, call(5)))
     const before = readFileSync(join(dir, 'brain/budget.json'))
     const l = readBudgetNow(dir, '2026-12', tz)
     expect(l).toEqual(stored)
     expect('journalN' in l).toBe(false)
+    expect('journalProblem' in l).toBe(false)
     expect(readFileSync(join(dir, 'brain/budget.json')).equals(before)).toBe(true)
-    expect(journalText()).toBe(line(1, call(5)))
+    expect(readdirSync(join(dir, 'brain'))).toEqual(['budget.json'])
+    expect(readBudgetNow(dir, '2027-01', tz)).toEqual(rollLedger(stored, '2027-01'))
   })
 
   it('v5 off with no ledger: an empty month', () => {
     expect(readBudgetNow(dir, '2026-12', tz)).toEqual(BudgetLedger.parse({ month: '2026-12' }))
+  })
+
+  it('v5 off with a torn budget.json and no journal: an empty month, as before', () => {
+    writeFileSync(join(dir, 'brain/budget.json'), '{"month": "2026-12", "spe')
+    expect(readBudgetNow(dir, '2026-12', tz)).toEqual(BudgetLedger.parse({ month: '2026-12' }))
+  })
+
+  it('folds a journal file whenever it exists, even with v5 off or a config that does not parse', () => {
+    writeLedger(ledger({ spentUsd: 2, journalN: 0 }))
+    writeFileSync(journalPath(), line(1, call(5)))
+    expect(readBudgetNow(dir, '2026-12', tz).spentUsd).toBe(7)
+    writeFileSync(join(dir, 'mind/config.json'), '{"v5": {"on": tru')
+    const l = readBudgetNow(dir, '2026-12', tz)
+    expect(l.spentUsd).toBe(7)
+    expect(l.journalN).toBe(1)
+    expect(foldBudgetJournal(dir, ledger({ spentUsd: 2, journalN: 0 }), tz).spentUsd).toBe(7)
+  })
+
+  it('v5 on: a budget.json that exists but does not parse stops the guard (never read as $0)', () => {
+    v5On()
+    writeFileSync(join(dir, 'brain/budget.json'), '{"month": "2026-12", "spe')
+    const l = readBudgetNow(dir, '2026-12', tz)
+    expect(l.journalProblem).toBe('unreadable')
+    expect(canSpend(l, 0)).toBe(false)
+  })
+
+  it('a budget.json that parses but is not a ledger stops the guard under v5 too', () => {
+    v5On()
+    writeFileSync(join(dir, 'brain/budget.json'), JSON.stringify({ month: 'soon' }))
+    expect(readBudgetNow(dir, '2026-12', tz).journalProblem).toBe('unreadable')
+  })
+
+  it('a torn budget.json with a journal file there stops the guard, whatever the config says', () => {
+    writeFileSync(join(dir, 'brain/budget.json'), '{')
+    writeFileSync(journalPath(), line(1, call(0.1)))
+    expect(readBudgetNow(dir, '2026-12', tz).journalProblem).toBe('unreadable')
   })
 
   it('v5 on: folds the journal (read-only) and rolls to the month', () => {
