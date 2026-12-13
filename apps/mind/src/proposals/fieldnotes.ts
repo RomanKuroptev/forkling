@@ -13,6 +13,7 @@ import { quoteInHeldLine } from './match.ts'
 import { newProposalId } from './propose.ts'
 import { questSources, type QuestSource } from './sources.ts'
 import { clearQuestTry, clearTry, mayTry, questMind, recordQuestTry, recordTry, type TryRule } from './quest-mind.ts'
+import { questWaits } from './steps.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
 
 /**
@@ -208,6 +209,7 @@ export function notePool(t: Tick, event: { sources: QuestSource[] }): QuestSourc
 export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: number }): Promise<void> {
   const { step, index } = pending
   if (!t.quest) return
+  if (questWaits(t, ['proposals', 'ways', 'fieldNotes'], 'the field note')) return tell(t, 'I did not write the field note: one of my quest files could not be read, so it waits.')
   const from = step.targetId?.trim() ?? ''
   const event = questEvent(from, t.quest.proposals, t.quest.ways, safeCheck(t.dir))
   if (!event) return tell(t, `I could not write a field note on "${clampText(from, 60)}": it is not a quest event of mine.`)

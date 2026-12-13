@@ -15,6 +15,8 @@ import { rememberJobWant } from './wants.ts'
 import { paceAhead } from '../budget.ts'
 import { readSearchDay } from '../world.ts'
 import { fieldNotesContext, hintsContext, proposalsContext } from '../proposals/state.ts'
+import { HINT_REPLY_TRIES, hintTryKey } from '../proposals/hints.ts'
+import { triesSpent } from '../proposals/quest-mind.ts'
 import { forProposal } from '../proposals/trials.ts'
 
 const MAX_RECENT = 20
@@ -122,7 +124,7 @@ function v5Context(t: Tick): Pick<MindPlanContext, 'proposals' | 'fieldnotes' | 
   return {
     proposals: proposalsContext({ proposals, ways, recent: t.mind.recent, tz: t.tz, today: t.today }),
     fieldnotes: fieldNotesContext({ notes: fieldNotes, proposals, ways, nowMs: t.nowMs }),
-    hints: hintsContext(hints, t.nowMs),
+    hints: hintsContext(hints, t.nowMs, (id) => triesSpent(t, hintTryKey(id), HINT_REPLY_TRIES)),
     searchAvailable: t.deps.search !== undefined && searchesToday < SEARCHES_A_DAY,
   }
 }

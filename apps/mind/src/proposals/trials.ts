@@ -15,7 +15,7 @@ import { readActs } from '../world.ts'
 import { mayTry, pollDue, recordQuestTry, triesSpent, type TryRule } from './quest-mind.ts'
 import { applyAnswer, droppedDuringTrial } from './queue.ts'
 import { DAY_MS } from './state.ts'
-import { updateProposalNow } from './steps.ts'
+import { questWaits, updateProposalNow } from './steps.ts'
 
 /**
  * Trials (spec v5 3.5, decided 3.2.9): on day 30 a review call (Opus, `trialreview`) writes what happened against the proposal's own
@@ -158,7 +158,7 @@ export function reviewQuestion(p: Proposal): string {
  * its powers never outlive the time Roman had to answer.
  */
 export async function trialReviewStep(t: Tick): Promise<void> {
-  if (!t.quest || t.asleep) return
+  if (!t.quest || t.asleep || questWaits(t, ['proposals'], 'the trial review')) return
   // Posts are tried at most every 5 minutes, under one poll entry for all trials (`MindState.quest.polls` holds 10).
   let postDue: boolean | null = null
   const mayPost = () => (postDue ??= pollDue(t, 'trialpost', POST_RETRY_MS))
