@@ -133,6 +133,12 @@ describe('proposals (decided 3.1)', () => {
   it('a running trial has its dates, and checked is a state', () => {
     expect(Proposal.safeParse(proposal({ state: 'trial' })).success).toBe(false)
     expect(Proposal.safeParse(proposal({ state: 'trial', trial: { startedOn: '2026-12-10', endsOn: '2027-01-09' } })).success).toBe(true)
+    // A trial ends 0 to 30 days after it starts, kept or not (a kept trial starts again on the day it was kept).
+    for (const state of ['trial', 'kept'] as const) {
+      expect(Proposal.safeParse(proposal({ state, trial: { startedOn: '2026-12-10', endsOn: '2027-01-10' } })).success).toBe(false)
+      expect(Proposal.safeParse(proposal({ state, trial: { startedOn: '2026-12-10', endsOn: '2026-12-09' } })).success).toBe(false)
+      expect(Proposal.safeParse(proposal({ state, trial: { startedOn: '2026-12-10', endsOn: '2026-12-10' } })).success).toBe(true)
+    }
     expect(Proposal.safeParse(proposal({ state: 'checked' })).success).toBe(true)
   })
   it('round-trips through its file, history included', () => {
