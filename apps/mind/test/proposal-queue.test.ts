@@ -7,7 +7,7 @@ import { bodyMarker, bodyProblem, isMarkedBody, IssueGone, PostingLimitReached }
 import type { IssueClient, IssueComment, IssueLabel, IssueState } from '../src/issues-types.ts'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { proposalHash } from '../src/proposals/hash.ts'
-import { answerLabel, applyAnswer, hashLine, issueBody, POLL_MS, proposalMarker, queueStep } from '../src/proposals/queue.ts'
+import { answerLabel, applyAnswer, droppedDuringTrial, hashLine, issueBody, POLL_MS, proposalMarker, queueStep } from '../src/proposals/queue.ts'
 import { proposalClockStep, questFilesStep } from '../src/proposals/steps.ts'
 import { loadSpecies } from '../src/species.ts'
 import { runTick } from '../src/tick.ts'
@@ -771,13 +771,29 @@ describe('a closed issue (the coordinator\'s rule on #542)', () => {
     gh.client.failRead = false
     await poll('2026-12-12T12:00:00Z', gh.client)
     gh.client.failRead = true
-    await poll('2026-12-13T12:00:00Z', gh.client)
+    // Failed reads on 13 local days (the 13th to the 25th); 14 days pass at 12:00 on the 27th.
+    for (let d = 13; d <= 25; d++) await poll(`2026-12-${d}T12:00:00Z`, gh.client)
     await poll('2026-12-27T11:00:00Z', gh.client)
     expect(read().state).toBe('waiting')
     const t = await poll('2026-12-27T12:05:00Z', gh.client)
     expect(read()).toMatchObject({ state: 'failed', endReason: 'its issue could not be read for 14 days' })
     expect(t.justNow.join(' ')).toMatch(/could not be read for 14 days/)
     expect(Object.keys(t.mind.quest!.polls).filter((k) => k.startsWith('unread:') || k.startsWith('gone:'))).toEqual([])
+    expect(Object.keys(t.mind.quest!.tries).filter((k) => k.startsWith('unreaddays:'))).toEqual([])
+  })
+
+  it('14 days unread need failed reads on at least 10 local days: a server off most of them never fails a proposal', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.client.failRead = true
+    // Failed reads on 8 local days, then the server is off, and back 3 weeks after the first failure: 9 days with failed reads.
+    for (let d = 11; d <= 18; d++) await poll(`2026-12-${d}T12:00:00Z`, gh.client)
+    await poll('2027-01-01T12:00:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+    // The tenth day of failed reads fails it.
+    await poll('2027-01-02T12:00:00Z', gh.client)
+    expect(read()).toMatchObject({ state: 'failed', endReason: 'its issue could not be read for 14 days' })
   })
   it('a re-send of an unchanged version tells Roman once that it waits for him again', async () => {
     const gh = memoryIssues()
@@ -912,5 +928,49 @@ describe('a quest file that does not read, in the health summary (the fourth rev
     await runTick(dir, deps('2026-12-10T13:00:00Z', memoryIssues().client))
     const health = JSON.parse(readFileSync(join(dir, 'mind/health.json'), 'utf8'))
     expect(health.warnings).toContain('a quest file does not read: proposals/old-draft.md')
+  })
+})
+
+describe('queue follow-ups after #542', () => {
+  it('a version sent again after another (v1, v2, v1) is posted again under a cycle marker, once, and a yes then binds it', async () => {
+    const gh = memoryIssues()
+    const v1 = proposal()
+    put(v1)
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('later', '2026-12-10T12:01:00Z'))
+    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
+    gh.unlabel(100, 'later')
+    const v2 = proposal({ ...read(), want: 'Revised want.', state: 'checked' } as never)
+    put(v2, checkOf(v2))
+    await poll('2026-12-30T12:00:00Z', gh.client)
+    gh.label(100, owner('later', '2026-12-30T12:01:00Z'))
+    await poll(after('2026-12-30T12:00:00Z', POLL_MS), gh.client)
+    gh.unlabel(100, 'later')
+    // Back to the first text.
+    const back = proposal({ ...read(), want: v1.want, state: 'checked' } as never)
+    put(back, checkOf(back))
+    const real = gh.client.comment
+    gh.client.comment = async (n, body) => {
+      await real(n, body)
+      throw new Error('socket hang up')
+    }
+    await poll('2027-01-20T12:00:00Z', gh.client)
+    gh.client.comment = real
+    await poll(after('2027-01-20T12:00:00Z', POLL_MS), gh.client)
+    const cycles = gh.issues.get(100)!.comments.filter((c) => bodyMarker(c.body)?.startsWith(`${proposalMarker(v1)}:`))
+    expect(cycles).toHaveLength(1)
+    expect(cycles[0]!.body.split('\n')[2]).toBe(hashLine(proposalHash(back)))
+    expect(read()).toMatchObject({ state: 'waiting', sentHash: proposalHash(back) })
+    gh.label(100, owner('yes', after('2027-01-20T12:00:00Z', 2 * POLL_MS)))
+    await poll(after('2027-01-20T12:00:00Z', 3 * POLL_MS), gh.client)
+    expect(read().state).toBe('trial')
+  })
+
+  it("a dropped set before Roman's answer that started the trial never ends it", () => {
+    const p = { ...proposal(), state: 'trial', sentAt: '2026-12-10T12:00:00.000Z', answeredAt: '2026-12-12T09:00:00.000Z' } as Proposal
+    const issue = { number: 100, open: true, locked: true, comments: [], labels: [owner('dropped', '2026-12-11T09:00:00Z')] } as IssueState
+    expect(droppedDuringTrial(issue, p)).toBeNull()
+    expect(droppedDuringTrial({ ...issue, labels: [owner('dropped', '2026-12-13T09:00:00Z')] }, p)).toMatchObject({ name: 'dropped' })
+    expect(droppedDuringTrial(issue, { ...p, answeredAt: null })).toMatchObject({ name: 'dropped' })
   })
 })
