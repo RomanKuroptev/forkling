@@ -185,16 +185,17 @@ function updatePowers(dir: string, act: Act, change: (n: number) => number): voi
 
 /**
  * Granted now: a power held by the act's trial, and the trial's file still running with the adapter in what Roman's yes granted, and
- * not past the backstop by date. `wait` when the trial's file cannot be read this time: unreadable is never empty, so the act is
- * neither sent nor failed until the file reads again.
+ * not past the backstop by date. `wait` when the trial's file is there but cannot be read and the power is not yet revoked: the act is
+ * neither sent, paid for nor failed until the file reads again or `syncPowers` revokes the power (after 7 days unreadable), and then `no`.
  */
 function granted(dir: string, act: Act, today: string): 'yes' | 'no' | 'wait' {
   const { proposals, unreadable } = readProposalsChecked(dir)
   const proposal = proposals.find((p) => p.id === act.proposal)
-  if (!proposal && unreadable.includes(act.proposal)) return 'wait'
+  const held = () => readPowers(dir).some((p) => p.adapter === act.adapter && p.proposal === act.proposal && p.state !== 'revoked')
+  if (!proposal && unreadable.includes(act.proposal)) return held() ? 'wait' : 'no'
   if (!proposal || !isRunningTrial(proposal.state) || proposal.state === 'dropped' || proposal.state === 'ended' || !(proposal.granted ?? []).includes(act.adapter)) return 'no'
   if (pastBackstop(proposal, today)) return 'no'
-  return readPowers(dir).some((p) => p.adapter === act.adapter && p.proposal === act.proposal && p.state !== 'revoked') ? 'yes' : 'no'
+  return held() ? 'yes' : 'no'
 }
 
 function readConfigAndZone(dir: string): { withoutAsking: readonly string[]; timezone: string } {

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isRunningTrial, localDateIn, PROPOSAL_LIMITS, type AdapterId, type Powers, type Proposal } from '@forkling/schema'
+import { isRunningTrial, localDateIn, PROPOSAL_LIMITS, type AdapterId, type Power, type Powers, type Proposal } from '@forkling/schema'
 import { writePowers } from '../tick/write.ts'
 import { readPowers, readProposalsChecked } from '../world.ts'
 import { v5OnIn } from './adapter.ts'
@@ -23,12 +23,17 @@ export function syncPowers(
   const unreadable = new Set(o.unreadable ?? [])
   const today = o.today ?? nowIso.slice(0, 10)
   const next: Powers = powers.map((power) => {
-    if (power.state === 'revoked') return power
-    // A file that could not be read this time is not a proposal that is gone: the power stays as it is until the file reads again.
-    if (unreadable.has(power.proposal) && !byId.has(power.proposal)) return power
+    if (power.state === 'revoked') return withoutClock(power)
+    // A file that is there but cannot be read is not a proposal that is gone: the power is not revoked at once, but it is not usable
+    // (the queue sends nothing under it), and after UNREADABLE_DAYS of unreadable reads in a row it is revoked for good.
+    if (unreadable.has(power.proposal) && !byId.has(power.proposal)) {
+      const since = power.unreadableSince ?? nowIso
+      if (Date.parse(nowIso) - Date.parse(since) >= UNREADABLE_DAYS * DAY_MS) return withoutClock({ ...power, state: 'revoked' })
+      return { ...power, unreadableSince: since }
+    }
     const p = byId.get(power.proposal)
-    if (!p || !isRunningTrial(p.state) || !(p.granted ?? []).includes(power.adapter) || pastBackstop(p, today)) return { ...power, state: 'revoked' }
-    return { ...power, state: p.state === 'kept' ? 'kept' : 'trial' }
+    if (!p || !isRunningTrial(p.state) || !(p.granted ?? []).includes(power.adapter) || pastBackstop(p, today)) return withoutClock({ ...power, state: 'revoked' })
+    return withoutClock({ ...power, state: p.state === 'kept' ? 'kept' : 'trial' })
   })
   for (const p of proposals) {
     if (!isRunningTrial(p.state) || pastBackstop(p, today)) continue
@@ -40,6 +45,16 @@ export function syncPowers(
   return next
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+/** The days a trial's file may stay unreadable before its powers are revoked for good: it has no dates for the backstop meanwhile. */
+export const UNREADABLE_DAYS = 7
+
+function withoutClock(power: Power): Power {
+  if (power.unreadableSince === undefined) return power
+  const { unreadableSince: _, ...rest } = power
+  return rest
+}
+
 /** The days after a trial's end (its current `endsOn`, so a kept trial counts from its new end) after which its powers end by date. */
 export const BACKSTOP_DAYS = 3 * PROPOSAL_LIMITS.noAnswerDays
 
@@ -49,7 +64,7 @@ export const BACKSTOP_DAYS = 3 * PROPOSAL_LIMITS.noAnswerDays
  */
 export function pastBackstop(p: Pick<Proposal, 'trial'>, today: string): boolean {
   if (!p.trial) return false
-  const last = new Date(Date.parse(`${p.trial.endsOn}T00:00:00Z`) + BACKSTOP_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const last = new Date(Date.parse(`${p.trial.endsOn}T00:00:00Z`) + BACKSTOP_DAYS * DAY_MS).toISOString().slice(0, 10)
   return today > last
 }
 
