@@ -132,7 +132,8 @@ async function main(): Promise<number> {
     llm: dryRun ? fakeModel({ build: values.sessions, v5 }) : anthropicClient(),
     ...(values.sessions ? { sessions: dryRun ? { model: fakeSessionModel(), sandbox: fakeSandbox() } : { model: anthropicSessionModel(new Anthropic()), sandbox: createSandbox() } } : {}),
     fetchImpl: recorded ? recordedFetch(recorded) : snapshot ? snapshotFetch(snapshot) : dryRun ? fakeFetch : (url, init) => fetch(url, init),
-    ...(snapshot || recorded ? { realSleep: async () => undefined } : {}),
+    // Only the real web waits out real gaps between requests.
+    ...(snapshot || recorded || dryRun ? { realSleep: async () => undefined } : {}),
     ...(recorded ? { v5Web: { search: recordedSearch(recorded), pageReader: recordedPageReader(recorded), resolver: fakeResolver(recorded) } } : {}),
     workCheck: createBrowserChecker(),
     pack: species.pack,
