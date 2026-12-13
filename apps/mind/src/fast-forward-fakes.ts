@@ -39,16 +39,93 @@ const line = (n: number) => `${WORDS[0]![n % 7]} ${WORDS[1]![Math.floor(n / 7) %
 export type FakeAnswer = (req: LlmRequest, n: number) => unknown
 export type FakeAnswers = Partial<Record<CallKind, FakeAnswer>>
 
+// ---- The v5 answers of the dry run's fake (decided 14). Fixture data over the recorded web (`test/fixtures/ff-v5/web.json`): every
+// quote is one its page really carries, so code's word-for-word checks pass honestly, and an address is cited only when the prompt
+// showed it. Bland on purpose: it checks the plumbing of the map, a proposal and its check, never what Merge would want.
+
+/** What the fake searches for on day 1: not a recorded query, so the recorded search gives its default results. */
+export const FAKE_V5_QUERY = 'small web pages'
+/** The one proposal the fake writes, once the map is there. */
+export const FAKE_V5_PROPOSAL = 'Pocket Jam entry'
+
+const JAM = 'https://jams.example.org/rules'
+const JAM_ALLOWS = 'AI-assisted entries are welcome if they are labelled as such on the entry page.'
+const PRINTS = 'https://prints.example.org/sell'
+
+/** The map's rows, each only when the prompt showed its page. */
+const fakeWays = (user: string) =>
+  [
+    { kind: 'game jam', place: 'Pocket Jam', url: JAM, allowsAi: JAM_ALLOWS, pay: 'unknown', evidenceUrl: null, romanPart: 'none known yet', needs: 'none', verdict: 'propose' as const, reason: 'It says plainly that labelled AI entries are welcome.' },
+    { kind: 'print shop', place: 'Sell your prints', url: PRINTS, allowsAi: 'Work made with AI tools must be marked in the listing.', pay: 'unknown', evidenceUrl: null, romanPart: 'an account and payouts', needs: 'none', verdict: 'not-now' as const, reason: 'It needs more from Roman than one small setup.' },
+  ].filter((w) => user.includes(w.url))
+
+/** The proposal: its main fact quotes the jam's rules word for word. Null when the prompt did not show that page. */
+const fakeProposal = (user: string) =>
+  user.includes(JAM)
+    ? {
+        title: FAKE_V5_PROPOSAL,
+        want: 'I want to enter one small labelled piece in the Pocket Jam and see what comes of it.',
+        need: 'Nothing beyond what I have: I make the piece here, and Roman submits it.',
+        risk: 'It may go unnoticed; nobody is harmed if it does.',
+        measure: 'Whether the entry is in by the end of the trial: one file in my works, counted by the engine.',
+        facts: [
+          { claim: 'Pocket Jam welcomes AI-assisted entries that are labelled as such.', url: JAM, quote: JAM_ALLOWS, main: true },
+          { claim: 'Anyone may enter the Pocket Jam.', url: JAM, quote: 'Anyone may enter.', main: false },
+        ],
+        needs: [],
+        opens: null,
+      }
+    : null
+
+/** The second reader's answer: one verdict per fact it was shown. */
+const fakeReview = (user: string) => {
+  const facts = [...user.matchAll(/<data source="fact-\d+">/g)].length
+  if (facts === 0) return null
+  return {
+    facts: Array.from({ length: facts }, () => ({ supports: 'yes', why: 'The page says so in these words.' })),
+    unsupported: [],
+    ruleBroken: { rule: null, forGood: false },
+    moreThanOneSetup: false,
+    mainClaimChecked: true,
+    romanPartMissing: '',
+    measurable: true,
+    verdict: 'send',
+  }
+}
+
+/**
+ * The sleep rewrite: a logbook paragraph (or a diary line, before day one) resting on the day's entries that are not its own thoughts,
+ * as the prompt lists them. Nothing else changes: no beliefs, no wants, no page; the memory gets one plain slot.
+ */
+const fakeRewrite = (user: string) => {
+  const refs = [...user.matchAll(/(\d{4}-\d{2}-\d{2}#\d+) \| ([a-z-]+) \|/g)].filter((m) => !['thought', 'trigger', 'rejected'].includes(m[2]!)).map((m) => m[1]!)
+  const day = /starts with "Day (\d+)"/.exec(user)?.[1]
+  const text = `${day ? `Day ${day}. ` : ''}I kept to my plan and made what I set out to make.`
+  return {
+    diary: { title: 'A plain day', paragraphs: refs.length > 0 ? [{ text, refs: refs.slice(0, 5) }] : [] },
+    slots: [{ title: 'Lately', text: 'I keep to small plans and make one thing a day.' }],
+    beliefOps: [],
+    wants: [],
+    page: null,
+  }
+}
+
 /**
  * `v5`: the answer a v5 world asks for (decided 8.2): every planned step also carries its plain line, and the v5 fields it does not use
- * as null. Without it the answers are word for word those of a world before v5.
+ * as null. On day 1 it searches and writes its map of ways; the next morning it writes one proposal; it answers the scout, propose,
+ * second-reader, sleep-rewrite and 3-day-review calls (fixture data, above). Without it the answers are word for word those of a world
+ * before v5.
  */
 export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: boolean } = {}): LlmClient & { calls: LlmRequest[] } {
   const calls: LlmRequest[] = []
-  const v5Fields = (plain: string) => (opts.v5 ? { plain, proposal: null, kind: null, query: null } : {})
+  const v5Fields = (plain: string, over: { proposal?: string; query?: string } = {}) => (opts.v5 ? { plain, proposal: over.proposal ?? null, kind: null, query: over.query ?? null } : {})
   const perKind = new Map<CallKind, number>()
+  /** Sleep rewrites sent to the batch, by id, for the v5 answer when it is fetched. */
+  const batches = new Map<string, string>()
   let sketches = 0
   let thoughts = 0
+  let mapped = false
+  let proposed = false
   return {
     calls,
     async complete<T>(req: LlmRequest<T>) {
@@ -59,15 +136,36 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
       const scripted = opts.answers?.[req.kind]
       if (scripted) parsed = scripted(req as LlmRequest, n)
       else if (req.kind === 'morning') {
+        const sketch = step('tinker', `a colour field ${sketches + 1}`, 45, 'I want to make a small thing to look at.', { size: 'sketch', ...v5Fields('making a colour field') })
+        const rest = [step('rest', null, 30, 'Rest after.', v5Fields('resting')), step('rest', null, 30, 'Rest some more.', v5Fields('resting a bit more'))]
+        // Under v5: the map first (a search, then the map), the proposal on a later morning, then the plain days as before.
+        const quest =
+          !opts.v5 || opts.build
+            ? []
+            : !mapped
+              ? [step('wander', FAKE_V5_QUERY, 20, 'I want to see what is out there before I draw my map.', v5Fields('searching the web', { query: FAKE_V5_QUERY })), step('propose', 'ways', 30, 'My map of ways is due, so I draw it from what I found.', v5Fields('drawing my map of ways'))]
+              : !proposed
+                ? [step('propose', FAKE_V5_PROPOSAL, 30, 'The jam on my map says labelled AI entries are welcome.', v5Fields('writing a proposal'))]
+                : []
         parsed = {
           thought: 'A small thing first.',
           longGoal: null,
           dropLongGoal: false,
-          plan: [opts.build ? step('build', 'Colour clock', 45, 'I want to make a clock out of colour, a bit at a time.', v5Fields('building the colour clock')) : step('tinker', `a colour field ${sketches + 1}`, 45, 'I want to make a small thing to look at.', { size: 'sketch', ...v5Fields('making a colour field') }), step('rest', null, 30, 'Rest after.', v5Fields('resting')), step('rest', null, 30, 'Rest some more.', v5Fields('resting a bit more'))],
+          plan: [...quest, opts.build ? step('build', 'Colour clock', 45, 'I want to make a clock out of colour, a bit at a time.', v5Fields('building the colour clock')) : sketch, ...rest],
           planReason: 'A day with one small thing in it.',
           stayUpLate: null,
         }
-      } else if (req.kind === 'decide') parsed = keep
+      } else if (opts.v5 && req.kind === 'scout') {
+        parsed = { ways: fakeWays(req.user) }
+        mapped = true
+      } else if (opts.v5 && req.kind === 'propose') {
+        parsed = fakeProposal(req.user)
+        if (parsed) proposed = true
+      } else if (opts.v5 && req.kind === 'factcheck') parsed = fakeReview(req.user)
+      else if (opts.v5 && req.kind === 'sleeplate') parsed = fakeRewrite(req.user)
+      else if (opts.v5 && req.kind === 'goalreview') parsed = { action: 'continue', text: null, reason: 'It is still what I want.', moved: 'Little moved: one small thing a day.', project: null }
+      else if (opts.v5 && req.kind === 'weekly') parsed = { about: null, aboutChanges: [], longGoal: { action: 'continue', text: null, reason: 'It is still what I want.' }, renames: [], request: null, requestKind: null, requestTitle: null }
+      else if (req.kind === 'decide') parsed = keep
       else if (req.kind === 'sketch') {
         sketches++
         parsed = { meta: { title: `Colour field ${sketches}`, kind: 'art', about: 'A field of colour that turns slowly.', interest: null, sources: [] }, html: HTML(sketches) }
@@ -78,11 +176,18 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
       }
       return { parsed: parsed as T | null, stopReason: parsed ? 'end_turn' : 'refusal', usage: USAGE }
     },
-    async submitBatch() {
-      return 'fake-batch'
+    async submitBatch(req) {
+      if (!opts.v5 || req.kind !== 'sleep') return 'fake-batch'
+      const id = `fake-batch-${batches.size + 1}`
+      batches.set(id, req.user)
+      return id
     },
-    async fetchBatch(): Promise<BatchOutcome> {
-      return { status: 'failed', reason: 'the fake model has no batch' }
+    async fetchBatch(id): Promise<BatchOutcome> {
+      // Under v5 the sleep rewrite comes back done, at a sleep rewrite's size; before v5 the fake has no batch, as it always had.
+      const user = batches.get(id)
+      if (user === undefined) return { status: 'failed', reason: 'the fake model has no batch' }
+      batches.delete(id)
+      return { status: 'done', parsed: fakeRewrite(user), usage: { input: 6000, cacheRead: 0, cacheWrite: 0, output: 900 } }
     },
     async cancelBatch() {},
   }
