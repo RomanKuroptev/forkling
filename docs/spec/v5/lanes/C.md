@@ -13,7 +13,8 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 3. The act frame and powers, the tools check | `claude/v5-C-acts` | #527 | merged (second review passed) |
 | 3b. The act frame follow-up: hard links, the file read, granted at draft, the honesty read | `claude/v5-C-acts2` | #558 | merged |
 | 4. The act queue and the send | `claude/v5-C-send` | #530 | merged (fourth check passed) |
-| 4b. The queue follow-up: open tries, an empty owner, unreadable act files | `claude/v5-C-send2` | (this PR) | open |
+| 4b. The queue follow-up: open tries, an empty owner, unreadable act files | `claude/v5-C-send2` | #562 | merged |
+| 5. The budget journal: no paid call is lost when a tick throws | `claude/v5-C-journal` | #560 | fixes after the safety review; waiting for the second check |
 
 ## The Opus price (decided 9.2)
 
@@ -64,12 +65,28 @@ Read on 8 December 2026 at https://platform.claude.com/docs/en/about-claude/pric
   - `questMoney(money, month)` takes the budget's month, which is also the cap's month. A test checks it against `questSummary`'s numbers in every sample world, and that each sample world's time zone is Europe/Stockholm.
 - Health: under v5, `spend.quest` holds `{earnedUsd, rentUsd, ownUsd, giftsUsd, spentUsd, capRaiseUsd}`. These come from `questMoney`, which uses the same `monthMoney` and formulas as `questSummary`. A test pins that they equal each sample world's `now.json`. With v5 off the field is absent.
 
+## What the budget journal does
+
+Under v5 a tick that throws after a paid call used to lose that call: the ledger lived in memory until `tick/write.ts` wrote `brain/budget.json`. The journal (`apps/mind/src/budget.ts`) fixes that.
+- `recordJournaled(ledger, call, journal)` books the call as `recordCall` does. With `journal = {dir}` it also appends one line `{"n": journalN + 1, "call": …}` to `brain/budget-journal.jsonl`, fsynced before it returns, and the ledger's `journalN` becomes that number. Every byte is written (`writeAllSync` loops over short writes; a full disk can write part of a line without throwing), or it throws and the ledger is `unwritable`. With `null` it is exactly `recordCall`. It is a separate name from `recordCall` because `calls.reduce(recordCall, …)` passes an index as the third argument.
+- `foldBudgetJournal(dir, ledger, timezone)` books the entries with `n` above `ledger.journalN`, in order, each once. Every entry must be the one before it plus 1, and the first must be at most `ledger.journalN + 1`; a gap, a repeat or a number out of order (in the counted part too) makes the journal `unreadable`, folding stops at the first bad line, and `journalN` never moves past it. It folds whenever the file exists, whatever `mind/config.json` says (an unparseable config, or v5 switched off with lines left, never hides spend; with v5 off the file never exists). It only reads.
+- `pruneBudgetJournal(dir)` runs after the tick's writes. It reads `journalN` from `brain/budget.json` on disk, never from memory, drops the lines that file already counts and deletes the journal when nothing is left. It removes a stale `brain/budget-journal.jsonl.tmp` first, fsyncs `brain/budget.json` (and the copy) before it deletes or renames, and fsyncs `brain/` after (skipped where the platform refuses, as on Windows). It leaves a journal with lines missing before its first as it is. So a crash between the budget write and the prune double-counts nothing, and a crash before the budget write loses nothing.
+- `readBudgetNow(dir, month, timezone)` is the ledger for a guard outside a tick: `brain/budget.json`, plus the journal whenever its file exists, rolled to `month`. It only reads. With v5 off it is what `serve.ts`, `session-job.ts` and `complete.ts` read today. Under v5 (the config says so, or a journal file is there) a `brain/budget.json` that exists but does not parse gives a ledger with `journalProblem: 'unreadable'`, never an empty month.
+- A torn last line (a crash mid-append, so no newline) is skipped, never a throw. The next append cuts it off first, so it never becomes a middle line.
+- Any complete line that is not an entry makes the journal `unreadable`. More than 1,000 lines without a clean tick makes it `too long`. A line that cannot be written makes it `unwritable`, and the call is still booked. Each sets `ledger.journalProblem`, and `canSpend` then says no to every call, so the month counts as at the cap. The prune leaves an unreadable journal as it is, for Roman to look at. The next fold of a clean journal clears the problem. What Roman does then: [`docs/ops/budget-journal.md`](../../../ops/budget-journal.md).
+- The one window left: a crash during the append itself (the call is paid, its line torn) loses that one call. A crash anywhere else loses nothing and counts nothing twice; `test/budget-journal-sim.test.ts` checks this against the true spend over random ticks that crash at every point.
+- **The other-month rule.** An entry of a later month than the ledger rolls the ledger forward to that month first (the old month goes to history) and is booked there. An entry of an earlier month is dropped: that month is closed and cannot move the cap the guard reads now. It still counts as seen.
+- With v5 off nothing reads or writes the journal: `recordCall` is unchanged, `rollLedger` adds no `journalN` to a ledger that never had one, and `pruneBudgetJournal` does nothing while `brain/budget.json` has no `journalN`. Tests pin each of these.
+- There is no extra commit. The journal is normally deleted before the tick's commit. After a crash its lines go into the next ordinary commit.
+
 ## Gates before v5.on
 
 These must be done before Roman switches `v5.on` for Merge:
 - The `readMoney` swaps: `world.ts:133` (`readWorld`, lane C, once lane B's `credits: Money` is on main), `serve.ts:158` (lane B) and `builds/session-job.ts:53` (lane F). Until then the real guard counts the cap by UTC month with no earned raise, and health's quest block never appears.
 - `syncLedger` has a caller (lane B's intake), and the `brain/credits.json` it writes is committed by the server's own push.
 - **Server (coordinator):** the mind's systemd unit runs with `PrivateTmp=yes`, so the act queue's lock file (in the temp folder) never outlives a restart.
+- The budget journal's nine rules below (lanes B and F) are on main. Until then the journal is never written, and a tick that throws after a call loses that call, as today.
+- Roman has the journal's recovery steps ([`docs/ops/budget-journal.md`](../../../ops/budget-journal.md)).
 
 ## What slice 3 does
 
@@ -175,6 +192,17 @@ These must be done before Roman switches `v5.on` for Merge:
 - **Lane B, the proposal queue, `granted`:** when the code reads Roman's `yes` on a proposal issue and moves it to `trial`, it also writes `granted: [...proposal.needs]` in the same write, and never changes `granted` after that (a send-back or edit later does not touch it). Powers are granted only from `granted`. `Proposal.granted` is a new optional schema field (lane C, below).
 - **Callers of the v5 kinds (lanes A, B and F):** take the model from `modelFor(kind, t.budget, t.credits)`. Do not name it. The answer to a hint is a `reply` on Haiku (decided 4.3), and its caller names Haiku.
 
+- **The budget journal, lanes B and F: nine rules, in order.** All of it is behind v5: with v5 off the journal file never exists, so each rule leaves behaviour and `brain/budget.json` byte-for-byte as today. Only the mind process appends to the journal; a build session or job never calls `recordJournaled`. `test/budget-journal-sim.test.ts` holds a small tick that follows rules 1, 3, 5, 6 and 7.
+  1. **`world.ts` `readWorld` (line 155):** read the stored ledger, then fold it, before anything else in the tick: `const stored = readJson(dir, 'brain/budget.json', BudgetLedger, { month: monthFor(forkling) })`, then `budget: foldBudgetJournal(dir, stored, forkling.timezone)`. Fold whenever the journal file exists (`foldBudgetJournal` returns the ledger untouched when it does not), never only when `v5OnIn(dir)`. Keep the ledger as stored on disk (for example `WorldFiles.budgetOnDisk: stored`) for rule 6.
+  2. **`tick/create.ts`:** read whether v5 is on BEFORE line 48 (today `mindConfig` is read at line 67; move that read up). Book the server's outside calls with `for (const call of outside) budget = recordJournaled(budget, call, v5On ? { dir } : null)`. Set `Tick.journal` the same way: `journal: v5On ? { dir } : null`, with `journal: BudgetJournal | null` added to the `Tick` type in `tick/context.ts` (`import type { BudgetJournal } from '../budget.ts'`).
+  3. **`tick/ask.ts:59`, `tick/sleep.ts:137`, `tick/wander.ts:180`:** `t.budget = recordJournaled(t.budget, call, t.journal)` straight after each paid call, before any code that could throw.
+  4. **`tick/jobs.ts:54` (`settleJobs`):** keep `recordCall(t.budget, call)`, no journal. A job's result file stays on disk until `mind.jobs.seen` is written; journalling it would count it twice after a crash before `seen` is written. This is safe only with rule 5.
+  5. **`tick/write.ts`:** write `brain/budget.json` BEFORE `mind/state.json` (today `mind/state.json` is line 97 and `brain/budget.json` line 98). `mind/state.json` holds `jobs.seen`; written first, a throw between the two loses a job's cost.
+  6. **`tick/write.ts`:** also write `brain/budget.json` when `budget.journalN` differs from the `journalN` on disk (rule 1's stored ledger), not only when the ledger changed (`!same(budget, w.budget)`). Otherwise a fold that only moved `journalN` is never written, the prune keeps every line, and `too long` never clears.
+  7. **`tick/write.ts`:** call `pruneBudgetJournal(dir)` only after `brain/budget.json` was written in the same `writeWorld`, outside its `if` (for example `if (budgetWritten) pruneBudgetJournal(dir)` after the writes). It reads `journalN` from disk, never from memory.
+  8. **`serve.ts` (the notes `ledger`, lines 149-158), `builds/session-job.ts` (`ledgerOnDisk`, lines 44-55) and `builds/complete.ts:30-32`:** read the guard's ledger through `readBudgetNow(dir, month, timezone)`, with the world's time zone, wrapped as today in `guardLedger(…, money)`. They never call `recordJournaled`: `session-job.ts`'s `calls.reduce(recordCall, …)` and `complete.ts`'s `recordCall(ledger, call)` stay, since those ledgers are the guard's copy and are never written.
+  9. **`health.ts`:** report `spend.journal` and its warning from the tick's folded ledger (`t.budget`), not from `brain/budget.json` on disk: in `spend`, `...(budget.journalProblem ? { journal: budget.journalProblem } : {})`; in the warnings, first, beside the credit warning: `` if (budget.journalProblem) warnings.push(`budget journal ${budget.journalProblem}: no model calls until brain/budget-journal.jsonl is looked at (docs/ops/budget-journal.md)`) ``. `Health.spend.journal` is in the schema.
+
 ## Follow-ups for the coordinator
 
 - **The Sonnet 5.5 cache-read price.** https://platform.claude.com/docs/en/about-claude/pricing.md (read 8 December 2026) gives $0.10 per million tokens, and `PRICES` in `budget.ts` has $0.20. The coordinator decided on 8 December to leave it for now: it only overstates cost, and changing it would change the live Merge's recorded costs. It is to be decided with Roman.
@@ -191,6 +219,8 @@ These must be done before Roman switches `v5.on` for Merge:
 - `Act.openTries` (optional, up to 3 times): the tries to open the act's issue, written before each.
 - `Act.checkedSha` (optional): the hash the second reader passed, saved before the issue opens.
 - `Act.checkTries` (optional, up to 3 times): the second reader's tries, written before each call.
+- `BudgetLedger.journalN` (optional, a whole number ≥ 0) and `BudgetLedger.journalProblem` (optional: `unreadable`, `unwritable`, `too long`): the budget journal. Never present while v5 is off.
+- `Health.spend.journal` (optional, the same three values): health says why the guard has stopped.
 
 ## Chosen by lane C
 
@@ -199,6 +229,8 @@ These must be done before Roman switches `v5.on` for Merge:
 - An unset time zone reads as UTC, the schema's default for `forkling.json`.
 - Ledger amounts above $9,999.99 are refused as a typo. An `earned` line must name where.
 - The source of a gift is `roman`, and the source of spent money is `surplus`.
+- The budget journal's month rule: a later month rolls the ledger forward, an earlier month is dropped (see "What the budget journal does").
+- `settleJobs` books without the journal, because a job's result file stays on disk until `mind.jobs.seen` is written, and journalling it would count it twice after a crash before `seen` is written. This holds only if `brain/budget.json` is written before `mind/state.json` (which holds `jobs.seen`): today `tick/write.ts` writes `mind/state.json` first (lines 97 and 98), so a throw between the two loses a job's cost. Lane B's rule 5 below swaps them.
 - A ledger comment that cannot be read is answered once, with the three forms, and books nothing.
 - An act may take files only from what Merge made: `projects/`, `works/`, `art/`, `fieldnotes/` and `notebook/`. Dot files and dot folders are never allowed.
 - An act id is `<proposal>-<n>`, numbered after the trial's earlier acts.
