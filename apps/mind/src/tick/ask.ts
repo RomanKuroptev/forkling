@@ -26,7 +26,7 @@ export const DECIDE_MAX_TOKENS = 6000
 export const NO_CALL_REASONS: ReadonlySet<string> = new Set(['prompt too long', 'no credentials', 'monthly budget reached'])
 
 /** The v5 calls of lane B that are not decide calls: they never set `lastThinkAt` or `thinkFailedAt`. */
-const QUEST_KINDS: ReadonlySet<string> = new Set(['propose', 'scout', 'factcheck', 'trialreview', 'fieldnote', 'notecheck'])
+const QUEST_KINDS: ReadonlySet<string> = new Set(['propose', 'scout', 'factcheck', 'trialreview', 'fieldnote', 'notecheck', 'actcheck'])
 
 /** Every call to a model goes through here, so every one meets the same guards: prompt size, dry run, key, budget. */
 export function makeAsk(t: Tick): Ask {

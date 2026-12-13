@@ -6,6 +6,7 @@ import { pollDue } from '../proposals/quest-mind.ts'
 import { commitAndPush, type GitRunner } from '../tick/git.ts'
 import type { Tick } from '../tick/context.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
+import { actCheckReader } from '../proposals/actcheck.ts'
 import { runActQueue, type ActQueueDeps, type ActReader } from './queue.ts'
 
 /**
@@ -82,15 +83,6 @@ export function flushProposalWrites(t: Tick): boolean {
 }
 
 /**
- * The second reader of an act (decided 9.3, `actcheck`). Lane B builds the call (C.md, "the actcheck prompt"); until it is on main no
- * call is made and every act waits at `drafted`, which is what `null` means. When it lands it is made with `t.ask`, which books
- * every paid call with `recordJournaled`, and it must return null while Merge sleeps.
- */
-function actReader(_t: Tick): ActReader {
-  return async () => null
-}
-
-/**
  * The act queue in the server's loop (C.md: last in V5_WORK, so an act drafted this tick is read in the same poll). Runs only while
  * v5 is on (`runV5`), only where the loop gave `actQueue` and an issue client, and at most once in 5 minutes (the poll clock, kept
  * in `mind/state.json` like the issue queue's), awake or asleep. Everything it changes is on disk at once (act files, powers) and
@@ -107,7 +99,7 @@ export async function actQueueStep(t: Tick): Promise<void> {
       dir: t.dir,
       issues: t.deps.issues,
       adapters: t.deps.adapters ?? {},
-      reader: guardedReader(t, actReader(t)),
+      reader: guardedReader(t, actCheckReader(t)),
       nowIso: t.nowIso,
       commit: seam.commit,
       repoUrl: seam.repoUrl,

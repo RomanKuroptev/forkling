@@ -1,0 +1,147 @@
+/**
+ * A step's answer under a running trial may carry an act (decided 5.1, C.md "Lane B, decision.ts, the act draft"). Code decides whether
+ * the step is offered one before its paid call, and `draftAct` checks the draft when it comes back, with no call.
+ */
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { formatProposal, Proposal, type PlanStep } from '@forkling/schema'
+import { fakeAdapter } from '../src/acts/fake-adapter.ts'
+import { actOffer, actOfferLine, landActDraft } from '../src/proposals/actdraft.ts'
+import type { LlmClient, LlmRequest } from '../src/llm.ts'
+import { loadSpecies } from '../src/species.ts'
+import { createTick } from '../src/tick/create.ts'
+import { noteStep } from '../src/tick/mind-step.ts'
+import { readActs } from '../src/world.ts'
+import { noBatch } from './noBatch.ts'
+import { waysToEarnIn } from './ways-to-earn.ts'
+import { sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
+
+const cat = loadSpecies('cat')
+const NOW = '2026-12-12T10:00:00.000Z'
+const usage = { input: 1000, cacheRead: 0, cacheWrite: 0, output: 100 }
+
+let dir: string
+const trial = (over: Partial<Proposal> = {}) =>
+  Proposal.parse({
+    id: 'jam', title: 'Try the jam', want: 'I want to try a thing.', need: 'One fake account.', risk: 'Small.', measure: 'Acts sent, counted by the engine.',
+    facts: [{ claim: 'The page says so.', url: 'https://example.com/a', quote: 'the page says so plainly', main: true }],
+    needs: ['fake'], granted: ['fake'], state: 'trial', checks: 1, issue: 3,
+    createdAt: '2026-12-01T10:00:00.000Z', sentAt: '2026-12-02T10:00:00.000Z', answeredAt: '2026-12-03T10:00:00.000Z',
+    trial: { startedOn: '2026-12-03', endsOn: '2027-01-02' }, ...over,
+  })
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'actdraft-'))
+  cpSync(sampleWorldDir('day-1'), dir, { recursive: true })
+  mkdirSync(join(dir, 'proposals'), { recursive: true })
+  writeFileSync(join(dir, 'proposals/jam.md'), formatProposal(trial()))
+  mkdirSync(join(dir, 'projects/toy'), { recursive: true })
+  writeFileSync(join(dir, 'projects/toy/index.html'), '<p>a toy, made by an AI</p>')
+  writeFileSync(join(dir, 'mind/powers.json'), JSON.stringify([{ adapter: 'fake', proposal: 'jam', grantedAt: NOW, state: 'trial', approvalsInARow: 0 }]))
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+function llmAnswering(parsed: unknown) {
+  const seen: LlmRequest[] = []
+  const llm: LlmClient = { ...noBatch, complete: async (req) => (seen.push(req), { parsed, stopReason: 'end_turn', usage }) as never }
+  return { llm, seen }
+}
+const tickWith = (llm: LlmClient | null, adapters: Record<string, unknown> | undefined = { fake: fakeAdapter() }) =>
+  createTick(dir, { now: new Date(NOW), llm, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, ...(adapters ? { adapters: adapters as never } : {}) })
+const step = (over: Partial<PlanStep> = {}): PlanStep => ({ verb: 'write', targetId: 'the toy', reason: 'I want to say what the toy is.', minutes: 10, proposal: 'jam', ...over }) as PlanStep
+const setV5 = (on: boolean) => {
+  const path = join(dir, 'mind/config.json')
+  const config = JSON.parse(readFileSync(path, 'utf8'))
+  writeFileSync(path, JSON.stringify({ ...config, v5: { ...config.v5, on } }))
+}
+
+describe('actOffer: code checks before the paid call', () => {
+  it('a write or tinker on a running trial with a granted adapter the engine has', () => {
+    const t = tickWith(null)
+    expect(actOffer(t, step())).toEqual({ proposal: 'jam', adapters: [{ id: 'fake', describe: fakeAdapter().describe }] })
+    expect(actOffer(t, step({ verb: 'tinker' }))).not.toBeNull()
+  })
+
+  it('nothing otherwise', () => {
+    const t = tickWith(null)
+    expect(actOffer(t, step({ verb: 'wander' }))).toBeNull()
+    expect(actOffer(t, step({ proposal: undefined }))).toBeNull()
+    expect(actOffer(t, step({ proposal: 'other' }))).toBeNull()
+    expect(actOffer(tickWith(null, {}), step())).toBeNull()
+    writeFileSync(join(dir, 'mind/powers.json'), JSON.stringify([{ adapter: 'fake', proposal: 'jam', grantedAt: NOW, state: 'revoked', approvalsInARow: 0 }]))
+    expect(actOffer(tickWith(null), step())).toBeNull()
+  })
+
+  it('not while the trial is not running, or after its backstop', () => {
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal(trial({ state: 'ended' })))
+    expect(actOffer(tickWith(null), step())).toBeNull()
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal(trial({ trial: { startedOn: '2026-10-01', endsOn: '2026-10-30' } })))
+    expect(actOffer(tickWith(null), step())).toBeNull()
+  })
+
+  it('not while the trial has an open act, nor with v5 off', () => {
+    const t = tickWith(null)
+    landActDraft(t, actOffer(t, step()), { act: { adapter: 'fake', targets: [{ place: 'jam-page', text: 'A toy by Merge (an AI).' }], files: ['projects/toy/index.html'], link: null } })
+    expect(readActs(dir)).toHaveLength(1)
+    expect(actOffer(tickWith(null), step())).toBeNull()
+    rmSync(join(dir, 'acts'), { recursive: true, force: true })
+    setV5(false)
+    expect(actOffer(tickWith(null), step())).toBeNull()
+  })
+})
+
+describe('the write step', () => {
+  const page = { title: 'The toy', text: 'A small toy I made. It hums when you click it.' }
+
+  it('with no offer its prompt and schema are what they were: no act line, no act field', async () => {
+    rmSync(join(dir, 'mind/powers.json'))
+    const { llm, seen } = llmAnswering(page)
+    const t = tickWith(llm)
+    t.pendingNote = { step: step(), index: 0 }
+    await noteStep(t)
+    expect(seen[0]!.user).not.toContain('`act`')
+    expect(JSON.stringify(seen[0]!.schema)).not.toContain('adapter')
+    expect(readActs(dir)).toHaveLength(0)
+  })
+
+  it('offered: the line is in the prompt, and a draft in the answer is written as drafted, with no other call', async () => {
+    const { llm, seen } = llmAnswering({ ...page, act: { adapter: 'fake', targets: [{ place: 'jam-page', text: 'A toy by Merge (an AI).' }], files: ['projects/toy/index.html'], link: null } })
+    const t = tickWith(llm)
+    const line = actOfferLine(actOffer(t, step())!)
+    t.pendingNote = { step: step(), index: 0 }
+    await noteStep(t)
+    expect(seen).toHaveLength(1)
+    expect(seen[0]!.user).toContain(line)
+    await expect(seen[0]!.user).toMatchFileSnapshot('golden/v5-write-act.txt')
+    const acts = readActs(dir)
+    expect(acts.map((a) => [a.id, a.state])).toEqual([['jam-1', 'drafted']])
+    expect(t.justNow.some((l) => l.includes('jam-1'))).toBe(true)
+  })
+
+  it('a draft code refuses is told to Merge with the reason, and nothing is written', async () => {
+    const { llm } = llmAnswering({ ...page, act: { adapter: 'fake', targets: [{ place: 'jam-page', text: 'A toy.' }], files: ['mind/state.json'], link: null } })
+    const t = tickWith(llm)
+    t.pendingNote = { step: step(), index: 0 }
+    await noteStep(t)
+    expect(readActs(dir)).toHaveLength(0)
+    expect(t.justNow.join('\n')).toMatch(/was refused: mind\/state.json is not something Merge made/)
+  })
+
+  it('a null act, or one that does not fit, writes nothing', async () => {
+    for (const act of [null, { adapter: 'fake', targets: [], files: [], link: null }]) {
+      const { llm } = llmAnswering({ ...page, act })
+      const t = tickWith(llm)
+      t.pendingNote = { step: step(), index: 0 }
+      await noteStep(t)
+      expect(readActs(dir)).toHaveLength(0)
+    }
+  })
+})
+
+describe('the act line names no way to earn (decided 17.27)', () => {
+  it('built with neutral data', () => {
+    const line = actOfferLine({ proposal: 'p', adapters: [{ id: 'x' as never, describe: 'd' }] })
+    expect(waysToEarnIn(line)).toEqual([])
+  })
+})
