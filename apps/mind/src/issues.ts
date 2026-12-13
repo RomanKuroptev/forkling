@@ -591,6 +591,9 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
         const by = set?.by ?? ''
         return { name, by, byOwner: by !== '' && by.toLowerCase() === owner, at: set?.at ?? '' }
       })
+      // Who closed it: the newest `closed` event while the issue is closed (an issue reopened and closed again counts its last close).
+      const closed = issue.state === 'open' ? undefined : [...events].filter((e) => e.event === 'closed').sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1)
+      const closedBy = closed ? { by: closed.actor?.login ?? '', byOwner: !!closed.actor?.login && closed.actor.login.toLowerCase() === owner, at: closed.created_at } : undefined
       const comments = ghComments.map((c): IssueComment => ({ id: c.id, authorAssociation: association(c.author_association), at: c.created_at, updatedAt: c.updated_at, body: c.body ?? '' }))
       // The author's login and the body exactly as GitHub gives them now (undefined when missing): lane C's acts and the queue check both.
       return {
@@ -602,6 +605,7 @@ export function createIssueClient(opts: IssueClientOptions): IssueClient {
         ...(typeof issue.body === 'string' ? { body: issue.body } : {}),
         labels,
         comments,
+        ...(closedBy ? { closedBy } : {}),
       }
     },
     async comment(n, body) {

@@ -51,7 +51,7 @@ function memoryIssues(opts: { failLock?: number; failRead?: boolean } = {}) {
       const i = issues.get(n)
       // A deleted or transferred issue: what the real client throws for 404, 410 or a redirect while the repo reads.
       if (!i) throw new IssueGone(n, 404)
-      return { number: n, open: i.open, locked: i.locked, author: i.author, authorIsOwner: i.authorIsOwner, body: i.body, labels: [...i.labels], comments: [...i.comments] }
+      return { number: n, open: i.open, locked: i.locked, author: i.author, authorIsOwner: i.authorIsOwner, body: i.body, labels: [...i.labels], comments: [...i.comments], ...(i.closedBy ? { closedBy: i.closedBy } : {}) }
     },
     async comment(n, body) {
       const problem = bodyProblem(body)
@@ -628,5 +628,54 @@ describe('the queue in the tick', () => {
     expect(gh.log).toEqual([])
     expect(read().state).toBe('checked')
     expect(existsSync(join(dir, 'proposals/enter-the-jam.check.json'))).toBe(true)
+  })
+})
+
+describe('a closed issue (the coordinator\'s rule on #542)', () => {
+  const close = (gh: ReturnType<typeof memoryIssues>, by: string, at: string) => Object.assign(gh.issues.get(100)!, { open: false, closedBy: { by, byOwner: by === 'owner', at } })
+  it('says in the issue that closing it counts as no', () => {
+    expect(issueBody(proposal(), null)).toContain('- Label `yes`, `no` or `later`. Closing the issue counts as `no`.')
+  })
+  it('the owner closing a waiting proposal\'s issue with no label counts as no, and it is never sent again', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    close(gh, 'owner', '2026-12-11T09:00:00Z')
+    const t = await poll('2026-12-11T09:10:00Z', gh.client)
+    expect(read()).toMatchObject({ state: 'no', answeredAt: '2026-12-11T09:00:00Z' })
+    expect(read().history.at(-1)!.reason).toBe('Roman closed its issue, which counts as no')
+    expect(t.justNow.join(' ')).toMatch(/That counts as no/)
+  })
+  it('the owner closing a later proposal\'s issue (the clock made it later) counts as no', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    await poll('2026-12-17T12:00:30Z', gh.client)
+    expect(read().state).toBe('later')
+    close(gh, 'owner', '2026-12-18T09:00:00Z')
+    await poll('2026-12-18T09:10:00Z', gh.client)
+    expect(read().state).toBe('no')
+  })
+  it('closed by anyone else changes nothing and is noted; a label Roman set still wins', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    close(gh, 'someone', '2026-12-11T09:00:00Z')
+    const t = await poll('2026-12-11T09:10:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+    expect(t.notes.join(' ')).toMatch(/#100 \(enter-the-jam\) is closed, not by the owner; nothing changes/)
+    gh.label(100, owner('yes', '2026-12-11T10:00:00Z'))
+    await poll('2026-12-11T10:10:00Z', gh.client)
+    expect(read().state).toBe('trial')
+  })
+  it('a closed issue under a running trial changes nothing', async () => {
+    const gh = memoryIssues()
+    put(proposal())
+    await poll('2026-12-10T12:00:00Z', gh.client)
+    gh.label(100, owner('yes', '2026-12-10T12:01:00Z'))
+    await poll(after('2026-12-10T12:00:00Z', POLL_MS), gh.client)
+    close(gh, 'owner', '2026-12-12T09:00:00Z')
+    await poll('2026-12-12T09:10:00Z', gh.client)
+    expect(read().state).toBe('trial')
   })
 })

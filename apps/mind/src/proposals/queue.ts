@@ -112,7 +112,7 @@ export function issueBody(p: Proposal, check: ProposalCheck | null): string {
   const review = check?.review ?? null
   const fixed = (t: string): BodyPart => ({ fixed: t })
   const code = (c: string): BodyPart => ({ code: c })
-  const top: BodyPart[] = []
+  const top: BodyPart[] = [fixed('- Label `yes`, `no` or `later`. Closing the issue counts as `no`.')]
   if (review?.verdict === 'return') {
     const why = readerWouldReturn(review)
     top.push(fixed('- The second reader would send this back. Code checked it and it passed, so it is here. Its reasons:'), code(why.length > 0 ? why.join('\n') : 'It gave none.'))
@@ -286,6 +286,25 @@ async function lateYes(t: Tick, issues: IssueClient, p: Proposal, issue: IssueSt
   t.notes.push(`issues: told Roman on #${issue.number} that his yes on ${p.id} came after the 7 days`)
 }
 
+/**
+ * An issue the owner closed counts as `no` (the coordinator's rule on #542's second review) for a proposal that is waiting or later
+ * and carries no owner `yes`, `no` or `later` set since it was sent. Closed by anyone else it changes nothing and is noted; a closed
+ * issue under a running trial changes nothing (Roman uses `dropped`). True when it closed the proposal.
+ */
+function closedAsNo(t: Tick, p: Proposal, issue: IssueState): boolean {
+  if (issue.open || (p.state !== 'waiting' && p.state !== 'later')) return false
+  const after = p.sentAt ? Date.parse(p.sentAt) : -Infinity
+  if (ownerLabels(issue).some((l) => ['yes', 'no', 'later'].includes(l.name) && Date.parse(l.at) > after)) return false
+  if (!issue.closedBy?.byOwner) {
+    t.notes.push(`issues: #${issue.number} (${p.id}) is closed, not by the owner${issue.closedBy ? '' : ' as far as its events say'}; nothing changes`)
+    return false
+  }
+  updateProposal(t, { ...withState(p, t.nowIso, 'no', 'Roman closed its issue, which counts as no'), answeredAt: issue.closedBy.at })
+  tell(t, `Roman closed the issue of my proposal "${clampText(p.title, 60)}". That counts as no.`)
+  t.parts.push(`Roman: closed (no) on ${p.id}`)
+  return true
+}
+
 /** Reads Roman's answer on one proposal's issue and keeps his own comments as data. Throws when the issue cannot be read. */
 async function readAnswer(t: Tick, issues: IssueClient, p: Proposal): Promise<void> {
   const issue = await issues.readIssue(p.issue!)
@@ -305,6 +324,7 @@ async function readAnswer(t: Tick, issues: IssueClient, p: Proposal): Promise<vo
   // of #542: a no set while the proposal was later, checked or being revised closes it).
   const ownerNo = isRunningTrial(p.state) ? null : (ownerLabels(issue).find((l) => l.name === 'no') ?? null)
   const label = p.state === 'waiting' || p.state === 'review' ? answerLabel(issue, p.state, since) : ownerNo && { name: ownerNo.name, at: ownerNo.at }
+  if (!label && closedAsNo(t, next, issue)) return
   // A failed notice is a note: it never makes the issue unread.
   if (!label) await lateYes(t, issues, p, issue).catch((e: unknown) => t.notes.push(`issues: could not tell Roman on #${issue.number} that his yes came late: ${clampText(e instanceof Error ? e.message : String(e), 120)}`))
   if (label) {
