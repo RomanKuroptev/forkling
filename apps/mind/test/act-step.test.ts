@@ -113,11 +113,12 @@ describe('the act queue in the loop (lane C, C.md "the queue")', () => {
 })
 
 describe('actQueueCommit: `sending` is pushed before any send', () => {
-  const git = (outcomes: Record<string, number>, head = 'b'.repeat(40)): GitRunner & { calls: string[][] } => {
+  const git = (outcomes: Record<string, number>, head = 'b'.repeat(40), o: { upstream?: string; status?: string } = {}): GitRunner & { calls: string[][] } => {
     const calls: string[][] = []
     const run = (async (args: readonly string[]) => {
       calls.push([...args])
-      if (args[0] === 'rev-parse') return { code: 0, stdout: `${head}\n` }
+      if (args[0] === 'rev-parse') return { code: 0, stdout: `${args[1] === '@{u}' ? (o.upstream ?? head) : head}\n` }
+      if (args[0] === 'status') return { code: 0, stdout: o.status ?? '' }
       if (args[0] === 'diff') return { code: 1, stdout: '' }
       return { code: outcomes[args[0]!] ?? 0, stdout: '' }
     }) as GitRunner & { calls: string[][] }
@@ -133,6 +134,14 @@ describe('actQueueCommit: `sending` is pushed before any send', () => {
 
   it('throws when the push fails, so nothing is sent', async () => {
     await expect(actQueueCommit(git({ push: 1 }))('act: sending jam-1')).rejects.toThrow(/not pushed/)
+  })
+
+  it('throws when act files are still uncommitted after the push (a git add that failed under a held index.lock)', async () => {
+    await expect(actQueueCommit(git({}, 'b'.repeat(40), { status: ' M acts/jam-1.json\n' }))('act: sending jam-1')).rejects.toThrow(/uncommitted/)
+  })
+
+  it('throws when the head is not the remote head', async () => {
+    await expect(actQueueCommit(git({}, 'b'.repeat(40), { upstream: 'c'.repeat(40) }))('act: sending jam-1')).rejects.toThrow(/not the remote head/)
   })
 
   it('throws when there is no head to name', async () => {
