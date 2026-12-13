@@ -8,13 +8,14 @@ import { buildReworkUser, MAX_RETIRES_PER_WEEK, REWORK_MAX_TOKENS, ReworkAnswer,
 import { drawForBuild } from '../builds/draw.ts'
 import { dweetSeeds } from '../builds/dweets.ts'
 import { memeSeeds } from '../builds/memes.ts'
-import { runTinker, type TinkerInput } from '../builds/tinker.ts'
+import { runTinker, TinkerOutput, type Complete, type TinkerInput } from '../builds/tinker.ts'
 import { existingWorkIds, readWorks, readWorkSource, recentSouvenirs, recentWorkTitles, topInterestLines, untriedLibraries } from '../builds/works.ts'
 import { clampText } from '../decision.ts'
 import { createFetcher } from '../web/fetch.ts'
 import { manualPagesFor } from '../web/sources/manuals.ts'
 import type { Tick } from './context.ts'
 import { rememberJobWant } from './wants.ts'
+import { actOffer, actOfferLine, landActDraft, withAct, type ActOffer } from '../proposals/actdraft.ts'
 
 /**
  * A full work is not made in the tick: the step asks the build worker for it with a job file (spec 2.4, 10.2), and the result
@@ -161,7 +162,21 @@ async function makeSketch(t: Tick, step: PlanStep, index: number, o: { idea: str
     ...drawn,
   }
   const taken = new Set([...existingWorkIds(t.dir), ...t.newWorks.map((w) => w.meta.id)])
-  const outcome = await runTinker({ complete: (kind, model, user, schema, maxTokens) => t.ask(kind, model, user, schema, maxTokens), checker, nowIso: t.nowIso, existingIds: taken, sketchModel: creativeModel(t.budget) }, input)
+  // Spec v5: a sketch on a running trial with a granted adapter may carry an act (decided 5.1). Code checks that before the call, and
+  // never beside web text or a visitor's note (the coordinator, 13 December); only the first call (the sketch, not a repair) is offered
+  // it, and with no offer the call is what it was.
+  let offer: ActOffer | null = null
+  let answer: unknown = null
+  const complete: Complete = async (kind, model, user, schema, maxTokens) => {
+    if (kind === 'sketch') offer = actOffer(t, step, { user, untrusted: input.inspiredBy !== undefined })
+    if (!offer || kind !== 'sketch') return t.ask(kind, model, user, schema, maxTokens)
+    // The sketch's schema is `TinkerOutput` (an object); the act field is added beside it and `runTinker` reads only its own keys.
+    const r = await t.ask(kind, model, `${user}\n\n${actOfferLine(offer)}`, withAct(TinkerOutput, offer), maxTokens)
+    answer = r?.parsed ?? null
+    return r as never
+  }
+  const outcome = await runTinker({ complete, checker, nowIso: t.nowIso, existingIds: taken, sketchModel: creativeModel(t.budget) }, input)
+  landActDraft(t, offer, answer)
 
   const count = () => {
     t.mind.sketches = { date: t.today, count: (t.mind.sketches?.date === t.today ? t.mind.sketches.count : 0) + 1 }

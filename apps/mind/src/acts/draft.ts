@@ -3,10 +3,10 @@ import { dirname, join, sep } from 'node:path'
 import { Act, isRunningTrial, type ActState, type ActTarget, type AdapterId } from '@forkling/schema'
 import { claimsHuman } from '../honesty.ts'
 import { writeAct } from '../tick/write.ts'
-import { readActs, readPowers, readProposals, V5_PATHS } from '../world.ts'
+import { readActs, readPowers, readProposalsChecked, V5_PATHS } from '../world.ts'
 import { FRAME_LIMITS, v5OnIn, type Adapters } from './adapter.ts'
 import { hashOf, outboxTopIsLink, readOutbox } from './hash.ts'
-import { isGrantedFor } from './powers.ts'
+import { BACKSTOP_DAYS, datesTrusted, isGrantedFor, pastBackstop, todayIn } from './powers.ts'
 
 /** What a step's answer may carry (decided 5.1): the act Merge wants, before code has checked or written anything. */
 export interface ActDraft {
@@ -48,10 +48,11 @@ const isLink = (full: string): boolean | null => {
  * checked before it is read, and it is opened without following a link and must be the very file that was checked (same device, inode
  * and size), so it cannot be swapped between the check and the read.
  */
-function readMadeFile(dir: string, path: string, maxBytes: number): { ok: true; bytes: Buffer } | { ok: false; reason: string } {
+export function readMadeFile(dir: string, path: string, maxBytes: number): { ok: true; bytes: Buffer } | { ok: false; reason: string } {
   const parts = path.split('/')
-  if (path.includes('\\') || path.startsWith('/') || parts.some((p) => p === '' || p === '.' || p === '..' || p.startsWith('.'))) return { ok: false, reason: `${path} is not a plain path inside the world` }
-  if (!ACT_FILE_ROOTS.some((root) => path.startsWith(root))) return { ok: false, reason: `${path} is not something Merge made (only ${ACT_FILE_ROOTS.join(', ')})` }
+  const where = madePathProblem(path)
+  if (where === 'not plain') return { ok: false, reason: `${path} is not a plain path inside the world` }
+  if (where === 'not made') return { ok: false, reason: `${path} is not something Merge made (only ${ACT_FILE_ROOTS.join(', ')})` }
   let at = dir
   for (const part of parts) {
     at = join(at, part)
@@ -82,6 +83,18 @@ function readMadeFile(dir: string, path: string, maxBytes: number): { ok: true; 
   } finally {
     closeSync(fd)
   }
+}
+
+/**
+ * The path rule of a file an act may carry, before anything touches the disk: a plain path (no backslash, no leading slash, no empty,
+ * dot or dot-dot part, no hidden part) under `ACT_FILE_ROOTS`. Null when it may be looked at. `readMadeFile` and lane B's draft checks
+ * (`proposals/actdraft.ts`) both use it.
+ */
+export function madePathProblem(path: string): 'not plain' | 'not made' | null {
+  const parts = path.split('/')
+  if (path.includes('\\') || path.startsWith('/') || parts.some((p) => p === '' || p === '.' || p === '..' || p.startsWith('.'))) return 'not plain'
+  if (!ACT_FILE_ROOTS.some((root) => path.startsWith(root))) return 'not made'
+  return null
 }
 
 /** Decodes the entities a page may use to spell words: `&#73;`, `&#x49;` and the common named ones. */
@@ -129,8 +142,14 @@ const refused = (reason: string) => ({ ok: false as const, reason })
 export function draftAct(o: { dir: string; proposal: string; draft: ActDraft; adapters: Adapters; nowIso: string }): { ok: true; act: Act } | { ok: false; reason: string } {
   const { dir, draft } = o
   if (!v5OnIn(dir)) return refused('acts are off while v5 is off')
-  const proposal = readProposals(dir).find((p) => p.id === o.proposal)
+  const { proposals, unreadable, blind } = readProposalsChecked(dir)
+  if (blind) return refused('a file in proposals/ cannot be opened just now')
+  const today = todayIn(dir, o.nowIso)
+  if (today === null) return refused('forkling.json does not name a time zone that works')
+  const proposal = proposals.find((p) => p.id === o.proposal)
+  if ((!proposal && unreadable.includes(o.proposal)) || (proposal && !datesTrusted(proposal, today))) return refused(`proposals/${o.proposal}.md cannot be read just now`)
   if (!proposal || !isRunningTrial(proposal.state)) return refused(`${o.proposal} is not a running trial`)
+  if (pastBackstop(proposal, today)) return refused(`${o.proposal}'s trial ended more than ${BACKSTOP_DAYS} days ago`)
   const adapter = Object.hasOwn(o.adapters, draft.adapter) ? o.adapters[draft.adapter] : undefined
   if (!adapter) return refused(`there is no adapter called ${draft.adapter}`)
   if (!isGrantedFor(readPowers(dir), draft.adapter, proposal.id) || !(proposal.granted ?? []).includes(draft.adapter)) return refused(`${draft.adapter} is not granted for ${proposal.id}`)

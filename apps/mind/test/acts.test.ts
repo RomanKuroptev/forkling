@@ -9,9 +9,11 @@ import { draftAct, looksUtf16, textClaimsHuman, type ActDraft } from '../src/act
 import { fakeAdapter } from '../src/acts/fake-adapter.ts'
 import { outboxHash } from '../src/acts/hash.ts'
 import { grantedAdapters, isGranted, syncPowers, syncPowersStep } from '../src/acts/powers.ts'
-import { readActs, readPowers, readProposals, readTools } from '../src/world.ts'
+import { readActs, readPowers, readProposals, readProposalsChecked, readTools } from '../src/world.ts'
 
 const NOW = '2026-12-10T10:00:00.000Z'
+/** A trial's start: 30 days before its end, the longest trial the schema takes. */
+const thirtyBefore = (endsOn: string) => new Date(Date.parse(`${endsOn}T00:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10)
 const dirs: string[] = []
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
 
@@ -205,6 +207,14 @@ describe('draftAct (decided 5.1 to 5.3)', () => {
     expect(draftAct({ dir, proposal: 'nope', draft: draft(), nowIso: NOW, ...deps })).toMatchObject({ ok: false })
   })
 
+  it('refuses, without saying there is no trial, while the trial file cannot be read, and past the date backstop', () => {
+    const torn = base({ 'proposals/jam.md': 'not a proposal' })
+    expect(draftAct({ dir: torn, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toEqual({ ok: false, reason: 'proposals/jam.md cannot be read just now' })
+    const stale = base({ 'proposals/jam.md': formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: '2026-10-02', endsOn: '2026-11-01' } }) })
+    expect(draftAct({ dir: stale, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toEqual({ ok: false, reason: "jam's trial ended more than 21 days ago" })
+    expect(readActs(stale)).toEqual([])
+  })
+
   it('refuses an adapter that is not an engine adapter, or not granted', () => {
     const dir = base({ 'mind/powers.json': '[]' })
     expect(draftAct({ dir, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toMatchObject({ ok: false, reason: expect.stringMatching(/not granted/) })
@@ -355,5 +365,85 @@ describe('outboxHash (decided 5.3)', () => {
       ctx.skip()
     }
     expect(outboxHash(dir, result.act)).toBeNull()
+  })
+})
+
+describe('powers: unreadable files and the date backstop', () => {
+  const ended = (state: Proposal['state'], endsOn: string): Proposal => ({ ...proposal('jam', state), trial: { startedOn: thirtyBefore(endsOn), endsOn } })
+
+  it('does not revoke at once the power of a proposal whose file is there but cannot be read; it starts the unreadable clock', () => {
+    expect(syncPowers([], [power('fake', 'jam', 'trial')], NOW, { unreadable: ['jam'] })).toEqual([{ ...power('fake', 'jam', 'trial'), unreadableSince: NOW }])
+    expect(syncPowers([], [power('fake', 'jam', 'kept')], NOW, { unreadable: ['jam'] })).toEqual([{ ...power('fake', 'jam', 'kept'), unreadableSince: NOW }])
+  })
+
+  it('revokes for good after 7 days unreadable in a row; a file that reads again clears the clock', () => {
+    const since = '2026-12-03T10:00:01.000Z'
+    const waiting = { ...power('fake', 'jam', 'trial'), unreadableSince: since }
+    expect(syncPowers([], [waiting], NOW, { unreadable: ['jam'] })).toEqual([waiting])
+    expect(syncPowers([], [{ ...waiting, unreadableSince: '2026-12-03T10:00:00.000Z' }], NOW, { unreadable: ['jam'] })).toEqual([power('fake', 'jam', 'revoked')])
+    expect(syncPowers([proposal('jam', 'trial')], [waiting], NOW)).toEqual([power('fake', 'jam', 'trial')])
+    // Revoked stays revoked when the file reads again.
+    expect(syncPowers([proposal('jam', 'trial')], [power('fake', 'jam', 'revoked')], NOW)).toEqual([power('fake', 'jam', 'revoked')])
+  })
+
+  it('a file that is gone is no trial: revoked at once', () => {
+    const dir = world({ 'mind/config.json': V5_ON, 'mind/powers.json': JSON.stringify([power('fake', 'jam', 'trial')]), 'proposals/other.md': formatProposal(proposal('other', 'draft')) })
+    syncPowersStep(dir, NOW)
+    expect(readPowers(dir)).toEqual([power('fake', 'jam', 'revoked')])
+  })
+
+  for (const name of ['Enter-the-jam.md', 'jam.old.md', 'the jam.md', 'the_jam.md', 'JAM.md']) {
+    it(`a running trial file renamed by hand to ${name} grants nothing: its power is revoked`, () => {
+      const dir = world({ 'mind/config.json': V5_ON, 'mind/powers.json': JSON.stringify([power('fake', 'jam', 'trial')]), [`proposals/${name}`]: formatProposal(proposal('jam', 'trial')) })
+      expect(readProposals(dir)).toEqual([])
+      expect(readProposalsChecked(dir)).toEqual({ proposals: [], unreadable: [], blind: false })
+      syncPowersStep(dir, NOW)
+      expect(readPowers(dir)).toEqual([power('fake', 'jam', 'revoked')])
+      expect(syncPowers(readProposals(dir), [], NOW)).toEqual([])
+    })
+  }
+
+  it('a file named for one id that holds another is not that proposal, and is unreadable for its own name', () => {
+    const dir = world({ 'proposals/jam.md': formatProposal(proposal('other', 'trial')) })
+    expect(readProposalsChecked(dir)).toEqual({ proposals: [], unreadable: ['jam'], blind: false })
+    expect(readProposals(dir)).toEqual([])
+  })
+
+  it('a duplicate id across two files grants nothing for that id', () => {
+    const dir = world({
+      'mind/config.json': V5_ON,
+      'mind/powers.json': JSON.stringify([power('fake', 'jam', 'trial')]),
+      'proposals/jam.md': formatProposal(proposal('jam', 'trial')),
+      'proposals/jam-copy.md': formatProposal(proposal('jam', 'trial')),
+    })
+    expect(readProposalsChecked(dir)).toEqual({ proposals: [], unreadable: ['jam-copy'], blind: false })
+    syncPowersStep(dir, NOW)
+    expect(readPowers(dir)).toEqual([power('fake', 'jam', 'revoked')])
+  })
+
+  it('truncated, a schema it does not fit, and a BOM are each unreadable, not gone', () => {
+    const good = formatProposal(proposal('jam', 'trial'))
+    for (const text of [good.slice(0, 60), good.replace('---\nid:', '---\nextra: 1\nid:'), `\uFEFF${good}`]) {
+      const dir = world({ 'proposals/jam.md': text })
+      expect(readProposalsChecked(dir)).toEqual({ proposals: [], unreadable: ['jam'], blind: false })
+    }
+  })
+
+  it('revokes a power more than 3 x noAnswerDays after its trial ended, whatever the state says, and grants none from it', () => {
+    for (const state of ['trial', 'review', 'kept'] as const) {
+      expect(syncPowers([ended(state, '2026-11-18')], [power('fake', 'jam', 'trial')], NOW, { today: '2026-12-10' })).toEqual([power('fake', 'jam', 'revoked')])
+      expect(syncPowers([ended(state, '2026-11-18')], [], NOW, { today: '2026-12-10' })).toEqual([])
+      expect(syncPowers([ended(state, '2026-11-19')], [], NOW, { today: '2026-12-10' })).toHaveLength(1)
+    }
+  })
+
+  it('syncPowersStep reads the files: an unreadable proposal keeps its power on its clock, a stale one loses it', () => {
+    const dir = world({ 'mind/config.json': V5_ON, 'mind/powers.json': JSON.stringify([power('fake', 'jam', 'trial')]), 'proposals/jam.md': 'not a proposal' })
+    expect(syncPowersStep(dir, NOW)).toBe(true)
+    expect(readPowers(dir)).toEqual([{ ...power('fake', 'jam', 'trial'), unreadableSince: NOW }])
+    expect(syncPowersStep(dir, NOW)).toBe(false)
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal(ended('trial', '2026-11-01')))
+    expect(syncPowersStep(dir, NOW)).toBe(true)
+    expect(readPowers(dir)).toEqual([power('fake', 'jam', 'revoked')])
   })
 })

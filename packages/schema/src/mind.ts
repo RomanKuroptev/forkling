@@ -273,6 +273,10 @@ export const BudgetCall = z.object({
   cacheWrite: z.number().int().nonnegative(),
   output: z.number().int().nonnegative(),
   usd: z.number().nonnegative(),
+  /** Under v5, the batch a sleep rewrite was collected from: a batch is booked once, even when the tick that booked it died. */
+  batch: z.string().min(1).max(200).optional(),
+  /** Under v5, the build job a session's call was journalled for as it was booked: `settleJobs` does not book it again. */
+  job: z.string().min(1).max(80).optional(),
 })
 export type BudgetCall = z.infer<typeof BudgetCall>
 

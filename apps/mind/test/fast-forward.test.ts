@@ -182,8 +182,15 @@ describe('a short run with the fakes', () => {
   it('runs the loop and the build worker on the fake clock and passes', async () => {
     const dir = world()
     const lines: string[] = []
-    const o = options(dir, { log: (l) => lines.push(l) })
+    // A no-op sleep that remembers what it was asked to wait: the fetcher's gap per host comes here too, not to a real timer.
+    const waits: number[] = []
+    const o = options(dir, { log: (l) => lines.push(l), realSleep: async (ms) => void waits.push(ms) })
+    const started = Date.now()
     const result = await runFastForward(o)
+    // The fake web asks one host again inside its gap (over the watcher's 1 s), and the run did not wait it out in real time.
+    const gaps = waits.filter((ms) => ms > 1000)
+    expect(gaps.length).toBeGreaterThan(0)
+    expect(Date.now() - started).toBeLessThan(120_000)
     expect(result.crashes).toBe(0)
     expect(result.railsBroken).toEqual([])
     expect(result.report.made.items.length).toBeGreaterThan(0)
@@ -244,8 +251,6 @@ describe('a run on a v5 world (decided 14)', () => {
 
   it('is judged by the v5 rules, starts the day counter at its first day, and passes with the fakes', async () => {
     const dir = v5World()
-    // The rows whose behaviour the other lanes have not built yet are left out here; T1 runs with every row.
-    const ruleFilter = (rule: string) => !/^the map on day 1/.test(rule)
     const web = loadRecordedWeb(fileURLToPath(new URL('./fixtures/ff-v5/web.json', import.meta.url)))
     const fetchImpl = recordedFetch(web)
     // What the searches cost, as the wander books them: the run's cap counts only the model client's calls.
@@ -262,7 +267,6 @@ describe('a run on a v5 world (decided 14)', () => {
         fetchImpl,
         v5Web: { search, pageReader: recordedPageReader(web), resolver: fakeResolver(web) },
         roman: { mode: 'mixed', money: [{ day: 1, usd: 10 }], hints: [{ day: 1, text: 'A hint.' }] },
-        ruleFilter,
       }),
     )
     expect(result.v5).toBe(true)

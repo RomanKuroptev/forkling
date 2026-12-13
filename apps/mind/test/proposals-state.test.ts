@@ -132,7 +132,7 @@ describe('what time alone does (decided 3.2.7, 3.2.9)', () => {
   })
   it('leaves every other state alone', () => {
     for (const state of ['draft', 'checked', 'later', 'no', 'kept'] as const) {
-      const p = proposal({ state, ...(state === 'kept' ? { trial: { startedOn: '2026-11-01', endsOn: '2026-12-31' } } : {}) })
+      const p = proposal({ state, ...(state === 'kept' ? { trial: { startedOn: '2026-12-01', endsOn: '2026-12-31' } } : {}) })
       expect(clockChange(p, NOW + 100 * DAY_MS)).toBeNull()
     }
   })

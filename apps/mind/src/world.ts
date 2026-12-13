@@ -216,12 +216,68 @@ function listFiles(dir: string, rel: string, ending: string): string[] {
     .map((f) => `${rel}/${f}`)
 }
 
-/** `proposals/*.md`, every one that fits; a file that does not is left out. None when the folder is missing. */
+/**
+ * The only name a proposal file may have: `<id>.md`, with the id pattern of a proposal (a slug of at most 48 characters), the same as
+ * the quest's. Any other `.md` in `proposals/` is not a proposal: it is never read, so it grants nothing.
+ */
+export const PROPOSAL_FILE_NAME = /^[a-z0-9][a-z0-9-]{0,47}\.md$/
+
+function proposalFiles(dir: string, onUnreadable: (id: string, error: unknown) => void): Proposal[] {
+  // A file that cannot be opened has error set; one that opened but does not parse (or holds another id) has null.
+  const byId = new Map<string, Proposal[]>()
+  const claimed = new Map<string, number>()
+  for (const rel of listFiles(dir, 'proposals', '.md')) {
+    const name = rel.slice('proposals/'.length)
+    if (!PROPOSAL_FILE_NAME.test(name)) continue
+    const id = name.slice(0, -'.md'.length)
+    let p: Proposal | null = null
+    try {
+      p = parseProposal(readFileSync(join(dir, rel), 'utf8'))
+    } catch (e) {
+      onUnreadable(id, e)
+      continue
+    }
+    if (p) claimed.set(p.id, (claimed.get(p.id) ?? 0) + 1)
+    // A file is taken only when its name is exactly its own id: a file named for one id that holds another is not that proposal.
+    if (!p || p.id !== id) {
+      onUnreadable(id, null)
+      continue
+    }
+    byId.set(id, [...(byId.get(id) ?? []), p])
+  }
+  // Two files that hold one id cannot both be it, and neither is taken: a duplicate id grants nothing.
+  return [...byId.values()].flatMap((ps) => (ps.length === 1 && claimed.get(ps[0]!.id) === 1 ? ps : []))
+}
+
+/**
+ * `proposals/<id>.md`, every one that fits and is named for its own id (`PROPOSAL_FILE_NAME`); any other file is left out. None when
+ * the folder is missing. A file that cannot be opened throws.
+ */
 export function readProposals(dir: string): Proposal[] {
-  return listFiles(dir, 'proposals', '.md').flatMap((rel) => {
-    const p = parseProposal(readFileSync(join(dir, rel), 'utf8'))
-    return p ? [p] : []
+  return proposalFiles(dir, (_id, e) => {
+    if (e) throw e
   })
+}
+
+/**
+ * The proposals as `readProposals` reads them, with the ids whose file opened but does not parse (truncated, a schema it does not
+ * fit, a BOM) or holds another id: each holds only itself, as in the quest (`readQuest`). `blind` is true when the folder cannot be
+ * listed or a file named like a proposal cannot be opened (a folder named `x.md`, a dangling link, no permission): then nothing about
+ * the proposals can be trusted, and the acts and powers fail closed. A file that is gone is not unreadable: no file is no trial.
+ * Never throws.
+ */
+export function readProposalsChecked(dir: string): { proposals: Proposal[]; unreadable: string[]; blind: boolean } {
+  const unreadable: string[] = []
+  let blind = false
+  try {
+    const proposals = proposalFiles(dir, (id, error) => {
+      if (error) blind = true
+      else unreadable.push(id)
+    })
+    return { proposals, unreadable, blind }
+  } catch {
+    return { proposals: [], unreadable, blind: true }
+  }
 }
 
 /** `proposals/<id>.check.json`, or null when there is none. A file that does not fit is an error. */

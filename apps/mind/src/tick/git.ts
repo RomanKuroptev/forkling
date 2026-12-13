@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { whileTreeBusy } from '../tree-busy.ts'
 
 /** Runs one git command in the world repo. Injected, so tests never touch a real repository. */
 export type GitRunner = (args: readonly string[]) => Promise<{ code: number; stdout: string }>
@@ -15,11 +16,14 @@ export function gitRunner(dir: string): GitRunner {
 }
 
 /**
- * What every commit of the world stages: everything, except temporary files. The v5 writers write a `*.tmp` beside a file and
- * rename it over (the budget journal's prune, `mind/state.json`, hints, acts); one a crash left behind is never committed. The
- * exclusion is here, not only in the world's `.gitignore`, so a world made before the template had one (Merge's) needs no edit.
+ * What every commit of the world stages: everything, except temporary files and the budget journal. The v5 writers write a `*.tmp`
+ * beside a file and rename it over (the budget journal's prune, `mind/state.json`, hints, acts); one a crash left behind is never
+ * committed. The budget journal (v5) is the server's own file, never committed, so git never rewrites it (a pull with rebase, an
+ * abort); `brain/budget.json` is what the repo keeps. The exclusions are here, not only in the world's `.gitignore`, so a world made
+ * before the template had them (Merge's) needs no edit. A world where the journal is already tracked needs one
+ * `git rm --cached brain/budget-journal.jsonl` (lane C's gates), or its changes stay unstaged and a pull with rebase refuses.
  */
-export const STAGE_ALL = ['add', '-A', '--', '.', ':(exclude)*.tmp'] as const
+export const STAGE_ALL = ['add', '-A', '--', '.', ':(exclude)*.tmp', ':(exclude)brain/budget-journal.jsonl'] as const
 
 const ZWJ = '‍'
 
@@ -63,6 +67,11 @@ export const MAX_PUSH_TRIES = 3
  * call with `retryPush` sends it. The message is passed through `inertCommitText`.
  */
 export async function commitAndPush(git: GitRunner, message: string, opts: { retryPush?: boolean } = {}): Promise<PushOutcome> {
+  // A pull with rebase checks out other trees and an abort resets this one: held from the first command to the last (tree-busy.ts).
+  return whileTreeBusy(() => commitAndPushNow(git, message, opts))
+}
+
+async function commitAndPushNow(git: GitRunner, message: string, opts: { retryPush?: boolean }): Promise<PushOutcome> {
   await git(STAGE_ALL)
   const clean = (await git(['diff', '--cached', '--quiet'])).code === 0
   if (clean && !opts.retryPush) return 'clean'

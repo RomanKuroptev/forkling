@@ -44,7 +44,8 @@ const QUEST_FILE_NAME = /^[a-z0-9][a-z0-9-]{0,47}\.md$/
 
 /**
  * Each `.md` of a folder that parses; one that does not is named in `broken`, never dropped silently. A file whose name is not an id
- * (a README.md) is named in `ignored`: it is not a quest file, so it holds nothing (the fourth review of #549).
+ * (a README.md) is named in `ignored`: it is not a quest file, so it holds nothing (the fourth review of #549). One whose name is not an
+ * id but that parses as one (a proposal renamed by hand) is named in `broken`, so Roman is shown it (the follow-ups after #549).
  */
 function readEach<T>(dir: string, folder: string, parse: (text: string) => T | null, broken: Set<string>, ignored: string[] = []): T[] {
   const full = join(dir, folder)
@@ -52,15 +53,16 @@ function readEach<T>(dir: string, folder: string, parse: (text: string) => T | n
   const out: T[] = []
   for (const f of readdirSync(full).filter((x) => x.endsWith('.md')).sort()) {
     const rel = `${folder}/${f}`
-    if (!QUEST_FILE_NAME.test(f)) {
-      ignored.push(rel)
-      continue
-    }
     let item: T | null = null
     try {
       item = parse(readFileSync(join(full, f), 'utf8'))
     } catch {
       item = null
+    }
+    if (!QUEST_FILE_NAME.test(f)) {
+      if (item) broken.add(rel)
+      else ignored.push(rel)
+      continue
     }
     if (item) out.push(item)
     else broken.add(rel)

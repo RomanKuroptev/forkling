@@ -73,14 +73,14 @@ export function questEvent(from: string, proposals: readonly Proposal[], ways: W
 }
 
 /** The facts whose words the proposal's own check found on their pages. */
-function foundFacts(p: Proposal, check: ProposalCheck | null) {
+export function foundFacts(p: Proposal, check: ProposalCheck | null) {
   if (!check || check.hash !== proposalHash(p)) return []
   // Only a fact the second reader said the page supports, `yes`: not `partly`, and nothing when there is no review (the fourth review
   // of #548).
   return p.facts.filter((_, i) => check.facts[i]?.found === true && check.review?.facts[i]?.supports === 'yes')
 }
 
-const safeCheck = (dir: string) => (id: string): ProposalCheck | null => {
+export const safeCheck = (dir: string) => (id: string): ProposalCheck | null => {
   try {
     return readProposalCheck(dir, id)
   } catch {
@@ -112,7 +112,7 @@ export function buildFieldNoteUser(i: { from: string; reason: string; event: str
     `You are writing a field note: a short page, in your voice, about one thing your quest showed you. It starts from this: ${i.from === PROPOSE_WAYS ? 'your map of ways' : `your proposal "${i.from}"`}.`,
     `Why you chose to: ${clampText(i.reason, 200)}`,
     '',
-    'Three rules, checked before it is published:',
+    'Four rules, checked before it is published:',
     '- It starts from something that happened in your quest (the record below).',
     '- It ends in one finding a stranger would repeat: one sentence.',
     '- Every statement rests on a source: a quote you hold, from the pages below, copied character for character. Code looks for each quote in what you hold; no page is read again.',

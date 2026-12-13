@@ -17,9 +17,12 @@ import {
   type SearchDay,
   type WaysMap,
 } from '@forkling/schema'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { toRepoIntention } from '@forkling/sim'
+import { renameOver } from '../proposals/rename.ts'
 import { renderPlan } from '../plan-page.ts'
-import { pruneBudgetJournal } from '../budget.ts'
+import { catchUpJournal, pruneBudgetJournal } from '../budget.ts'
 import { appendStream, appendTimeline, prune } from '../stream.ts'
 import { formatReviewNote, REVIEW_NOTES_DIR, V5_PATHS, writeBytes, writeJson, writeText, type ReviewNote } from '../world.ts'
 import type { Tick, TickResult } from './context.ts'
@@ -44,6 +47,10 @@ const withoutBrokenOff = (m: MindState): Omit<MindState, 'brokenOff'> => {
 
 /** Wake, bedtime and the body: written when something happened, or once per half hour so the repo stays fresh. */
 export function writeWorld(t: Tick): TickResult {
+  // Under v5 a build session may have journalled calls since this tick's last booking: they are folded in before budget.json is written,
+  // so it is current and its journal lines can be pruned (a line left above journalN is folded by the next tick anyway). After a failed
+  // append, this passes its number, so the budget.json written counts it and appends start again after the prune.
+  if (t.budgetJournal) t.budget = catchUpJournal(t.budgetJournal, t.budget)
   const { dir, deps, w, forkling, goals, mind, budget, beliefs, interests, asleep, nowMs, nowIso, today, parts } = t
   if (asleep !== forkling.asleep) parts.push(asleep ? 'went to bed' : 'woke up')
   const goalsChanged = !same(withoutWorked(goals), withoutWorked(w.goals))
@@ -173,8 +180,30 @@ export function writeWorld(t: Tick): TickResult {
  */
 export const writeProposal = (dir: string, p: Proposal): boolean => writeText(dir, V5_PATHS.proposal(p.id), formatProposal(p))
 export const writeProposalCheck = (dir: string, c: ProposalCheck): boolean => writeJson(dir, V5_PATHS.proposalCheck(c.proposal), c)
-export const writeAct = (dir: string, a: Act): boolean => writeJson(dir, V5_PATHS.act(a.id), a)
-export const writePowers = (dir: string, powers: Powers): boolean => writeJson(dir, V5_PATHS.powers, powers)
+/**
+ * A JSON file written whole or not at all: a temporary file (`.tmp`, never staged) renamed over it, so a crash mid-write leaves the old
+ * file and never one cut short. For the files a send depends on: acts and powers. Returns whether the content changed.
+ */
+function writeJsonWhole(dir: string, rel: string, value: unknown): boolean {
+  const full = join(dir, rel)
+  const text = `${JSON.stringify(value, null, 2)}\n`
+  if (existsSync(full) && readFileSync(full, 'utf8').replace(/\r\n/g, '\n') === text) return false
+  mkdirSync(dirname(full), { recursive: true })
+  const tmp = `${full}.tmp`
+  rmSync(tmp, { force: true })
+  let done = false
+  try {
+    writeFileSync(tmp, text)
+    renameOver(tmp, full)
+    done = true
+  } finally {
+    if (!done) rmSync(tmp, { force: true })
+  }
+  return true
+}
+
+export const writeAct = (dir: string, a: Act): boolean => writeJsonWhole(dir, V5_PATHS.act(a.id), a)
+export const writePowers = (dir: string, powers: Powers): boolean => writeJsonWhole(dir, V5_PATHS.powers, powers)
 export const writeWays = (dir: string, map: WaysMap): boolean => writeJson(dir, V5_PATHS.ways, map)
 /** `mind/reviews/<date>.md` (decided 8.3): what the 3-day review said had moved. One a day; a second the same day replaces the first. */
 export const writeReviewNote = (dir: string, n: ReviewNote): boolean => writeText(dir, `${REVIEW_NOTES_DIR}/${n.date}.md`, formatReviewNote(n))

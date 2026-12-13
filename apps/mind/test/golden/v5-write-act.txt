@@ -1,0 +1,8 @@
+You are writing something down. It is about or for: the toy.
+Why you chose to: I want to say what the toy is.
+
+You have not read about this on a trip lately. Do not cite a source and do not say you read it. Say where it comes from only if that matters to what you are saying.
+
+Write up to 80 words in your own voice: a few lines about this subject. It is short: one joke or one picture, not an essay. Title it in a few words.
+
+This step serves the trial jam. If something you already made should go out as part of that trial, add `act`: the adapter (fake: Sends an act to a pretend place that only the tests can see.), where it goes and the words that go with it, and the files of your own work that are already in your world, as paths under projects/, works/, art/, fieldnotes/, notebook/. Say plainly in it that an AI made it. Roman sees it before anything is sent. Otherwise leave `act` null.

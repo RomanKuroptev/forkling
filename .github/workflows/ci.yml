@@ -34,7 +34,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The browser keeps its own sandbox on; Ubuntu 24.04 restricts the user namespace it needs, and this runner is a throwaway VM.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: pnpm --filter @forkling/mind exec playwright install --with-deps chromium
+      # Microsoft's apt mirror sometimes answers 403 for a while: up to 3 tries, 20 s apart.
+      - run: |
+          for try in 1 2 3; do
+            pnpm --filter @forkling/mind exec playwright install --with-deps chromium && exit 0
+            if [ "$try" -lt 3 ]; then echo "playwright install failed (try $try of 3); waiting 20 s"; sleep 20; fi
+          done
+          exit 1
       - run: pnpm vitest run apps/mind/test/browser
         env:
           FORKLING_BROWSER: '1'

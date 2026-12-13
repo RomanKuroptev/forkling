@@ -6,11 +6,11 @@ import { Act, isRunningTrial, localDateIn, MindConfig, sendableOf, type Powers, 
 import { bodyOf, bodyProblem, MAX_ISSUE_BODY, type BodyPart } from '../issues.ts'
 import { FORKLING_MARK, MERGE_WRITES, type IssueClient, type IssueLabel, type IssueState } from '../issues-types.ts'
 import { writeAct, writePowers } from '../tick/write.ts'
-import { readPowers, readProposals, readTools, V5_PATHS } from '../world.ts'
+import { readPowers, readProposalsChecked, readTools, V5_PATHS } from '../world.ts'
 import { adapterKey, AdapterRefused, FRAME_LIMITS, v5OnIn, type Adapter, type Adapters, type OutboxFile } from './adapter.ts'
 import { asText } from './draft.ts'
 import { hashOf, readOutbox, type OutboxSnapshot } from './hash.ts'
-import { syncPowersStep } from './powers.ts'
+import { datesTrusted, pastBackstop, pastEnd, syncPowersStep, zoneOf } from './powers.ts'
 
 /**
  * The second reader of an act (decided 9.3, call kind `actcheck`, Sonnet, no tools): it reads every act before it goes to Roman's issue,
@@ -183,24 +183,50 @@ function updatePowers(dir: string, act: Act, change: (n: number) => number): voi
   if (JSON.stringify(next) !== JSON.stringify(powers)) writePowers(dir, next)
 }
 
-/** Granted now: a power held by the act's trial, and the trial's file still running with the adapter in what Roman's yes granted. */
-function granted(dir: string, act: Act): boolean {
-  const proposal = readProposals(dir).find((p) => p.id === act.proposal)
-  if (!proposal || !isRunningTrial(proposal.state) || proposal.state === 'dropped' || proposal.state === 'ended' || !(proposal.granted ?? []).includes(act.adapter)) return false
-  return readPowers(dir).some((p) => p.adapter === act.adapter && p.proposal === act.proposal && p.state !== 'revoked')
+/**
+ * Granted now: a power held by the act's trial, and the trial's file still running with the adapter in what Roman's yes granted, and
+ * not past the backstop by date. `wait` when the trial's file is there but does not parse, or its dates cannot be trusted, and the power
+ * is not yet revoked: the act is neither sent, paid for nor failed until the file reads again or `syncPowers` revokes the power (after
+ * 7 days unreadable), and then `no`. `blind` (a proposal file that cannot be opened, or a folder that cannot be listed) makes every act
+ * wait, on every path: the act queue never knows more trials than the quest does.
+ */
+function granted(dir: string, act: Act, today: string): 'yes' | 'no' | 'wait' | 'blind' {
+  const { proposals, unreadable, blind } = readProposalsChecked(dir)
+  if (blind) return 'blind'
+  const proposal = proposals.find((p) => p.id === act.proposal)
+  const held = () => readPowers(dir).some((p) => p.adapter === act.adapter && p.proposal === act.proposal && p.state !== 'revoked')
+  if ((!proposal && unreadable.includes(act.proposal)) || (proposal && !datesTrusted(proposal, today))) return held() ? 'wait' : 'no'
+  if (!proposal || !isRunningTrial(proposal.state) || proposal.state === 'dropped' || proposal.state === 'ended' || !(proposal.granted ?? []).includes(act.adapter)) return 'no'
+  if (pastBackstop(proposal, today)) return 'no'
+  return held() ? 'yes' : 'no'
 }
 
-function readConfigAndZone(dir: string): { withoutAsking: readonly string[]; timezone: string } {
-  const read = (rel: string): unknown => {
-    try {
-      return existsSync(join(dir, rel)) ? JSON.parse(readFileSync(join(dir, rel), 'utf8')) : {}
-    } catch {
-      return null
-    }
+function readWithoutAsking(dir: string): readonly string[] {
+  let raw: unknown = null
+  try {
+    raw = existsSync(join(dir, 'mind/config.json')) ? JSON.parse(readFileSync(join(dir, 'mind/config.json'), 'utf8')) : {}
+  } catch {
+    raw = null
   }
-  const config = MindConfig.safeParse(read('mind/config.json'))
-  const tz = (read('forkling.json') as { timezone?: unknown } | null)?.timezone
-  return { withoutAsking: config.success ? config.data.actsWithoutAsking : [], timezone: typeof tz === 'string' && tz ? tz : 'Europe/Stockholm' }
+  const config = MindConfig.safeParse(raw)
+  return config.success ? config.data.actsWithoutAsking : []
+}
+
+/** Whether this trial is past its current end (`pastEnd`): then `actsWithoutAsking` does not hold for it, until the review has run. */
+function trialPastEnd(dir: string, proposal: string, today: string): boolean {
+  const { proposals } = readProposalsChecked(dir)
+  const p = proposals.find((x) => x.id === proposal)
+  return p ? pastEnd(p, today) : true
+}
+
+/**
+ * Whether Roman's own yes is needed before an act through `adapter` for `proposal` is sent (decided 5.7, #576): the adapter is not one he
+ * switched off in `actsWithoutAsking`, or the trial is past its end day (until its review). The one rule: the queue and the act line
+ * Merge is shown (lane B's `actOffer`) both ask it.
+ */
+export function asksFirstIn(dir: string, today: string): (adapter: string, proposal: string) => boolean {
+  const withoutAsking = readWithoutAsking(dir)
+  return (adapter, proposal) => !withoutAsking.includes(adapter) || trialPastEnd(dir, proposal, today)
 }
 
 /** `acts/<id>.json` as it is on disk this moment, or null. Read synchronously, so nothing can run between it and the next write. */
@@ -307,15 +333,20 @@ export async function runActQueue(d: ActQueueDeps): Promise<{ changed: string[];
 
 async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: string[] }> {
   const { dir } = d
+  const timezone = zoneOf(dir)
+  // The one "today" of powers, drafts and the queue (`todayIn`): when the zone cannot be known, nothing changes and nothing is sent.
+  if (timezone === null) return { changed: [], problems: ['forkling.json does not name a time zone that works, so no act moves this run'] }
   syncPowersStep(dir, d.nowIso)
-  const { withoutAsking, timezone } = readConfigAndZone(dir)
   const changed = new Set<string>()
   const problems: string[] = []
+  const today = localDateIn(timezone, Date.parse(d.nowIso))
+  /** Roman's own yes is needed: the adapter is not one he switched off, or the act's trial is past its end (until its review). */
+  const asks = asksFirstIn(dir, today)
+  const asksFirst = (a: Act) => asks(a.adapter, a.proposal)
   /**
    * Every act file that parses. One that does not is left alone and reported once a day; it never stops the other acts, but while it
    * is there nothing is sent, since the daily count cannot be trusted (fourth review of #530).
    */
-  const today = localDateIn(timezone, Date.parse(d.nowIso))
   let unreadable = false
   const readActs = (): Act[] => {
     const root = join(dir, 'acts')
@@ -365,6 +396,27 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
     return readActs().filter((a) => (adapter === null || a.adapter === adapter) && ['sending', 'sent', 'unknown'].includes(a.state) && dayOf(a) !== undefined && localDateIn(timezone, Date.parse(dayOf(a)!)) === today).length
   }
 
+  /** The power check of one act; a trial file that cannot be read is noted once a day and the act waits. */
+  const powerOf = (a: Act): 'yes' | 'no' | 'wait' => {
+    const g = granted(dir, a, today)
+    if (g === 'blind') {
+      const key = `${resolve(dir)}|proposals/`
+      if (badFileReported.get(key) !== today) {
+        badFileReported.set(key, today)
+        problems.push('proposals/: a file there cannot be opened (or the folder cannot be listed), so every act waits')
+      }
+      return 'wait'
+    }
+    if (g === 'wait') {
+      const key = `${resolve(dir)}|proposals/${a.proposal}.md|${a.id}`
+      if (badFileReported.get(key) !== today) {
+        badFileReported.set(key, today)
+        problems.push(`${a.id}: proposals/${a.proposal}.md cannot be read, so the act waits`)
+      }
+    }
+    return g
+  }
+
   /** One act's step. Returns nothing; every outcome is in the act file. */
   async function step(start: Act): Promise<void> {
     let act = start
@@ -378,14 +430,16 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
       save({ ...act, state: 'failed', reason: cut(`there is no adapter called ${act.adapter}`) })
       return
     }
-    const auto = withoutAsking.includes(act.adapter)
+    const auto = !asksFirst(act)
 
     if (act.state === 'drafted') {
       const snapshot = snapshotFor(act)
       if (!snapshot) return outboxChanged(act)
-      const proposal = readProposals(dir).find((p) => p.id === act.proposal)
+      const proposal = readProposalsChecked(dir).proposals.find((p) => p.id === act.proposal)
       // The power before any paid call and before any issue opens.
-      if (!granted(dir, act)) {
+      const power = powerOf(act)
+      if (power === 'wait') return
+      if (power === 'no') {
         save({ ...act, state: 'failed', reason: 'the power is no longer granted' })
         return
       }
@@ -490,7 +544,7 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
       updatePowers(dir, act, () => 0)
       return
     }
-    const askNow = !withoutAsking.includes(act.adapter)
+    const askNow = asksFirst(act)
     if (askNow && answer !== 'yes') return
     if (act.state === 'waiting') {
       // The file again before it is approved: an act changed meanwhile (failed by hand, a new hash) is left as it is now.
@@ -500,7 +554,9 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
     }
     if (act.state !== 'approved') return
 
-    if (!granted(dir, act)) {
+    const power = powerOf(act)
+    if (power === 'wait') return
+    if (power === 'no') {
       save({ ...act, state: 'failed', reason: 'the power is no longer granted' })
       await tell(act.issue, 'This act was not sent: its power is no longer granted.')
       return

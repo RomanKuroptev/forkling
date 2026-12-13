@@ -12,8 +12,10 @@ import { ledgerStep } from '../proposals/ledger-step.ts'
 import { queueStep } from '../proposals/queue.ts'
 import { trialReviewStep } from '../proposals/trials.ts'
 import { hintReplyStep, hintsBlock, hintsStep } from '../proposals/hints.ts'
+import { actQueueStep } from '../acts/step.ts'
 import type { SystemBlock, UserBlock } from '../prompts.ts'
 import type { Tick, TickDeps } from './context.ts'
+import type { Adapter } from '../acts/adapter.ts'
 
 /**
  * The one place where the v5 lanes register their work (decided 12: lane B owns the wiring). Every list here runs only while
@@ -53,6 +55,8 @@ export const V5_WORK: V5Step[] = [
   trialReviewStep,
   // Lane B: the answer to a hint (a reply step on `hint:<id>`).
   hintReplyStep,
+  // Lane C: the act queue, last, so an act drafted this tick is read in the same poll. Only the server's loop gives it `actQueue`.
+  actQueueStep,
 ]
 
 /** Blocks for the cached system prompt. Built once per tick from what does not change from tick to tick. */
@@ -136,5 +140,5 @@ export const collect = <I, B>(builders: readonly ((input: I) => B | null)[], inp
  */
 export type SearchSource = (query: string) => Promise<{ results: SearchResult[]; searches: number; usage: Usage }>
 
-/** An act adapter (spec v5 4.1). Lane C's `Adapter` type replaces this alias when it lands. */
-export type AdapterSeam = unknown
+/** An act adapter (spec v5 4.1): lane C's `Adapter` (`acts/adapter.ts`). */
+export type AdapterSeam = Adapter
