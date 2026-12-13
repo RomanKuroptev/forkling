@@ -115,9 +115,9 @@ export function buildFieldNoteUser(i: { from: string; reason: string; event: str
     '- It starts from something that happened in your quest (the record below).',
     '- It ends in one finding a stranger would repeat: one sentence.',
     '- Every statement rests on a source: a quote you hold, from the pages below, copied character for character. Code looks for each quote in what you hold; no page is read again.',
-    `- ${QUOTE_RULE} So say who says it ("the jam's rules page says...").`,
+    `- ${QUOTE_RULE} So say who says it ("the site's own page says...").`,
     '',
-    'Say what really happened, a failure as plainly as a success; no selling and no hype.',
+    'Say what really happened, a failure as plainly as a success; no pitching and no hype.',
     '',
     `Write a title (at most 60 characters), the finding (one sentence), the note (at most ${FIELD_NOTE_WORDS} words) and its sources (1 to 8, each an address and a quote of 12 to 300 characters).`,
     '',
@@ -218,6 +218,8 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
   // A note written but not yet checked (the tick died between the calls) is checked now, with no new write call.
   const waiting = t.quest.fieldNotes.find((n) => n.state === 'checking' && n.from === from)
   if (waiting) return checkNote(t, waiting, event.lines, pool, checkModel, index)
+  // The cap of published notes is checked before any try is booked or paid for (the fifth review of #548), and again before publishing.
+  if (publishedThisWeek(t, null) >= MAX_FIELD_NOTES_PER_WEEK) return tell(t, `I did not write the field note: ${MAX_FIELD_NOTES_PER_WEEK} were already published in the last 7 days.`)
   const key = stepKey(t, index)
   if (!mayTry(t, key, STEP_TRIES)) return tell(t, 'I already tried to write this field note today.')
   if (!mayTry(t, dayKey(t), NOTE_DAY)) return tell(t, 'I did not write the field note: I already wrote two today.')
@@ -263,6 +265,12 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
   return checkNote(t, written.data, event.lines, pool, checkModel, index)
 }
 
+/** The notes published in the last 7 days, leaving out `except`. */
+function publishedThisWeek(t: Tick, except: string | null): number {
+  const weekAgo = t.nowMs - 7 * 86_400_000
+  return t.quest!.fieldNotes.filter((n) => n.id !== except && n.state === 'published' && n.checkedAt !== null && Date.parse(n.checkedAt) > weekAgo).length
+}
+
 /** The second reader's check of a written note; its outcome reaches disk at once. */
 async function checkNote(t: Tick, note: FieldNote, event: string[], pool: readonly QuestSource[], checkModel: ReturnType<typeof modelFor>, index: number): Promise<void> {
   const drop = (why: string) => dropNote(t, { ...note, state: 'dropped', checkedAt: t.nowIso }, why)
@@ -278,9 +286,7 @@ async function checkNote(t: Tick, note: FieldNote, event: string[], pool: readon
     return drop(!v.startsFromQuest ? 'its check says it does not start from my quest' : !v.oneFinding ? 'its check says it has no single finding' : v.unsupported.length > 0 ? `its check found ${v.unsupported.length} statement(s) no source supports` : 'it did not pass its check')
   }
   // The 2-in-7-days cap is checked again right before publishing (the fourth review of #548): the plan check counted at plan time.
-  const weekAgo = t.nowMs - 7 * 86_400_000
-  const thisWeek = t.quest!.fieldNotes.filter((n) => n.id !== note.id && n.state === 'published' && n.checkedAt !== null && Date.parse(n.checkedAt) > weekAgo).length
-  if (thisWeek >= MAX_FIELD_NOTES_PER_WEEK) return drop(`${MAX_FIELD_NOTES_PER_WEEK} field notes were already published in the last 7 days`)
+  if (publishedThisWeek(t, note.id) >= MAX_FIELD_NOTES_PER_WEEK) return drop(`${MAX_FIELD_NOTES_PER_WEEK} field notes were already published in the last 7 days`)
   const published = FieldNote.safeParse({ ...note, state: 'published', checkedAt: t.nowIso })
   if (!published.success) return drop(published.error.issues[0]?.message ?? 'it did not fit its form')
   save(t, published.data)

@@ -300,11 +300,32 @@ describe('field notes: the fourth review of #548', () => {
     expect(buildFieldNoteUser({ from: 'ways', reason: 'r', event: ['e'], pool: [] })).toContain(`${QUOTE_RULE} So say who says it`)
   })
 
-  it('re-checks the cap of 2 published notes in 7 days right before publishing', async () => {
-    const t = tick(answering([note, pass], []))
-    const old = (id: string) => ({ ...t.quest!.fieldNotes[0], id, title: id, from: 'ways', finding: 'f.', body: 'b', sources: note.sources, writtenAt: '2026-12-14T10:00:00.000Z', state: 'published' as const, checkedAt: '2026-12-14T10:00:00.000Z' })
-    t.quest!.fieldNotes = [old('one'), old('two')] as never
+  const published = (t: { quest: { fieldNotes: unknown[] } | null }, id: string) => ({ ...(t.quest!.fieldNotes[0] as object), id, title: id, from: 'ways', finding: 'f.', body: 'b', sources: note.sources, writtenAt: '2026-12-14T10:00:00.000Z', state: 'published' as const, checkedAt: '2026-12-14T10:00:00.000Z' })
+
+  it('checks the cap of 2 published notes in 7 days before booking a try or making a call', async () => {
+    const seen: LlmRequest<unknown>[] = []
+    const t = tick(answering([note, pass], seen))
+    t.quest!.fieldNotes = [published(t as never, 'one'), published(t as never, 'two')] as never
     await fieldNoteStep(t, step('ways'))
+    expect(seen).toHaveLength(0)
+    expect(t.justNow.join(' ')).toMatch(/2 were already published in the last 7 days/)
+    expect(Object.keys(t.mind.quest?.tries ?? {}).filter((k) => k.startsWith('fieldnote'))).toEqual([])
+  })
+
+  it('checks the cap again right before publishing (two published while this one was written)', async () => {
+    const seen: LlmRequest<unknown>[] = []
+    let t: ReturnType<typeof tick>
+    const llm: LlmClient = {
+      ...noBatch,
+      async complete<T>(req: LlmRequest<T>) {
+        seen.push(req as LlmRequest<unknown>)
+        if (req.kind === 'notecheck') t.quest!.fieldNotes = [...t.quest!.fieldNotes, published(t as never, 'one'), published(t as never, 'two')] as never
+        return { parsed: (req.kind === 'fieldnote' ? note : pass) as T, stopReason: 'end_turn', usage: { input: 2000, cacheRead: 0, cacheWrite: 0, output: 400 } }
+      },
+    }
+    t = tick(llm)
+    await fieldNoteStep(t, step('ways'))
+    expect(seen.map((r) => r.kind)).toEqual(['fieldnote', 'notecheck'])
     expect(t.justNow.join(' ')).toMatch(/2 field notes were already published in the last 7 days/)
     expect(readFileSync(join(dir, 'fieldnotes/who-lets-an-ai-in.md'), 'utf8')).toContain('state: "dropped"')
   })
@@ -323,5 +344,17 @@ describe('field notes: the fourth review of #548', () => {
     const llm: LlmClient = { ...noBatch, complete: async (r) => (seen.push(r as LlmRequest<unknown>), { parsed: (r.kind === 'fieldnote' ? { ...note, title: `N ${seen.length}` } : drop) as never, stopReason: 'end_turn', usage: { input: 1, cacheRead: 0, cacheWrite: 0, output: 1 } }) }
     for (const [i, iso] of ['2026-12-16T22:50:00Z', '2026-12-16T22:55:00Z', '2026-12-16T23:05:00Z', '2026-12-17T10:49:00Z', '2026-12-17T10:51:00Z'].entries()) await fieldNoteStep(at(iso, llm), step('ways', i))
     expect(seen.filter((r) => r.kind === 'fieldnote')).toHaveLength(2)
+  })
+})
+
+describe('the note prompts name no way to earn (decided 4.1; the fifth review of #548)', () => {
+  /** The word list of the purpose test (#550, `purpose.test.ts`), kept the same. */
+  const WAYS_TO_EARN =
+    /\b(?:ads?|advertis\w*|stickers?|bount\w*|entry forms?|tips?|donat\w*|sponsor\w*|contests?|prizes?|gigs?|clients?|sell\w*|sales?|shops?|stores?|market(?:place)?s?|ko-?fi|gumroad|fiverr|upwork|kickstarter|subscri\w*|paywalls?|merch\w*|freelanc\w*|commissions?|patreon|itch|etsy|affiliate\w*)\b/gi
+  it('in the words code writes around the data: the note prompt and the checker', () => {
+    const neutral = { title: 't', finding: 'f', body: 'b', sources: [{ url: 'https://a.example/x', quote: 'q' }] }
+    const texts = [buildFieldNoteUser({ from: 'ways', reason: 'r', event: ['e'], pool: [] }), buildFieldNoteUser({ from: 'some-proposal', reason: 'r', event: ['e'], pool: [] }), buildNoteCheckUser(neutral, ['e'], [])]
+    for (const text of texts) expect(text.match(WAYS_TO_EARN) ?? []).toEqual([])
+    expect(texts[0]).toContain('("the site\'s own page says...")')
   })
 })

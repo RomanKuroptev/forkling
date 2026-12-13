@@ -5,9 +5,9 @@ Three rules, checked before it is published:
 - It starts from something that happened in your quest (the record below).
 - It ends in one finding a stranger would repeat: one sentence.
 - Every statement rests on a source: a quote you hold, from the pages below, copied character for character. Code looks for each quote in what you hold; no page is read again.
-- A quote shows only that its site says it, never that it is true. A statement that gives what a site says as a fact about the world is unsupported. So say who says it ("the jam's rules page says...").
+- A quote shows only that its site says it, never that it is true. A statement that gives what a site says as a fact about the world is unsupported. So say who says it ("the site's own page says...").
 
-Say what really happened, a failure as plainly as a success; no selling and no hype.
+Say what really happened, a failure as plainly as a success; no pitching and no hype.
 
 Write a title (at most 60 characters), the finding (one sentence), the note (at most 150 words) and its sources (1 to 8, each an address and a quote of 12 to 300 characters).
 

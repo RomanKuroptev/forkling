@@ -54,14 +54,17 @@ const RANGE_CAME_BEFORE = /\p{N} *- *$/u
  */
 export function cutsNumber(text: string, at: number, q: string): { start: boolean; end: boolean } {
   const endsInDigit = DIGIT.test(q.at(-1)!)
-  const startsWithNumber = DIGIT.test(q[0]!) || (/[.,]/.test(q[0]!) && DIGIT.test(q[1] ?? ''))
+  // A quote that starts with a separator and a digit (",000 a year") starts inside a number when a digit comes right before it.
+  const startsWithNumber = DIGIT.test(q[0]!) || (/[.,']/.test(q[0]!) && DIGIT.test(q[1] ?? ''))
   const startsWithAmount = startsWithNumber || (/\p{Sc}/u.test(q[0]!) && DIGIT.test(q[1] ?? ''))
   const rest = text.slice(at + q.length, at + q.length + 20)
   const head = text.slice(Math.max(0, at - 20), at)
   return {
     start: (startsWithNumber && NUMBER_CAME_BEFORE.test(head)) || (startsWithAmount && RANGE_CAME_BEFORE.test(head)),
     // A number is never cut short: "$0" is not "$0.50", "5" not "5 000 kr", "5k" or "5 million", "1" not "1%".
-    end: endsInDigit && (NUMBER_GOES_ON.test(rest) || (!q.includes('%') && /^ *%/.test(rest))),
+    // A quote that ends on a separator after a digit ("$5," from "$5,000", "$5." from "$5.000") cuts the number when a digit follows on
+    // the page (the fifth review of #548); a real sentence end ("costs $5. Then") does not.
+    end: (endsInDigit && (NUMBER_GOES_ON.test(rest) || (!q.includes('%') && /^ *%/.test(rest)))) || (/\p{N}[.,']$/u.test(q) && /^\p{N}/u.test(rest)),
   }
 }
 
@@ -88,6 +91,8 @@ export function quoteOnPage(quote: string, page: string): boolean {
 const AMOUNT_CHAR = /[\p{N}\p{Sc}%]/u
 /** A scale word or abbreviation standing alone ("thousand", "millions", "5k" ends in "k" after a digit, "mkr"). */
 const SCALE_WORD = new RegExp(`^(?:${SCALE_WORDS}|${SCALE_ABBREVIATIONS})$`, 'iu')
+/** A line that ends in a number with a short scale written onto it or after it ("5k", "$5m", "5 mkr."). */
+const SHORT_SCALE_END = new RegExp(`\\p{N} ?${SCALE_ABBREVIATIONS}[.,;:!?)]*$`, 'iu')
 
 /**
  * Whether `quote` is in a line Merge holds (a souvenir's words, a quote it read), as `quoteOnPage` says, with one more rule (the
@@ -100,9 +105,15 @@ export function quoteInHeldLine(quote: string, line: string): boolean {
   if (q === null) return false
   const text = normalizeForMatch(line)
   const words = text.split(' ')
-  const unsafeStart = AMOUNT_CHAR.test(text[0] ?? '') || SCALE_WORD.test(words[0] ?? '')
-  const unsafeEnd = AMOUNT_CHAR.test(text.at(-1) ?? '') || SCALE_WORD.test((words.at(-1) ?? '').replace(/[.,;:!?)]+$/, ''))
-  return boundedIndex(text, q, (at) => !(at === 0 && unsafeStart) && !(at + q.length === text.length && unsafeEnd)) >= 0
+  // An edge that is a separator next to a digit ("$5," or ",000") may be the middle of a number too (the fifth review of #548), and so
+  // may a number with a short scale ("5k", "$5m", "5 mkr").
+  const unsafeStart = /^[.,']\p{N}/u.test(text) || AMOUNT_CHAR.test(text[0] ?? '') || SCALE_WORD.test(words[0] ?? '')
+  const unsafeEnd =
+    /\p{N}[.,']$/u.test(text) || SHORT_SCALE_END.test(text) || AMOUNT_CHAR.test(text.at(-1) ?? '') || SCALE_WORD.test((words.at(-1) ?? '').replace(/[.,;:!?)]+$/, ''))
+  // The edge is the line's first or last word: punctuation around it ("$5," or ",000") does not move a match off the edge.
+  const lead = /^[.,'("]*/.exec(text)![0].length
+  const trail = /[.,;:!?)'"]*$/.exec(text)![0].length
+  return boundedIndex(text, q, (at) => !(at <= lead && unsafeStart) && !(at + q.length >= text.length - trail && unsafeEnd)) >= 0
 }
 
 /**
