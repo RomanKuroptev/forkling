@@ -157,7 +157,8 @@ export function createTick(dir: string, deps: TickDeps): Tick {
 
     notebook: [],
     trips: mind.trips?.date === today ? mind.trips : { date: today, reads: 0, trips: 0, looks: 0, starts: [] },
-    fetcher: deps.web ? createFetcher({ ...deps.web, paused: mind.pausedHosts }) : null,
+    // The open web only while this tick's config has v5 on, with this tick's blocklist; otherwise exactly the allowlist fetcher.
+    fetcher: deps.web ? createFetcher({ ...deps.web, ...(deps.openWeb && v5On ? { open: { ...deps.openWeb, blocklist: mindConfig.config.blocklist } } : {}), paused: mind.pausedHosts }) : null,
     wander: readWanderState(dir, today),
     sources: w.sources,
     pendingTrip: null,
