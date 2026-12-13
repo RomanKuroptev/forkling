@@ -18,7 +18,7 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 5. The budget journal: no paid call is lost when a tick throws | `claude/v5-C-journal` | #560 | merged (second check passed) |
 | 5b. The journal follow-up: a lost append heals by itself, no append after a failed one, a torn config | `claude/v5-C-journal2` | #563 | merged |
 | 6. Temporary files are never committed to a world | `claude/v5-C-tmp-ignore` | #566 | merged |
-| 7. The budget journal and the money wired into the tick (taken over from lane B's parked `claude/v5-B-journal`) | `claude/v5-C-journal-wiring` | (this PR) | draft, waiting for the safety check |
+| 7. The budget journal and the money wired into the tick (taken over from lane B's parked `claude/v5-B-journal`) | `claude/v5-C-journal-wiring` | #571 | draft, waiting for the safety check |
 
 ## The Opus price (decided 9.2)
 
