@@ -5,13 +5,13 @@ import { clampText } from '../decision.ts'
 import { claimsHuman } from '../honesty.ts'
 import type { Tick } from '../tick/context.ts'
 import { readProposalCheck } from '../world.ts'
-import { quoteOnPage } from './match.ts'
+import { quoteInHeldLine, quoteOnPage } from './match.ts'
 import { buildProposeUser, buildScoutUser } from './prompts.ts'
 import { knownAddress, questSources, type QuestSource } from './sources.ts'
 import { mapDue, latestTrialEnd, romanCommented } from './state.ts'
 import { updateProposal, updateProposalNow } from './steps.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
-import { clearTry, mayTry, recordQuestTry, useFetch, type TryRule } from './quest-mind.ts'
+import { clearQuestTry, mayTry, recordQuestTry, useFetch, type TryRule } from './quest-mind.ts'
 import { V5_PATHS } from '../world.ts'
 
 /** What the propose call answers (structured output). Plain strings, checked again by `Proposal` before anything is written. */
@@ -134,7 +134,9 @@ export async function mapFrom(out: ScoutOutput, at: string, sources: readonly Qu
     const quote = w.allowsAi.trim().slice(0, 300)
     let found: boolean | null = false
     if (quote) {
-      const local = sources.find((s) => knownAddress([s], w.url))?.lines.some((l) => quoteOnPage(quote, l))
+      // Only a page's own words count: a search result's snippet never makes a quote "found", for the map, for Roman or for a note
+      // (the fourth review of #548); without a page's own line, the page is read.
+      const local = sources.find((s) => s.from !== 'search' && knownAddress([s], w.url))?.lines.some((l) => quoteInHeldLine(quote, l))
       if (local) found = true
       else {
         const page = readPage ? await readPage(w.url) : null
@@ -253,7 +255,7 @@ async function propose(t: Tick, step: PlanStep, index: number, known: Proposal |
   const result = await t.ask('propose', modelFor('propose', t.budget, t.credits), user, ProposeOutput, PROPOSE_MAX_TOKENS)
   if (!result) return
   const out = ProposeOutput.safeParse(result.parsed)
-  if (out.success) clearTry(t, 'propose')
+  if (out.success) clearQuestTry(t, 'propose')
   if (!out.success) {
     t.notes.push(`propose: no usable answer (stopped: ${result.stopReason ?? 'unknown'})`)
     return
@@ -286,7 +288,7 @@ async function scout(t: Tick, step: PlanStep, index: number): Promise<void> {
   const result = await t.ask('scout', modelFor('scout', t.budget, t.credits), user, ScoutOutput, SCOUT_MAX_TOKENS)
   if (!result) return
   const out = ScoutOutput.safeParse(result.parsed)
-  if (out.success) clearTry(t, 'scout')
+  if (out.success) clearQuestTry(t, 'scout')
   if (!out.success) {
     t.notes.push(`scout: no usable answer (stopped: ${result.stopReason ?? 'unknown'})`)
     return

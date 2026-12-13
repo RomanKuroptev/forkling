@@ -123,6 +123,13 @@ export function writeQuestNow(t: Pick<Tick, 'mind' | 'dir' | 'deps' | 'config'>)
   }
 }
 
+/** `clearTry`, written to disk at once through `writeQuestNow` (quest only), so a usable answer is never followed by a wait after a crash. */
+export function clearQuestTry(t: Pick<Tick, 'mind' | 'dir' | 'deps' | 'config'>, key: string): void {
+  if (!questMind(t).tries[key]) return
+  clearTry(t, key)
+  writeQuestNow(t)
+}
+
 /** Ends a round of tries under `key`: its total starts again, but the day's count and the wait stay, so a revision buys no extra try. */
 export function endRound(t: Pick<Tick, 'mind'>, key: string): void {
   const tr = questMind(t).tries[key]
