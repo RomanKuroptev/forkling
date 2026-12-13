@@ -360,8 +360,15 @@ async function readAnswer(t: Tick, issues: IssueClient, p: Proposal): Promise<vo
   const ownerNo = isRunningTrial(p.state) ? null : (ownerLabels(issue).find((l) => l.name === 'no') ?? null)
   // A close by the owner decides first: it is newer than any yes it does not yield to (closedAsNo).
   if (closedAsNo(t, next, issue)) return
+  // In review, a `dropped` set before the review was posted still counts (the fourth review of #547); a `kept` newer than it still wins.
   const label =
-    p.state === 'waiting' || p.state === 'review' ? answerLabel(issue, p.state, since) : p.state === 'trial' || p.state === 'kept' ? droppedDuringTrial(issue, p) : ownerNo && { name: ownerNo.name, at: ownerNo.at }
+    p.state === 'review'
+      ? (droppedDuringTrial(issue, p) ?? answerLabel(issue, p.state, since))
+      : p.state === 'waiting'
+        ? answerLabel(issue, p.state, since)
+        : p.state === 'trial' || p.state === 'kept'
+          ? droppedDuringTrial(issue, p)
+          : ownerNo && { name: ownerNo.name, at: ownerNo.at }
   // A failed notice is a note: it never makes the issue unread.
   if (!label) await lateYes(t, issues, p, issue).catch((e: unknown) => t.notes.push(`issues: could not tell Roman on #${issue.number} that his yes came late: ${clampText(e instanceof Error ? e.message : String(e), 120)}`))
   if (label) {
