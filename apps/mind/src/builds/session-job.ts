@@ -4,7 +4,7 @@ import { join, relative } from 'node:path'
 import { BudgetLedger, Forkling, Goals, SessionJob, type BudgetCall } from '@forkling/schema'
 import { isAsleepAt } from '@forkling/sim'
 import type { BuildHandler } from '../build-worker.ts'
-import { guardLedger, monthOf, readBudgetNow, recordCall, sessionPoints } from '../budget.ts'
+import { guardLedger, journalSessionCall, monthOf, readBudgetNow, recordCall, sessionPoints } from '../budget.ts'
 import { readMoney } from '../credits.ts'
 import { clampText } from '../decision.ts'
 import { DEFAULT_SEED } from '../seed.ts'
@@ -149,7 +149,14 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       const config = readMindConfig(world).config
       v5 = config.v5.on
       const month = monthOf(o.timezone, o.now())
-      const ledger = () => calls.reduce(recordCall, ledgerOnDisk(world, month, o.timezone))
+      // A call journalled as it was booked (v5) is in the ledger on disk already, folded from the journal: only the others are added.
+      const ledger = () => calls.filter((c) => c.job === undefined).reduce((l, c) => recordCall(l, c), ledgerOnDisk(world, month, o.timezone))
+      // Under v5 each paid call of the session (its turns, the plan, the review) goes to the budget journal the moment it is booked, so
+      // a crash mid-session loses nothing; marked with the job's id, it is not booked again when the result is settled.
+      const book = (call: BudgetCall) => {
+        const marked = { ...call, job: req.id }
+        calls.push(v5 && journalSessionCall(world, marked) ? marked : call)
+      }
       // Plan, build, review (spec v5 6.3): for the big work and for a trial's project.
       const projDir = join(scratch, PROJECTS_DIR, project.id)
       planDir = projDir
@@ -157,7 +164,7 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       planProject = found ? project.id : null
       const matters = v5 && mattersProject(project, bigWorkOf(world))
       // The night rule (decided 8.9): no plan or review call while Merge is in bed.
-      const calling = { dir: projDir, model: o.model, ledger, money: readMoney(world), book: (call: BudgetCall) => calls.push(call), now: o.now, asleep: () => asleepAt(world, o.now()) }
+      const calling = { dir: projDir, model: o.model, ledger, money: readMoney(world), book, now: o.now, asleep: () => asleepAt(world, o.now()) }
       // Under v5 the allowance is read now, at pickup: a job that waited for the morning has the day's count, not the one it was written with.
       const startPoints = v5 ? pointsAtPickup(world, req.pointsInHand) : req.pointsInHand
       let points = startPoints
@@ -182,7 +189,7 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         sandbox: o.sandbox,
         requireSandbox: o.requireSandbox,
         ledger,
-        book: (call) => calls.push(call),
+        book,
         pointsInHand: points,
         now: o.now,
         ...(v5 ? { asleep: () => asleepAt(world, o.now()) } : {}),

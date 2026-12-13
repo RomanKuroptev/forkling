@@ -76,8 +76,8 @@ describe('a fold across a month end', () => {
   it('books each call in its own month and keeps history right after a crash on 31 December', () => {
     writeFileSync(budgetPath(dir), JSON.stringify(BudgetLedger.parse({ month: '2026-12', capUsd: 15, spentUsd: 4, calls: [], journalN: 7 }), null, 2) + '\n')
     let budget = readStored(dir, '2026-12')
-    budget = recordJournaled(budget, callAt('2026-12-31T22:30:00.000Z', 0.5), { dir }) // 23:30 in Stockholm
-    budget = recordJournaled(budget, callAt('2026-12-31T23:10:00.000Z', 0.25), { dir }) // 00:10 on 1 January
+    budget = recordJournaled(budget, callAt('2026-12-31T22:30:00.000Z', 0.5), { dir, timezone: tz }) // 23:30 in Stockholm
+    budget = recordJournaled(budget, callAt('2026-12-31T23:10:00.000Z', 0.25), { dir, timezone: tz }) // 00:10 on 1 January
     // the tick throws here: nothing is written
 
     const { stored, folded } = readWorldBudget(dir, '2027-01')
@@ -147,7 +147,7 @@ function simulate(seed: number, ticks: number, faults = false) {
             disk.fullOnce = true
             faultsHit++
           }
-          budget = recordJournaled(budget, call, { dir: d })
+          budget = recordJournaled(budget, call, { dir: d, timezone: tz })
           add(monthOf(tz, Date.parse(call.at)), call.usd)
           if (budget.journalProblem) {
             // the append failed; canSpend now says no to every other call in this tick

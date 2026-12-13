@@ -72,7 +72,7 @@ describe('the budget journal in the real tick', () => {
     setV5(true)
     const start = tickAt('2026-12-16T13:00:00Z').budget.spentUsd
     const t = tickAt('2026-12-16T13:00:00Z')
-    expect(t.budgetJournal).toEqual({ dir })
+    expect(t.budgetJournal).toEqual({ dir, timezone: t.forkling.timezone })
     expect(await paidCall(t)).not.toBeNull()
     expect(t.budget.spentUsd).toBeCloseTo(start + CALL_USD, 10)
     // The line is on disk before anything else happens.

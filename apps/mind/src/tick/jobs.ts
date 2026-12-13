@@ -54,7 +54,8 @@ export function settleJobs(t: Tick): void {
   if (fresh.length === 0) return
   for (const r of fresh) {
     for (const call of r.calls) {
-      t.budget = recordCall(t.budget, call)
+      // A session's call journalled as it was booked (v5) is already in the ledger, folded from the journal: it is not booked again.
+      if (call.job !== r.id) t.budget = recordCall(t.budget, call)
       t.calls.push(call)
     }
     // An expand is applied here, by the loop, which is the one writer of `places/`; a work arrives as a pull request.

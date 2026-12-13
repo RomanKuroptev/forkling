@@ -166,8 +166,76 @@ export function canSpend(ledger: BudgetLedger, estimateUsd: number, money: Money
   return ledger.spentUsd + estimateUsd <= effectiveCapUsd(ledger, money) + 1e-9
 }
 
-/** Where a v5 engine appends each paid call the moment it is booked (lane C's budget journal). */
-export type BudgetJournal = { dir: string }
+/** Where a v5 engine appends each paid call the moment it is booked (lane C's budget journal), and the zone its months are in. */
+export type BudgetJournal = { dir: string; timezone: string }
+
+/**
+ * Two bookers append to one journal in one process: the tick (`recordJournaled`) and a build session in the build worker
+ * (`journalSessionCall`). Every append is synchronous, so none can interleave with another, and each takes the number after the
+ * last one on the file (the tick folds the session's lines into its ledger first). The one way a number can be taken and not be on
+ * the file is an append that failed: its number is kept here, per world folder, and until a budget.json that counts it is on disk
+ * (`pruneBudgetJournal`) nobody appends, so a line never follows a lost one. The call itself is still booked by whoever made it:
+ * the tick in its ledger, a session at `settleJobs` (its call has no `job` then).
+ */
+const failedAppend = new Map<string, number>()
+
+/** For tests: forget the failed appends this process saw. */
+export const resetJournalWriters = (): void => failedAppend.clear()
+
+/**
+ * The tick's ledger brought up to the journal on disk: the lines another booker (a build session) appended since are folded in, in
+ * order. After an append that failed, its number is passed (the ledger's journalN moves to it, so it is never taken again) and the
+ * ledger is `unwritable`, so the guard allows no further call this tick; a line the failed append may still have left is not folded
+ * (its call is booked by whoever made it). A ledger with a journal problem is returned as it is.
+ */
+export function catchUpJournal(journal: BudgetJournal, ledger: BudgetLedger): BudgetLedger {
+  if (ledger.journalProblem) return ledger
+  let failed = failedAppend.get(journal.dir)
+  // A ledger without a problem whose journalN has passed the failed number was read from a budget.json that counts it.
+  if (failed !== undefined && (ledger.journalN ?? 0) >= failed) {
+    failedAppend.delete(journal.dir)
+    failed = undefined
+  }
+  const folded = foldBudgetJournal(journal.dir, ledger, journal.timezone, failed === undefined ? undefined : failed - 1)
+  if (failed === undefined || folded.journalProblem) return folded
+  return { ...folded, journalN: Math.max(folded.journalN ?? 0, failed), journalProblem: 'unwritable' }
+}
+
+/**
+ * A build session's paid call (v5 only), appended to the budget journal the moment it is booked, so a crash mid-session loses
+ * nothing: the next tick folds it in. True when the line is on disk; the session then marks the call with its job id, and
+ * `settleJobs` does not book it again. False when it was not appended (an append that failed in this process and is not yet
+ * counted, a budget.json or journal that cannot be trusted): the call is then booked at settle, as before.
+ */
+export function journalSessionCall(dir: string, call: BudgetCall): boolean {
+  let diskN = 0
+  const budgetPath = join(dir, 'brain/budget.json')
+  if (existsSync(budgetPath)) {
+    try {
+      const parsed = BudgetLedger.safeParse(JSON.parse(readFileSync(budgetPath, 'utf8')))
+      if (!parsed.success || parsed.data.journalProblem) return false
+      diskN = parsed.data.journalN ?? 0
+    } catch {
+      return false
+    }
+  }
+  const failed = failedAppend.get(dir)
+  if (failed !== undefined) {
+    // Appends go on only once a budget.json on disk counts the failed number.
+    if (diskN < failed) return false
+    failedAppend.delete(dir)
+  }
+  const { entries, problem } = readBudgetJournal(dir, diskN)
+  if (problem) return false
+  const n = (entries.at(-1)?.n ?? diskN) + 1
+  try {
+    appendJournalLine(dir, JSON.stringify({ n, call }))
+    return true
+  } catch {
+    failedAppend.set(dir, n)
+    return false
+  }
+}
 
 /**
  * Books one call as `recordCall` does. With a journal (v5 only), the call is also appended to `brain/budget-journal.jsonl` as
@@ -177,14 +245,18 @@ export type BudgetJournal = { dir: string }
  * call is booked as `recordCall` does and nothing is appended, so a line never follows a lost one. A separate name from `recordCall` on purpose: `calls.reduce(recordCall, …)` passes an index as a third argument.
  */
 export function recordJournaled(ledger: BudgetLedger, call: BudgetCall, journal: BudgetJournal | null): BudgetLedger {
-  const booked = recordCall(ledger, call)
   // Once the journal has a problem, later calls are booked in memory only: an append after a failed one would leave a gap.
-  if (!journal || ledger.journalProblem) return booked
-  const n = (ledger.journalN ?? 0) + 1
+  if (!journal || ledger.journalProblem) return recordCall(ledger, call)
+  // A build session's lines appended since are folded in first, so this line's number follows them (the two bookers above).
+  const caught = catchUpJournal(journal, ledger)
+  const booked = recordCall(caught, call)
+  if (caught.journalProblem) return booked
+  const n = (caught.journalN ?? 0) + 1
   try {
     appendJournalLine(journal.dir, JSON.stringify({ n, call }))
     return { ...booked, journalN: n }
   } catch {
+    failedAppend.set(journal.dir, n)
     return { ...booked, journalN: n, journalProblem: 'unwritable' }
   }
 }
@@ -322,12 +394,14 @@ export function readBudgetJournal(dir: string, journalN = 0): { entries: Journal
  * `journalN` past it, and sets `journalProblem`, which makes `canSpend` say no. Folds whenever the file exists, whatever the
  * config says (with v5 off it never exists). Reads only; never writes.
  */
-export function foldBudgetJournal(dir: string, ledger: BudgetLedger, timezone: string): BudgetLedger {
+export function foldBudgetJournal(dir: string, ledger: BudgetLedger, timezone: string, upTo?: number): BudgetLedger {
   const { journalProblem: _old, ...rest } = ledger
   let out: BudgetLedger = rest
   if (!existsSync(join(dir, BUDGET_JOURNAL))) return ledger.journalProblem === undefined ? ledger : out
   const { entries, problem } = readBudgetJournal(dir, ledger.journalN ?? 0)
+  // `upTo` (catchUpJournal): entries above it are left alone, as an append that failed may have left one.
   for (const { n, call } of entries) {
+    if (upTo !== undefined && n > upTo) break
     const month = monthOf(timezone, Date.parse(call.at))
     if (month > out.month) out = rollLedger(out, month)
     // An entry of an earlier month is booked in the ledger's month: the money was spent, and the closed month cannot take it now
@@ -358,6 +432,9 @@ export function pruneBudgetJournal(dir: string): void {
     return
   }
   if (journalN === undefined) return
+  // A failed append is counted once a budget.json that passes its number is on disk: appends may go on after it.
+  const failed = failedAppend.get(dir)
+  if (failed !== undefined && journalN >= failed) failedAppend.delete(dir)
   // Lines missing above what budget.json counts: leave the journal as it is, for Roman to look at (the fold has stopped the guard).
   const { entries: keep, problem } = readBudgetJournal(dir, journalN)
   if (problem === 'unreadable') return
