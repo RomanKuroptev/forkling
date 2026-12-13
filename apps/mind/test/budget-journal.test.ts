@@ -88,6 +88,17 @@ describe('recordJournaled with a journal (v5)', () => {
     expect(readBudgetJournal(dir).problem).toBeUndefined()
   })
 
+  it('once the ledger has a journal problem, later calls are booked in memory only and nothing is appended', () => {
+    writeFileSync(journalPath(), line(1, call(0.1)))
+    for (const journalProblem of ['unwritable', 'unreadable', 'too long'] as const) {
+      const l = recordJournaled(ledger({ journalN: 2, journalProblem }), call(0.3), { dir })
+      expect(l.spentUsd).toBe(0.3)
+      expect(l.journalN).toBe(2)
+      expect(l.journalProblem).toBe(journalProblem)
+    }
+    expect(journalText()).toBe(line(1, call(0.1)))
+  })
+
   it('when the line cannot be written, the call is still booked and the guard stops', () => {
     mkdirSync(journalPath()) // a folder where the file should be: the append fails
     const l = recordJournaled(ledger(), call(0.3), { dir })
@@ -123,8 +134,7 @@ describe('foldBudgetJournal', () => {
       ['a gap', [1, 3], 0, 1],
       ['a repeat', [1, 2, 2, 3], 0, 2],
       ['out of order', [1, 3, 2], 0, 1],
-      ['a repeat inside what budget.json already counts', [1, 1, 2], 2, 2],
-      ['out of order inside what budget.json already counts', [2, 1, 3], 3, 3],
+      ['a counted number after an uncounted one', [3, 2], 2, 3],
       ['lines missing before the first', [3, 4], 1, 1],
     ]
     for (const [name, ns, journalN, upTo] of cases) {
@@ -145,6 +155,26 @@ describe('foldBudgetJournal', () => {
       expect(l.journalProblem).toBeUndefined()
       expect(l.spentUsd).toBe(0.6)
       expect(l.journalN).toBe(6)
+    })
+
+    it('gaps, repeats and disorder at or below journalN are ignored: those calls are in budget.json already', () => {
+      writeFileSync(journalPath(), line(2, call(2)) + line(1, call(1)) + line(1, call(1)) + line(4, call(4)) + line(6, call(6)) + line(7, call(0.7)))
+      const l = foldBudgetJournal(dir, ledger({ journalN: 6, spentUsd: 13 }), tz)
+      expect(l.journalProblem).toBeUndefined()
+      expect(l.spentUsd).toBe(13.7)
+      expect(l.journalN).toBe(7)
+    })
+
+    it('a lost append heals by itself: 1..k then k+2 with budget.json at k+2 (the failed call k+1 was booked and written)', () => {
+      // An append failed at 3 (unwritable, booked in memory), then 4 was appended, budget.json was written at 4 with all
+      // four calls, and the prune never ran.
+      writeLedger(ledger({ journalN: 4, spentUsd: 10 }))
+      writeFileSync(journalPath(), line(1, call(1)) + line(2, call(2)) + line(4, call(4)))
+      const l = foldBudgetJournal(dir, ledger({ journalN: 4, spentUsd: 10 }), tz)
+      expect(l.journalProblem).toBeUndefined()
+      expect(l.spentUsd).toBe(10)
+      pruneBudgetJournal(dir)
+      expect(existsSync(journalPath())).toBe(false)
     })
 
     it('the prune leaves a journal with missing lines as it is', () => {
@@ -321,6 +351,20 @@ describe('readBudgetNow (the guards outside a tick)', () => {
     v5On()
     writeFileSync(join(dir, 'brain/budget.json'), JSON.stringify({ month: 'soon' }))
     expect(readBudgetNow(dir, '2026-12', tz).journalProblem).toBe('unreadable')
+  })
+
+  it('a torn budget.json with a mind/config.json that does not parse stops the guard, even with no journal', () => {
+    writeFileSync(join(dir, 'brain/budget.json'), '{"month": "2026-12", "spe')
+    writeFileSync(join(dir, 'mind/config.json'), '{"v5": {"on": tr')
+    expect(readBudgetNow(dir, '2026-12', tz).journalProblem).toBe('unreadable')
+    writeFileSync(join(dir, 'mind/config.json'), JSON.stringify({ v5: { on: 'yes' } }))
+    expect(readBudgetNow(dir, '2026-12', tz).journalProblem).toBe('unreadable')
+  })
+
+  it('a torn budget.json with a config that reads and has v5 off is an empty month, as before', () => {
+    writeFileSync(join(dir, 'brain/budget.json'), '{')
+    writeFileSync(join(dir, 'mind/config.json'), JSON.stringify({ v5: { on: false } }))
+    expect(readBudgetNow(dir, '2026-12', tz)).toEqual(BudgetLedger.parse({ month: '2026-12' }))
   })
 
   it('a torn budget.json with a journal file there stops the guard, whatever the config says', () => {
