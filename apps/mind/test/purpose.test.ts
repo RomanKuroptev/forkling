@@ -4,15 +4,20 @@ import { PURPOSE_LINES } from '../src/prompts/system.ts'
 import { closedBlock, CLOSED_LINES, powerLine, powersBlock } from '../src/proposals/purpose.ts'
 import { CLOSED_FOR_NOW_FOR_MERGE } from '../src/proposals/rules.ts'
 import { DEFAULT_SEED } from '../src/seed.ts'
+import { Hint, Proposal } from '@forkling/schema'
+import { describeV5Blocks } from '../src/prompts/user.ts'
+import { buildProposeUser, buildScoutUser } from '../src/proposals/prompts.ts'
+import { buildReviewUser } from '../src/proposals/check.ts'
+import { buildTrialReviewUser } from '../src/proposals/trials.ts'
+import { buildFieldNoteUser, buildNoteCheckUser } from '../src/proposals/fieldnotes.ts'
+import { buildHintReplyUser, hintsBlock } from '../src/proposals/hints.ts'
 import type { TickDeps } from '../src/tick/context.ts'
 import { sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-/** Words that would name a way to earn (decided 4.1; the review of #550). */
-const WAYS_TO_EARN =
-  /\b(?:ads?|advertis\w*|stickers?|bount\w*|entry forms?|tips?|donat\w*|sponsor\w*|contests?|prizes?|gigs?|clients?|sell\w*|sales?|shops?|stores?|market(?:place)?s?|ko-?fi|gumroad|fiverr|upwork|kickstarter|subscri\w*|paywalls?|merch\w*|freelanc\w*|commissions?|patreon|itch|etsy|affiliate\w*)\b/gi
+import { waysToEarnIn } from './ways-to-earn.ts'
 
 const deps = (adapters: string[]) => ({ adapters: Object.fromEntries(adapters.map((a) => [a, {}])) }) as unknown as TickDeps
 
@@ -65,7 +70,7 @@ describe('the purpose in the system prompt (spec v5 4.2, 5, 6.1)', () => {
     ]
     // One known hit, allowed by its exact words only: closed rule 2 forbids 'real-money prediction markets'; it names a closed door, not a way.
     const allowed = ['real-money prediction markets']
-    for (const text of texts) expect(allowed.reduce((s, p) => s.split(p).join(''), text).match(WAYS_TO_EARN) ?? []).toEqual([])
+    for (const text of texts) expect(waysToEarnIn(text, allowed)).toEqual([])
     expect(texts[0]).toContain(allowed[0])
   })
 
@@ -85,4 +90,39 @@ describe('the purpose in the system prompt (spec v5 4.2, 5, 6.1)', () => {
     const blocks = [closedBlock(), powersBlock({ deps: deps(['fake']), dir: sampleWorldDir('day-20') })]
     await expect(buildSystem({ seed: DEFAULT_SEED, build: true, v5: { blocks } })).toMatchFileSnapshot('golden/v5-system.txt')
   })
+})
+
+describe('no v5 prompt names a way to earn (one word list, ways-to-earn.ts)', () => {
+  // Every prompt is built here with neutral data, so a word found is one code wrote, never the fixture's. A hit is reported to Roman,
+  // never quietly reworded; an allowed phrase is an exact, reviewed exception.
+  const neutral = Proposal.parse({
+    id: 'one-idea',
+    title: 'One idea',
+    want: 'I want to try one thing.',
+    need: 'Roman does one thing once.',
+    risk: 'It does not work.',
+    measure: 'A count after 30 days.',
+    facts: [{ claim: 'A page says a thing.', url: 'https://a.example/page', quote: 'a thing the page says', main: true }],
+    state: 'draft',
+    createdAt: '2026-12-10T12:00:00.000Z',
+    history: [{ at: '2026-12-10T12:00:00.000Z', state: 'draft', reason: 'written' }],
+  })
+  const hint = Hint.parse({ id: 11, at: '2026-12-14T19:00:00Z', text: 'A thought.', passedAt: '2026-12-15T08:00:00Z' })
+  const note = { title: 't', finding: 'f', body: 'b', sources: [{ url: 'https://a.example/page', quote: 'a thing the page says' }] }
+  // The second reader of a proposal keeps limit 1 of spec v5 section 5 in full, with its examples (rules.ts: "The second reader keeps
+  // the full words"); it is not Merge. Reported in the review of #550's update; Roman decides.
+  const SECOND_READER_LIMIT_1 = 'a front door (an entry form, a bounty, a sign-up)'
+  const CLOSED_RULE_2 = 'real-money prediction markets'
+  const prompts: [string, string, string[]][] = [
+    ['propose, new', buildProposeUser({ title: 'One idea', reason: 'r', revising: null, sources: [], map: null, powers: [] }), [CLOSED_RULE_2]],
+    ['propose, revision', buildProposeUser({ title: 'one-idea', reason: 'r', revising: { proposal: neutral, why: ['w'], romanSaid: ['s'] }, sources: [], map: null, powers: [] }), [CLOSED_RULE_2]],
+    ['scout', buildScoutUser({ reason: 'r', due: 'first', sources: [], map: null }), [CLOSED_RULE_2]],
+    ['fact check (second reader)', buildReviewUser(neutral, { facts: [{ url: 'https://a.example/page', found: true, readError: null }], excerpts: ['a thing the page says'] }), [SECOND_READER_LIMIT_1, CLOSED_RULE_2]],
+    ['trial review', buildTrialReviewUser(neutral, { days: 30, steps: {}, projects: [], acts: [], money: { earnedUsd: 0, spentUsd: 0 }, roman: [] }), []],
+    ['field note', buildFieldNoteUser({ from: 'ways', reason: 'r', event: ['e'], pool: [] }), []],
+    ['note check', buildNoteCheckUser(note, ['e'], []), []],
+    ['hint reply', buildHintReplyUser(hint, 'r', []), []],
+    ['hints block', describeV5Blocks([hintsBlock({ quest: { hints: [hint] }, thinkKind: 'decide', tz: 'Europe/Stockholm', mind: {} } as never)!]).join('\n'), []],
+  ]
+  for (const [name, text, allowed] of prompts) it(name, () => expect(waysToEarnIn(text, allowed)).toEqual([]))
 })
