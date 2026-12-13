@@ -157,9 +157,11 @@ export function plainFailure(error: unknown): string {
       return 'could not read: the address may not be read'
     case 'address':
       return 'could not read: the address is not a public one'
-    case 'robots':
-      // A robots file over a cap is told as it is: the site did not ask, its file was too big to read safely.
-      return error.message.includes('is too big to read safely') ? 'could not read: its robots file is too big to read safely' : 'could not read: the site asks readers like me not to'
+    case 'robots': {
+      // A robots file over a cap is told as it is, with its host: the site did not ask, its file was too big to read safely.
+      const tooBig = /^the robots file of (\S+) is too big to read safely/.exec(error.message)
+      return tooBig ? `could not read: the robots file of ${tooBig[1]} is too big to read safely` : 'could not read: the site asks readers like me not to'
+    }
     case 'paused':
       return 'could not read: the site asked me to wait'
     case 'timeout':
