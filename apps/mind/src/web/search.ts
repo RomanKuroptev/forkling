@@ -167,6 +167,14 @@ function readDay(dir: string, date: string): SearchDay | null | 'unreadable' {
   }
 }
 
+/** The waits before each new try of the day file's rename when it is busy for a moment: about a third of a second in all. */
+export const RENAME_WAITS_MS: readonly number[] = [20, 40, 80, 160]
+
+/** Waits without leaving the thread: the write is synchronous, and a few milliseconds before a paid call are fine. */
+const pause = (ms: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
 /** Writes the day file whole or not at all (a temporary file, then a rename), after checking it against its schema. */
 function writeDay(dir: string, day: SearchDay): void {
   const checked = SearchDay.parse(day)
@@ -175,13 +183,16 @@ function writeDay(dir: string, day: SearchDay): void {
   const tmp = `${full}.tmp`
   writeFileSync(tmp, `${JSON.stringify(checked, null, 2)}\n`)
   // On Windows a rename over a file another handle (a virus scanner, an indexer) still has open can fail for a moment.
-  for (let tries = 1; ; tries++) {
+  // It is tried again after a short wait; if it still fails the write throws, and the caller makes no search (fails closed).
+  for (let tries = 0; ; tries++) {
     try {
       renameSync(tmp, full)
       return
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
-      if (tries >= 5 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw error
+      const wait = RENAME_WAITS_MS[tries]
+      if (wait === undefined || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw error
+      pause(wait)
     }
   }
 }
