@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { bodyMarker, bodyOf, bodyProblem, createIssueClient, defangPosted, defangTitle, fixedProblem, localMidnight, markedBody, showInvisible } from '../src/issues.ts'
+import { bodyMarker, bodyOf, bodyProblem, createIssueClient, defangPosted, defangTitle, fixedProblem, localMidnight, markedBody, renderedText, showInvisible } from '../src/issues.ts'
 import { FORKLING_MARK, MERGE_WRITES } from '../src/issues-types.ts'
+import { clampText } from '../src/decision.ts'
 
 /**
  * The second safety review of the issue client: a `text` part is plain text, never Markdown; `fixed` parts hold only code's own
@@ -8,7 +9,7 @@ import { FORKLING_MARK, MERGE_WRITES } from '../src/issues-types.ts'
  */
 
 const BS = '\\'
-const ZWJ = '‍'
+const ZWJ = '\u200D'
 /** The body as GitHub renders its text: backslash escapes removed. */
 const rendered = (body: string) => body.replace(/\\([!-/:-@[-`{-~])/g, '$1')
 const handMade = (line: string) => `${MERGE_WRITES}\n\n${line}\n\n${FORKLING_MARK}`
@@ -55,8 +56,9 @@ describe('a text part is plain text', () => {
 
 describe('fixed parts', () => {
   it("post code's own Markdown as given: a heading, a list, lane C's hash line byte for byte", () => {
-    const hash = 'What would be sent has the sha256 `ab12cd34`.'
-    const body = bodyOf([{ fixed: hash }, { fixed: '## What a yes grants\n- email, 30 days' }, { code: '@octocat </details>' }])
+    const hash = 'What would be sent has the sha256 `' + '0123456789abcdef'.repeat(4) + '`.'
+    const body = bodyOf([{ fixed: hash }, { fixed: '## What a yes grants\n- email, 30 days' }, { code: '@octocat </details>' }, { text: 'Then a text part.' }, { fixed: '- after text' }])
+    expect(hash).toMatch(/`[0-9a-f]{64}`/)
     const lines = body.split('\n')
     expect(lines.slice(0, 3)).toEqual([MERGE_WRITES, '', hash])
     expect(body).toContain('## What a yes grants\n- email, 30 days')
@@ -73,7 +75,7 @@ describe('fixed parts', () => {
 })
 
 describe('invisible characters', () => {
-  const hidden = ['\u{E0041}\u{E0042}', '️', '\u{E0100}', 'ㅤ', 'ᅟ', 'ᅠ', 'ﾠ', '͏', '\u0007', '\u001b', '\u0085', '‮', '​', '\r', ' ']
+  const hidden = ['\u{E0041}\u{E0042}', '\uFE0F', '\u{E0100}', '\u3164', '\u115F', '\u1160', '\uFFA0', '\u034F', '\u0007', '\u001b', '\u0085', '\u202E', '\u200B', '\r', '\u2028']
   it.each(hidden)('%j is shown, in text and in code parts', (h) => {
     const shown = showInvisible(`a${h}b`)
     expect(shown).toMatch(/^a(<U\+[0-9A-F]{4,5}>)+b$/)
@@ -161,5 +163,74 @@ describe('v5 off', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('the third check of #554: defence in depth', () => {
+  const ok = bodyOf([{ text: 'Hello.' }], 'proposal:x:1')
+
+  it('refuses a fence whose info string is not exactly text', () => {
+    for (const info of ['', 'js', 'text extra', 'TEXT']) expect(bodyProblem(handMade('```' + info + '\nraw @octocat\n```'))).toMatch(/info string/)
+    expect(bodyProblem(handMade('~~~text\nraw\n~~~'))).toMatch(/info string/)
+    expect(bodyProblem(handMade('```text\nraw @octocat\n```'))).toBeNull()
+  })
+
+  it('refuses anything after the final mark, a second mark or marker, and a body without the prefix line and a blank line', () => {
+    expect(bodyProblem(ok)).toBeNull()
+    expect(bodyProblem(`${ok}\n`)).toMatch(/nothing after/)
+    expect(bodyProblem(`${ok} hi`)).toMatch(/nothing after/)
+    expect(bodyProblem(`${ok}\n<!-- forkling act:y:2 -->`)).toMatch(/nothing after/)
+    expect(bodyProblem(`${MERGE_WRITES}\n\nHello\\.\n\n${FORKLING_MARK}\n\n${FORKLING_MARK}`)).not.toBeNull()
+    expect(bodyProblem(`${MERGE_WRITES}\n\n<!-- forkling act:y:2 -->\n\nHello\\.\n\n${FORKLING_MARK}\n<!-- forkling proposal:x:1 -->`)).toMatch(/more than one/)
+    expect(bodyProblem(`${MERGE_WRITES}\n\n${FORKLING_MARK}\n\nHello\\.\n\n${FORKLING_MARK}`)).toMatch(/more than one/)
+    expect(bodyProblem(`${MERGE_WRITES}\nHello\\.\n\n${FORKLING_MARK}`)).toMatch(/blank line/)
+    expect(bodyProblem(`${MERGE_WRITES} Hello\\.\n\n${FORKLING_MARK}`)).toMatch(/blank line/)
+  })
+
+  it('puts a blank line between a text part and a fixed part below it, and refuses a fixed line starting with --- or ===', () => {
+    const body = bodyOf([{ text: 'Not a heading' }, { fixed: '- a list line' }])
+    expect(body).toContain('Not a heading\n\n- a list line')
+    expect(bodyOf([{ fixed: '### One' }, { fixed: '- two' }])).toContain('### One\n- two')
+    for (const bad of ['---', 'a\n---', '  ---', '----- x']) expect(() => bodyOf([{ text: 'x' }, { fixed: bad }])).toThrow(/---/)
+    // '=' is not a fixed character at all.
+    for (const bad of ['===', '  ===']) expect(() => bodyOf([{ text: 'x' }, { fixed: bad }])).toThrow()
+  })
+
+  it('finds invisible characters inside fixed parts too, and the new ones everywhere', () => {
+    for (const h of ['\u3164', '\u115F', '\u180B', '\u180C', '\u180D', '\u180F', '\uD800']) {
+      expect(fixedProblem(`a${h}b`)).not.toBeNull()
+      expect(showInvisible(`a${h}b`)).not.toContain(h)
+    }
+  })
+
+  it('never splits a surrogate pair when a title is cut', () => {
+    const title = `${'a'.repeat(98)}\u{1F600}\u{1F600}`
+    const cut = clampText(title, 100)
+    expect(cut.length).toBeLessThanOrEqual(100)
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(cut)).toBe(false)
+    expect(defangTitle(cut)).not.toMatch(/<U\+D8/)
+    // Unchanged everywhere else: no cut, a plain cut, and a cut right after a whole pair.
+    expect(clampText('abc', 3)).toBe('abc')
+    expect(clampText('abc def', 5)).toBe('abc…')
+    expect(clampText(`ab\u{1F600}cdef`, 5)).toBe(`ab\u{1F600}…`)
+    expect(cut).toBe(`${'a'.repeat(98)}…`)
+  })
+
+  it('keeps a code part raw and inert: long backtick runs, </details>, <!-- and the mark inside', () => {
+    const inside = ['`````', 'a ```` b', '</details>', '<!-- hidden', FORKLING_MARK, '<!-- forkling act:x:1 -->', '@octocat #12', '~~~'].join('\n')
+    const body = bodyOf([{ text: 'Before.' }, { code: inside }, { text: 'After.' }], 'proposal:x:1')
+    expect(bodyProblem(body)).toBeNull()
+    expect(body).toContain(`\`\`\`\`\`\`text\n${inside}\n\`\`\`\`\`\``)
+    expect(bodyMarker(body)).toBe('proposal:x:1')
+  })
+})
+
+describe('renderedText, for tests that check the words', () => {
+  it('gives what a reader sees outside fences: escapes, entities, joiners and the marks removed; the body stays escaped', () => {
+    const body = bodyOf([{ text: 'I earned $3.50 & <more> from @octocat, see #12.' }, { code: 'raw inside' }, { fixed: '- a list' }], 'proposal:x:1')
+    expect(body).toContain(String.raw`\$3\.50`)
+    expect(renderedText(body)).toBe(`${MERGE_WRITES}\n\nI earned $3.50 & <more> from @octocat, see #12.\n- a list`)
+    expect(renderedText(body)).not.toContain('raw inside')
+    expect(renderedText(body)).not.toContain('forkling')
   })
 })

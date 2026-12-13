@@ -59,13 +59,14 @@ export interface IssueClientOptions {
   clock?: () => number
 }
 
-const ZWJ = '‍'
+const ZWJ = '\u200D'
 
 /**
  * Characters that change how text reads without being seen: format characters (bidi controls, zero-width characters, Unicode tags),
- * control characters except a newline and a tab, line and paragraph separators, variation selectors and the Hangul fillers.
+ * control characters except a newline and a tab, lone surrogates, line and paragraph separators, variation selectors (Mongolian
+ * ones too) and the Hangul fillers.
  */
-const INVISIBLE = /[\p{Cf}\p{Cc}\p{Zl}\p{Zp}͏ᅟᅠㅤﾠ︀-️\u{E0100}-\u{E01EF}]/u
+const INVISIBLE = /[\p{Cf}\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u180B-\u180D\u180F\u034F\u115F\u1160\u3164\uFFA0\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u
 const isInvisible = (ch: string) => ch !== '\n' && ch !== '\t' && INVISIBLE.test(ch)
 
 /**
@@ -130,6 +131,8 @@ export function fixedProblem(fixed: string): string | null {
   if (/#\d/.test(fixed)) return 'a fixed part has "#" before a digit'
   if (/GH-/i.test(fixed)) return 'a fixed part has "GH-"'
   if (/```/.test(fixed)) return 'a fixed part has a run of three backticks'
+  if (/^ {0,3}(?:---|===)/m.test(fixed)) return 'a fixed part has a line starting with "---" or "===" (it would make a heading of the line above)'
+  for (const ch of fixed) if (isInvisible(ch)) return 'a fixed part has an invisible character'
   return null
 }
 
@@ -149,18 +152,22 @@ const MARKER = /^[a-z]+:[a-z0-9:-]{1,80}$/
  * Throws for a `fixed` part that breaks its rule and for a marker that does not fit.
  */
 export function bodyOf(parts: readonly BodyPart[], marker?: string): string {
-  const shown = parts.map((p) => {
-    if ('code' in p) return fenced(p.code)
-    if ('fixed' in p) {
+  let joined = ''
+  parts.forEach((p, i) => {
+    let shown: string
+    if ('code' in p) shown = fenced(p.code)
+    else if ('fixed' in p) {
       const problem = fixedProblem(p.fixed)
       if (problem) throw new Error(problem)
-      return p.fixed
-    }
-    return defangPosted(p.text)
+      shown = p.fixed
+    } else shown = defangPosted(p.text)
+    // A text part's last line never runs into a fixed part below it (a lazy continuation or a heading underline).
+    const before = parts[i - 1]
+    joined += i === 0 ? shown : `${before && 'text' in before && 'fixed' in p ? '\n\n' : '\n'}${shown}`
   })
   if (marker !== undefined && !MARKER.test(marker)) throw new Error(`"${clampText(marker, 40)}" is not a marker (${MARKER.source})`)
   const extra = marker ? `\n<!-- forkling ${marker} -->` : ''
-  return `${MERGE_WRITES}\n\n${shown.join('\n')}\n\n${FORKLING_MARK}${extra}`
+  return `${MERGE_WRITES}\n\n${joined}\n\n${FORKLING_MARK}${extra}`
 }
 
 /** A body of one plain text: `bodyOf([{ text }])`. */
@@ -168,6 +175,8 @@ export function markedBody(text: string, marker?: string): string {
   return bodyOf([{ text: text.trim() }], marker)
 }
 
+/** How every body ends: a blank line, the mark, and at most one hidden marker on the next line; nothing after. */
+const BODY_END = /\n\n<!-- forkling -->(?:\n<!-- forkling [a-z]+:[a-z0-9:-]{1,80} -->)?$/
 /** The hidden markers code may add: the mark, and `<!-- forkling <kind>:<id> -->`. */
 const HIDDEN = /<!-- forkling(?: [a-z]+:[a-z0-9:-]{1,80})? -->/g
 /** In the rendered text: something that would notify a person or refer to an issue, here or elsewhere. */
@@ -176,9 +185,25 @@ const LIVE_MENTION = /@[A-Za-z0-9]|#\d|\bGH-\d|github\.com\/[A-Za-z0-9_.-]+\/[A-
 /** True when `body` starts with the visible line and carries the hidden mark (decided 2.4). */
 export const isMarkedBody = (body: string): boolean => body.startsWith(MERGE_WRITES) && body.includes(FORKLING_MARK)
 
-/** The hidden marker in a body, or null. */
+/**
+ * What a reader sees of a posted body outside its fences, for tests that check the words: the hidden marks dropped, the client's
+ * zero-width joiners dropped, the backslash before escaped ASCII punctuation removed, and `&lt;`, `&gt;` and `&amp;` decoded. The
+ * posted body itself stays escaped; this only reads it.
+ */
+export function renderedText(body: string): string {
+  return outsideFences(body)
+    .text.replace(HIDDEN, '')
+    .replace(/\u200D/g, '')
+    .replace(/\\([!-/:-@[-`{-~])/g, '$1')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .trim()
+}
+
+/** The hidden marker of a body: only the one on the body's last line, after the mark (one inside a fence is text). Null when none. */
 export function bodyMarker(body: string): string | null {
-  return /<!-- forkling ([a-z]+:[a-z0-9:-]{1,80}) -->/.exec(body)?.[1] ?? null
+  return /\n<!-- forkling -->\n<!-- forkling ([a-z]+:[a-z0-9:-]{1,80}) -->$/.exec(body)?.[1] ?? null
 }
 
 /**
@@ -186,7 +211,8 @@ export function bodyMarker(body: string): string | null {
  * spaces in), closed by a line of at least as many of the same character. What is inside a fence is inert on GitHub. An unclosed fence
  * is a problem: it would swallow the mark.
  */
-function outsideFences(body: string): { text: string; unclosed: boolean } {
+function outsideFences(body: string): { text: string; unclosed: boolean; otherInfo: boolean } {
+  let otherInfo = false
   const out: string[] = []
   let fence: { ch: string; n: number } | null = null
   for (const line of body.split('\n')) {
@@ -198,11 +224,12 @@ function outsideFences(body: string): { text: string; unclosed: boolean } {
     const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
     if (open && !(open[1]![0] === '`' && open[2]!.includes('`'))) {
       fence = { ch: open[1]![0]!, n: open[1]!.length }
+      if (open[1]![0] !== '`' || open[2] !== 'text') otherInfo = true
       continue
     }
     out.push(line)
   }
-  return { text: out.join('\n'), unclosed: fence !== null }
+  return { text: out.join('\n'), unclosed: fence !== null, otherInfo }
 }
 
 /** Punctuation a `fixed` part may hold unescaped. */
@@ -218,8 +245,13 @@ const FIXED_PUNCT = new Set(['#', '-', '`', '.', ',', ':', '(', ')', '$', '%'])
 export function bodyProblem(body: string): string | null {
   if (!isMarkedBody(body)) return `a body Merge posts starts with "${MERGE_WRITES}" and carries the mark`
   if (body.length > MAX_ISSUE_BODY) return `the body is ${body.length} characters, over ${MAX_ISSUE_BODY}`
-  const { text, unclosed } = outsideFences(body.slice(MERGE_WRITES.length))
+  if (!body.startsWith(`${MERGE_WRITES}\n\n`)) return `a body Merge posts starts with "${MERGE_WRITES}" and a blank line`
+  if (!BODY_END.test(body)) return 'a body Merge posts ends with the mark and at most one hidden marker, and nothing after them (build it with bodyOf)'
+  const { text, unclosed, otherInfo } = outsideFences(body.slice(MERGE_WRITES.length))
   if (unclosed) return 'the body has a fenced block that is never closed (build it with bodyOf)'
+  if (otherInfo) return 'the body has a fenced block whose info string is not exactly "text" (build it with bodyOf)'
+  const marks = text.match(HIDDEN) ?? []
+  if (marks.filter((m) => m === FORKLING_MARK).length !== 1 || marks.length > 2) return 'the body has more than one mark or marker outside its fences (build it with bodyOf)'
   const visible = text.replace(HIDDEN, '')
   for (let i = 0; i < visible.length; i++) {
     const ch = visible[i]!
@@ -237,7 +269,7 @@ export function bodyProblem(body: string): string | null {
     if (/[!-/:-@[-`{-~]/.test(ch) && !FIXED_PUNCT.has(ch)) return `the body has "${ch}" unescaped outside the marks and fences (build it with bodyOf)`
   }
   if (/```/.test(visible)) return 'the body has a run of three backticks outside a fence (build it with bodyOf)'
-  for (const ch of visible.replace(/(?<=@|#|GH|\/)‍/gi, '')) if (isInvisible(ch)) return 'the body has an invisible character (build it with bodyOf)'
+  for (const ch of visible.replace(/(?<=@|#|GH|\/)\u200D/gi, '')) if (isInvisible(ch)) return 'the body has an invisible character (build it with bodyOf)'
   const rendered = visible.replace(/\\([!-/:-@[-`{-~])/g, '$1')
   if (LIVE_MENTION.test(rendered)) return 'the body would notify someone or refer to an issue (build it with bodyOf)'
   return null
