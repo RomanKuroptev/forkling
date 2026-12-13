@@ -317,8 +317,7 @@ export function readBudgetJournal(dir: string, journalN = 0): { entries: Journal
 /**
  * Folds the journal's entries above `ledger.journalN` into the ledger, in order, each once. The month rule: an entry of a
  * later month than the ledger rolls the ledger forward to that month first (the old month goes to history); an entry of an
- * earlier month is dropped, since that month is closed and cannot move the cap the guard reads now, but it still counts as
- * seen. Entries up to `journalN` are already counted and skipped (gaps there are lost appends whose cost budget.json holds);
+ * earlier month is booked in the ledger's month, since the money was spent and the closed month cannot take it now. Entries up to `journalN` are already counted and skipped (gaps there are lost appends whose cost budget.json holds);
  * above it they must run `journalN + 1`, `journalN + 2`, … without a gap (see `readBudgetJournal`). A journal that cannot be trusted folds the entries before the first bad one, never moves
  * `journalN` past it, and sets `journalProblem`, which makes `canSpend` say no. Folds whenever the file exists, whatever the
  * config says (with v5 off it never exists). Reads only; never writes.
@@ -331,7 +330,9 @@ export function foldBudgetJournal(dir: string, ledger: BudgetLedger, timezone: s
   for (const { n, call } of entries) {
     const month = monthOf(timezone, Date.parse(call.at))
     if (month > out.month) out = rollLedger(out, month)
-    out = month < out.month ? { ...out, journalN: n } : { ...recordCall(out, call), journalN: n }
+    // An entry of an earlier month is booked in the ledger's month: the money was spent, and the closed month cannot take it now
+    // (a call just before midnight whose line was folded only after the new month's first tick).
+    out = { ...recordCall(out, call), journalN: n }
   }
   if (out.journalN === undefined) out = { ...out, journalN: 0 }
   return problem ? { ...out, journalProblem: problem } : out

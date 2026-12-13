@@ -19,6 +19,7 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 5b. The journal follow-up: a lost append heals by itself, no append after a failed one, a torn config | `claude/v5-C-journal2` | #563 | merged |
 | 6. Temporary files are never committed to a world | `claude/v5-C-tmp-ignore` | #566 | merged |
 | 7. The budget journal and the money wired into the tick (taken over from lane B's parked `claude/v5-B-journal`) | `claude/v5-C-journal-wiring` | #571 | draft, waiting for the safety check |
+| 7b. The wiring follow-up: an earlier month's entry is booked, a sleep batch is booked once, the session gap written down | `claude/v5-C-journal3` | (draft) | waiting for the check |
 
 ## The Opus price (decided 9.2)
 
@@ -79,7 +80,7 @@ Under v5 a tick that throws after a paid call used to lose that call: the ledger
 - A torn last line (a crash mid-append, so no newline) is skipped, never a throw. The next append cuts it off first, so it never becomes a middle line.
 - Any complete line that is not an entry makes the journal `unreadable`. More than 1,000 lines without a clean tick makes it `too long`. A line that cannot be written makes it `unwritable`, and the call is still booked. Once a ledger carries any `journalProblem`, `recordJournaled` books later calls as `recordCall` does and appends nothing (journalN stays), so a line never follows a lost one. Each sets `ledger.journalProblem`, and `canSpend` then says no to every call, so the month counts as at the cap. The prune leaves an unreadable journal as it is, for Roman to look at. The next fold of a clean journal clears the problem. What Roman does then: [`docs/ops/budget-journal.md`](../../../ops/budget-journal.md).
 - The windows left: a crash during the append itself (the call is paid, its line torn) loses that one call; and after an `unwritable` append, a crash before `brain/budget.json` is written loses the failed call (it lived only in memory; `canSpend` stops any further call in that tick). A crash anywhere else loses nothing and counts nothing twice; `test/budget-journal-sim.test.ts` checks this against the true spend over random ticks that crash at every point, with and without full-disk faults, and that no tick ever starts with a problem.
-- **The other-month rule.** An entry of a later month than the ledger rolls the ledger forward to that month first (the old month goes to history) and is booked there. An entry of an earlier month is dropped: that month is closed and cannot move the cap the guard reads now. It still counts as seen.
+- **The other-month rule.** An entry of a later month than the ledger rolls the ledger forward to that month first (the old month goes to history) and is booked there. An entry of an earlier month is booked in the ledger's month: the money was spent, and the closed month cannot take it now. (A call made just before midnight whose line is folded only after the new month's first tick read the journal; dropping it, as #560 did, lost its cost.)
 - With v5 off nothing reads or writes the journal: `recordCall` is unchanged, `rollLedger` adds no `journalN` to a ledger that never had one, and `pruneBudgetJournal` does nothing while `brain/budget.json` has no `journalN`. Tests pin each of these.
 - There is no extra commit. The journal is normally deleted before the tick's commit. After a crash its lines go into the next ordinary commit.
 
@@ -91,6 +92,7 @@ These must be done before Roman switches `v5.on` for Merge:
 - **Server (coordinator):** the mind's systemd unit runs with `PrivateTmp=yes`, so the act queue's lock file (in the temp folder) never outlives a restart.
 - The budget journal's nine rules below are wired (slice 7, lane C, taken over from lane B). Until that is on main the journal is never written, and a tick that throws after a call loses that call, as today.
 - Roman has the journal's recovery steps ([`docs/ops/budget-journal.md`](../../../ops/budget-journal.md)).
+- **Open: a build session's calls are not journaled.** They live in the build worker's memory until the job's result file is written (under v5 also the Opus plan and review). A server crash mid-session loses up to $1.50 plus 2 × $0.30 of cost the guard never sees. This is the same as v4 today. To be closed by journaling session calls, or accepted by Roman.
 
 ## What slice 3 does
 
@@ -233,7 +235,7 @@ These must be done before Roman switches `v5.on` for Merge:
 - An unset time zone reads as UTC, the schema's default for `forkling.json`.
 - Ledger amounts above $9,999.99 are refused as a typo. An `earned` line must name where.
 - The source of a gift is `roman`, and the source of spent money is `surplus`.
-- The budget journal's month rule: a later month rolls the ledger forward, an earlier month is dropped (see "What the budget journal does").
+- The budget journal's month rule: a later month rolls the ledger forward, an earlier month is booked in the ledger's month (see "What the budget journal does").
 - `settleJobs` books without the journal, because a job's result file stays on disk until `mind.jobs.seen` is written, and journalling it would count it twice after a crash before `seen` is written. This holds only if `brain/budget.json` is written before `mind/state.json` (which holds `jobs.seen`): today `tick/write.ts` writes `mind/state.json` first (lines 97 and 98), so a throw between the two loses a job's cost. Lane B's rule 5 below swaps them.
 - A ledger comment that cannot be read is answered once, with the three forms, and books nothing.
 - An act may take files only from what Merge made: `projects/`, `works/`, `art/`, `fieldnotes/` and `notebook/`. Dot files and dot folders are never allowed.
@@ -250,6 +252,7 @@ These must be done before Roman switches `v5.on` for Merge:
 - An act file that cannot be read is left alone and reported in `problems` once a day per file (per server process); the other acts go on, but nothing is sent in that run, since the daily count cannot be trusted. `recoverActs` reads the files one at a time and skips a bad one.
 - The queue refuses to run with an empty or blank `owner`, and `issueShows` says `unknown` for one.
 - Act issues and their comments are built from parts by the issue client's `bodyOf` (decided with lane B on 9 December). Everything Merge, a page or a person wrote (places, texts, the link, files, the trial's title, the adapter's description, the send results) is a `code` part, shown raw with invisible characters as `<U+XXXX>`. Code-written sentences are `text` parts. The hash line is a `fixed` part, not `text`: a text part escapes its backticks, and `issueShows` compares line 3 exactly. A file too big to show is named by its address at the commit inside a `code` part, not as a link. A body the client would refuse (`bodyProblem`) fails the act once, instead of failing at every poll.
+- A sleep rewrite's batch is booked once, by its batch id (`BudgetCall.batch`, set only under v5, so a v5-off `budget.json` is unchanged): a tick that died after booking it and before writing `mind/state.json` collects it again, writes the diary, and books nothing. The check reads the ledger's last 500 calls.
 - Temporary files are never committed to a world: the engine's staging step (`STAGE_ALL` in `tick/git.ts`, and the template's `mind.yml`) stages everything but `*.tmp`, so an existing world (Merge's) needs no edit; a new world also gets a `.gitignore` with `*.tmp` from the template. A `.tmp` already tracked in a world stays tracked until removed by hand. Build sessions' `projects/<id>/` commits (`builds/session.ts`) are unchanged.
 - Two acts that claim the same issue are both failed: one of them was written by hand.
 - A file that is not UTF-8, or holds a NUL, is not read for `claimsHuman`: it is not words. UTF-16 (a byte-order mark, or a NUL in at least 60% of the odd or even bytes) is refused instead, unless the adapter carries binary files.

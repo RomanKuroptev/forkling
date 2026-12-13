@@ -183,13 +183,16 @@ function simulate(seed: number, ticks: number, faults = false) {
   return { wrong, crashes, faultsHit }
 }
 
+/** 150 ticks of real file writes: a few seconds alone, more on a loaded machine (the full suite ran seed 1 in 7 s). */
+const SIM_TIMEOUT_MS = 30_000
+
 describe('the crash simulation: the ledger always equals the true spend', () => {
   for (const seed of [1, 2, 3, 4]) {
     it(`seed ${seed}`, () => {
       const { wrong, crashes } = simulate(seed, 150)
       expect(crashes).toBeGreaterThan(20)
       expect(wrong.slice(0, 5)).toEqual([])
-    })
+    }, SIM_TIMEOUT_MS)
   }
 })
 
@@ -200,7 +203,7 @@ describe('the crash simulation with full-disk faults: no tick ever starts stuck,
       expect(crashes).toBeGreaterThan(20)
       expect(faultsHit).toBeGreaterThan(5)
       expect(wrong.slice(0, 5)).toEqual([])
-    })
+    }, SIM_TIMEOUT_MS)
   }
 })
 
