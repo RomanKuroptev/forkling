@@ -205,7 +205,7 @@ While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step the
   - Any one quote that is not held drops the note before the paid check.
   - The title is checked for a human claim too.
   - The reason a note was dropped is in code's words.
-  - The note's two calls book their tries on disk before they are made (`recordQuestTry`) and clear them on disk after a usable answer (`clearQuestTry`, also used by propose and scout; it writes through `writeQuestNow`, quest only). After a note call with nothing usable: one try in 24 hours, at most 3 such in a row (`NOTE_TRIES`); every note call of a local day, usable or not, counts under `fieldnote:day:<date>`, at most 2 a day (`NOTE_DAY`), and that count is never cleared.
+  - The note's two calls book their tries on disk before they are made (`recordQuestTry`) and clear them on disk after a usable answer (`clearQuestTry`, also used by propose and scout; it writes through `writeQuestNow`, quest only). After a note call with nothing usable: one try in 24 hours; after 3 such in a row field notes pause for 7 days from the last, then the count starts again (`NOTE_TRIES`, `NOTE_PAUSE_MS`, on disk in the quest; the coordinator's decision of 13 Dec: an outage never ends them for good); every note call of a local day, usable or not, counts under `fieldnote:day:<date>`, at most 2 a day (`NOTE_DAY`), and that count is never cleared.
 
 ## Schema additions
 

@@ -95,6 +95,23 @@ describe('the third review of #548', () => {
     expect(seen).toHaveLength(1)
   })
 
+  it('after 3 failed note calls in a row, pauses field notes for 7 days, then tries again (never stops for good)', async () => {
+    const seen: LlmRequest<unknown>[] = []
+    const llm = seq(() => null, seen)
+    for (const [i, at] of ['2026-12-16T08:00:00Z', '2026-12-17T08:01:00Z', '2026-12-18T08:02:00Z'].entries()) await fieldNoteStep(mk(llm, at), step('ways', i))
+    expect(seen).toHaveLength(3)
+    const paused = mk(llm, '2026-12-20T09:00:00Z')
+    await fieldNoteStep(paused, step('ways', 0))
+    expect(seen).toHaveLength(3)
+    expect(paused.justNow.join(' ')).toMatch(/rest for a week/)
+    await fieldNoteStep(mk(llm, '2026-12-25T08:01:00Z'), step('ways', 0))
+    expect(seen).toHaveLength(3)
+    // 7 days after the last failure the count starts again, on disk.
+    await fieldNoteStep(mk(llm, '2026-12-25T08:03:00Z'), step('ways', 1))
+    expect(seen).toHaveLength(4)
+    expect(JSON.parse(readFileSync(join(dir, 'mind/state.json'), 'utf8')).quest.tries.fieldnote).toMatchObject({ total: 1 })
+  })
+
   it('P5: a search snippet on a souvenir address is not a source, and never joins the souvenir\'s words', () => {
     mkdirSync(join(dir, 'mind/searches'), { recursive: true })
     writeFileSync(
