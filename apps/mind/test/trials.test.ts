@@ -300,6 +300,20 @@ describe('the second review of #547', () => {
     expect(read().state).toBe('ended')
   })
 
+  it('ends the trial without posting the review when Roman dropped it before the review went up (the fourth review of #547)', async () => {
+    const posted: string[] = []
+    const client: IssueClient = {
+      openIssue: async () => ({ number: 3, url: '' }),
+      lockIssue: async () => undefined,
+      readIssue: async (n) => ({ number: n, open: true, locked: true, labels: [{ name: 'dropped', by: 'roman', byOwner: true, at: '2027-01-12T09:59:00Z' }], comments: [] }),
+      comment: async (_n, body) => (posted.push(body), { id: 1 }),
+      pinned: async () => ({ number: 1 }),
+    }
+    await trialReviewStep(tickAt('2027-01-12T10:00:00Z', writer([]), client))
+    expect(posted).toEqual([])
+    expect(read()).toMatchObject({ state: 'dropped', endReason: 'Roman dropped it during the trial' })
+  })
+
   it('ends the trial, and its powers, when its review cannot reach Roman by day 30 plus 7', async () => {
     const seen: LlmRequest<unknown>[] = []
     await step('2027-01-12T10:00:00Z', writer(seen))

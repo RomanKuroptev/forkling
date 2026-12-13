@@ -25,7 +25,11 @@ export function updateProposalNow(t: Tick, p: Proposal): void {
  * What time alone does to proposals (decided 3.2.7, 3.2.9), in code, once per tick: a proposal with no label for 7 days counts as
  * later; a trial in review with no label for 7 days ends. Merge is told in its next prompt and the stream keeps it.
  */
-const reviewedAt = (p: Proposal) => Date.parse(p.history.filter((h) => h.state === 'review').at(-1)?.at ?? '')
+/** When the review was posted, or -Infinity when no entry says (then the 2× rule below is due at once, like the clock). */
+const reviewedAt = (p: Proposal) => {
+  const ms = Date.parse(p.history.filter((h) => h.state === 'review').at(-1)?.at ?? '')
+  return Number.isFinite(ms) ? ms : -Infinity
+}
 
 export function proposalClockStep(t: Tick): void {
   if (!t.quest) return
