@@ -1,5 +1,9 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { commitAndPush, type GitRunner } from '../src/tick/git.ts'
+import { commitAndPush, gitRunner, type GitRunner } from '../src/tick/git.ts'
 
 /** A git that answers from a script and remembers what it was asked. */
 function fakeGit(answer: (args: readonly string[], n: number) => number) {
@@ -15,19 +19,20 @@ function fakeGit(answer: (args: readonly string[], n: number) => number) {
   return { log, run, commands: () => log.map((a) => a.join(' ')) }
 }
 
+const STAGE = "add -A -- . :(exclude)*.tmp"
 const dirty = (args: readonly string[]) => (args[0] === 'diff' ? 1 : 0)
 
 describe('commitAndPush (spec 2.2: pull with rebase before every push)', () => {
   it('does nothing with a clean tree', async () => {
     const git = fakeGit(() => 0)
     expect(await commitAndPush(git.run, 'chore(mind): sync')).toBe('clean')
-    expect(git.commands()).toEqual(['add -A', 'diff --cached --quiet'])
+    expect(git.commands()).toEqual([STAGE, 'diff --cached --quiet'])
   })
 
   it('adds, commits, pulls with rebase and then pushes, in that order', async () => {
     const git = fakeGit(dirty)
     expect(await commitAndPush(git.run, 'chore(mind): sync')).toBe('pushed')
-    expect(git.commands()).toEqual(['add -A', 'diff --cached --quiet', 'commit -q -m chore(mind): sync', 'pull --rebase', 'push'])
+    expect(git.commands()).toEqual([STAGE, 'diff --cached --quiet', 'commit -q -m chore(mind): sync', 'pull --rebase', 'push'])
   })
 
   it('pulls again before each retry of a failed push, and commits only once', async () => {
@@ -60,6 +65,36 @@ describe('commitAndPush (spec 2.2: pull with rebase before every push)', () => {
   it('pushes an earlier commit that did not go out even when the tree is clean now', async () => {
     const git = fakeGit(() => 0)
     expect(await commitAndPush(git.run, 'm', { retryPush: true })).toBe('pushed')
-    expect(git.commands()).toEqual(['add -A', 'diff --cached --quiet', 'pull --rebase', 'push'])
+    expect(git.commands()).toEqual([STAGE, 'diff --cached --quiet', 'pull --rebase', 'push'])
   })
 })
+
+describe('temporary files are never committed to a world', () => {
+  it('a .tmp left in brain/ and mind/ is not staged; everything else is, with no .gitignore in the world', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'forkling-git-tmp-'))
+    try {
+      const g = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' })
+      g('init', '-q')
+      g('config', 'user.name', 'test')
+      g('config', 'user.email', 'test@example.invalid')
+      g('config', 'commit.gpgsign', 'false')
+      mkdirSync(join(dir, 'brain'))
+      mkdirSync(join(dir, 'mind/hints'), { recursive: true })
+      writeFileSync(join(dir, 'brain/budget.json'), '{}\n')
+      writeFileSync(join(dir, 'brain/budget-journal.jsonl.tmp'), 'half a prune')
+      writeFileSync(join(dir, 'mind/state.json'), '{}\n')
+      writeFileSync(join(dir, 'mind/state.json.tmp'), '{')
+      writeFileSync(join(dir, 'mind/hints/1.json.tmp'), '{')
+      writeFileSync(join(dir, 'forkling.json.tmp'), '{')
+      // no remote: the commit is made and the push fails, which is all this needs
+      expect(await commitAndPush(gitRunner(dir), 'chore(mind): sync')).toBe('push-failed')
+      expect(g('ls-files').trim().split('\n').sort()).toEqual(['brain/budget.json', 'mind/state.json'])
+      // a later tick with only a .tmp changed commits nothing
+      writeFileSync(join(dir, 'brain/credits.json.tmp'), '{')
+      expect(await commitAndPush(gitRunner(dir), 'chore(mind): sync')).toBe('clean')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
