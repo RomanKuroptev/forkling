@@ -1,9 +1,23 @@
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BudgetLedger, type BudgetCall } from '@forkling/schema'
 import { BUDGET_JOURNAL, canSpend, foldBudgetJournal, JOURNAL_MAX_LINES, monthOf, pruneBudgetJournal, readBudgetNow, recordJournaled, rollLedger } from '../src/budget.ts'
+
+// A full disk on demand: the next append writes half its line and then makes no progress, so it is `unwritable`.
+const disk = vi.hoisted(() => ({ fullOnce: false, step: 0 }))
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs')>()
+  const writeSync = ((fd: number, buf: Buffer, offset: number, length: number) => {
+    if (!disk.fullOnce) return real.writeSync(fd, buf, offset, length)
+    if (disk.step++ === 0) return real.writeSync(fd, buf, offset, Math.max(1, Math.floor(length / 2)))
+    disk.fullOnce = false
+    disk.step = 0
+    return 0
+  }) as typeof real.writeSync
+  return { ...real, default: { ...real, writeSync }, writeSync }
+})
 
 // A tick as lane B wires the journal (C.md "Needs from other lanes", rules 1, 3, 5, 6 and 7), so these tests pin the rules
 // the wiring must follow, not only the functions.
@@ -94,7 +108,7 @@ class Crash extends Error {}
  * before the budget write, between the budget write and the prune, mid-prune (a stale copy), after the prune. At the start of
  * every tick the folded ledger must equal the true spend of its month, minus only the calls whose append never finished.
  */
-function simulate(seed: number, ticks: number) {
+function simulate(seed: number, ticks: number, faults = false) {
   const r = prng(seed)
   const d = mkdtempSync(join(tmpdir(), 'forkling-journal-sim-run-'))
   mkdirSync(join(d, 'brain'), { recursive: true })
@@ -105,11 +119,15 @@ function simulate(seed: number, ticks: number) {
   const add = (month: string, usd: number) => truth.set(month, Math.round(((truth.get(month) ?? 0) + usd) * 1e8) / 1e8)
   const wrong: string[] = []
   let crashes = 0
+  let faultsHit = 0
   try {
     for (let i = 0; i < ticks; i++) {
       nowMs += Math.floor(r() * 3 * 3600_000)
       const month = monthOf(tz, nowMs)
       const crashAt = r() < 0.4 ? Math.floor(r() * 7) : -1
+      // A call booked in memory after a failed append, and whether budget.json holds it yet: a crash before the write loses it.
+      let lostIfCrash: BudgetCall | null = null
+      let written = false
       try {
         const { stored, folded } = readWorldBudget(d, month)
         let budget = rollLedger(folded, month)
@@ -125,12 +143,22 @@ function simulate(seed: number, ticks: number) {
             appendFileSync(join(d, BUDGET_JOURNAL), JSON.stringify({ n: (budget.journalN ?? 0) + 1, call }).slice(0, 1 + Math.floor(r() * 40)))
             throw new Crash()
           }
+          if (faults && r() < 0.1) {
+            disk.fullOnce = true
+            faultsHit++
+          }
           budget = recordJournaled(budget, call, { dir: d })
           add(monthOf(tz, Date.parse(call.at)), call.usd)
+          if (budget.journalProblem) {
+            // the append failed; canSpend now says no to every other call in this tick
+            lostIfCrash = call
+            break
+          }
           if (crashAt === 2 && r() < 0.5) throw new Crash()
         }
         if (crashAt === 3) throw new Crash()
         writeWorldBudget(d, budget, folded, stored, () => {
+          written = true
           if (crashAt === 4) throw new Crash()
           if (crashAt === 5) {
             writeFileSync(join(d, `${BUDGET_JOURNAL}.tmp`), 'half a prune')
@@ -141,15 +169,18 @@ function simulate(seed: number, ticks: number) {
       } catch (e) {
         if (!(e instanceof Crash)) throw e
         crashes++
+        // The one window a write fault adds: the failed call lived only in memory, and the tick died before budget.json.
+        if (lostIfCrash && !written) add(monthOf(tz, Date.parse(lostIfCrash.at)), -lostIfCrash.usd)
       }
       // a guard outside the tick reads the same spend at any moment
       const outside = readBudgetNow(d, month, tz)
       if (Math.abs(outside.spentUsd - (truth.get(month) ?? 0)) > 1e-6) wrong.push(`tick ${i} readBudgetNow ${outside.spentUsd}, true ${truth.get(month) ?? 0}`)
+      if (outside.journalProblem) wrong.push(`tick ${i} readBudgetNow: ${outside.journalProblem}`)
     }
   } finally {
     rmSync(d, { recursive: true, force: true })
   }
-  return { wrong, crashes }
+  return { wrong, crashes, faultsHit }
 }
 
 describe('the crash simulation: the ledger always equals the true spend', () => {
@@ -161,3 +192,15 @@ describe('the crash simulation: the ledger always equals the true spend', () => 
     })
   }
 })
+
+describe('the crash simulation with full-disk faults: no tick ever starts stuck, and nothing is lost but the failed call of a tick that died before its write', () => {
+  for (const seed of [5, 6, 7, 8]) {
+    it(`seed ${seed}`, () => {
+      const { wrong, crashes, faultsHit } = simulate(seed, 150, true)
+      expect(crashes).toBeGreaterThan(20)
+      expect(faultsHit).toBeGreaterThan(5)
+      expect(wrong.slice(0, 5)).toEqual([])
+    })
+  }
+})
+
