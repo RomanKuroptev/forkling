@@ -185,6 +185,22 @@ const LIVE_MENTION = /@[A-Za-z0-9]|#\d|\bGH-\d|github\.com\/[A-Za-z0-9_.-]+\/[A-
 /** True when `body` starts with the visible line and carries the hidden mark (decided 2.4). */
 export const isMarkedBody = (body: string): boolean => body.startsWith(MERGE_WRITES) && body.includes(FORKLING_MARK)
 
+/**
+ * What a reader sees of a posted body outside its fences, for tests that check the words: the hidden marks dropped, the client's
+ * zero-width joiners dropped, the backslash before escaped ASCII punctuation removed, and `&lt;`, `&gt;` and `&amp;` decoded. The
+ * posted body itself stays escaped; this only reads it.
+ */
+export function renderedText(body: string): string {
+  return outsideFences(body)
+    .text.replace(HIDDEN, '')
+    .replace(/\u200D/g, '')
+    .replace(/\\([!-/:-@[-`{-~])/g, '$1')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .trim()
+}
+
 /** The hidden marker of a body: only the one on the body's last line, after the mark (one inside a fence is text). Null when none. */
 export function bodyMarker(body: string): string | null {
   return /\n<!-- forkling -->\n<!-- forkling ([a-z]+:[a-z0-9:-]{1,80}) -->$/.exec(body)?.[1] ?? null

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bodyMarker, bodyOf, bodyProblem, createIssueClient, defangPosted, defangTitle, fixedProblem, localMidnight, markedBody, showInvisible } from '../src/issues.ts'
+import { bodyMarker, bodyOf, bodyProblem, createIssueClient, defangPosted, defangTitle, fixedProblem, localMidnight, markedBody, renderedText, showInvisible } from '../src/issues.ts'
 import { FORKLING_MARK, MERGE_WRITES } from '../src/issues-types.ts'
 import { clampText } from '../src/decision.ts'
 
@@ -222,5 +222,15 @@ describe('the third check of #554: defence in depth', () => {
     expect(bodyProblem(body)).toBeNull()
     expect(body).toContain(`\`\`\`\`\`\`text\n${inside}\n\`\`\`\`\`\``)
     expect(bodyMarker(body)).toBe('proposal:x:1')
+  })
+})
+
+describe('renderedText, for tests that check the words', () => {
+  it('gives what a reader sees outside fences: escapes, entities, joiners and the marks removed; the body stays escaped', () => {
+    const body = bodyOf([{ text: 'I earned $3.50 & <more> from @octocat, see #12.' }, { code: 'raw inside' }, { fixed: '- a list' }], 'proposal:x:1')
+    expect(body).toContain(String.raw`\$3\.50`)
+    expect(renderedText(body)).toBe(`${MERGE_WRITES}\n\nI earned $3.50 & <more> from @octocat, see #12.\n- a list`)
+    expect(renderedText(body)).not.toContain('raw inside')
+    expect(renderedText(body)).not.toContain('forkling')
   })
 })
