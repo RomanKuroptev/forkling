@@ -40,7 +40,7 @@ describe('the v5 call kinds and models (decided 9)', () => {
 
 describe('the issue client (decided 2, 13.2)', () => {
   it('has exactly these functions, and none that sets a label', () => {
-    expectTypeOf<keyof IssueClient>().toEqualTypeOf<'openIssue' | 'lockIssue' | 'readIssue' | 'comment' | 'pinned'>()
+    expectTypeOf<keyof IssueClient>().toEqualTypeOf<'openIssue' | 'lockIssue' | 'readIssue' | 'comment' | 'pinned' | 'findByMarker'>()
     expect(MERGE_WRITES).toBe('Merge (an AI) writes:')
     expect(FORKLING_MARK).toBe('<!-- forkling -->')
   })

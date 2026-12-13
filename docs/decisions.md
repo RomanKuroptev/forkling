@@ -4,6 +4,10 @@ Dated engineering log of choices that shape the code, newest first. Roman's prod
 
 **Audit harness lanes (until QR is done):** add your decisions as bullets at the end of your lane's own 2026-11-19 entry below, not as new entries at the top, so parallel PRs do not conflict.
 
+## 2026-12-13: undici for the open web's pinned connection (lane A, #519)
+Lane A adds `undici` (v8) to `apps/mind` for the open web's pinned connection (decided 7.2): its own `fetch` with an `Agent` whose socket `lookup` returns only the address the check passed, one agent per hop. Only the open web uses it; the allowlist path keeps the global fetch.
+**Why:** Node's built-in fetch cannot be given a lookup, and undici keeps decompression and the size and time limits with a maintained client.
+
 ## 2026-11-23: The server rebuilds the site; a seat spot is the front of the seat (#490, #491)
 After a push that carried something Merge made, the server dispatches Merge's `pages.yml`, at once and then at most every 30 minutes; the `*/30` schedule stays as the fallback. The server's fine-grained token gains Actions read and write on the world repo only. A seat spot is 0.15 m forward of the seat's centre, along the way the body faces.
 **Why:** GitHub ran the schedule only every 4 to 8 hours and the server's pushes start no workflow, so a release and Merge's new things reached the site hours late (Roman's note stayed under Home's floor after v0.19.3). Merge's body is about 1 m long, so sitting on the seat's centre put its back half in the chair's backrest.
