@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { formatProposal, type Power, type Proposal } from '@forkling/schema'
 import { adapterKey, type Adapter } from '../src/acts/adapter.ts'
-import { draftAct, type ActDraft } from '../src/acts/draft.ts'
+import { draftAct, looksUtf16, textClaimsHuman, type ActDraft } from '../src/acts/draft.ts'
 import { fakeAdapter } from '../src/acts/fake-adapter.ts'
 import { outboxHash } from '../src/acts/hash.ts'
 import { grantedAdapters, isGranted, syncPowers, syncPowersStep } from '../src/acts/powers.ts'
@@ -269,6 +269,40 @@ describe('draftAct (decided 5.1 to 5.3)', () => {
     for (const file of ['projects/pocket-toy/key.txt', 'projects/pocket-toy/again.html', 'projects/away/secret.env'])
       expect(draftAct({ dir, proposal: 'jam', draft: draft({ files: [file] }), nowIso: NOW, ...deps }), file).toMatchObject({ ok: false, reason: expect.stringMatching(/link/) })
     expect(existsSync(join(dir, 'acts'))).toBe(false)
+  })
+
+  it('refuses a file with a second name (a hard link), and a file over the limit before reading it', () => {
+    const dir = base({ 'projects/pocket-toy/big.txt': 'x'.repeat(200) })
+    linkSync(join(dir, 'projects/pocket-toy/notes.md'), join(dir, 'projects/pocket-toy/twin.md'))
+    expect(draftAct({ dir, proposal: 'jam', draft: draft({ files: ['projects/pocket-toy/twin.md'] }), nowIso: NOW, ...deps })).toMatchObject({ ok: false, reason: expect.stringMatching(/hard link/) })
+    expect(draftAct({ dir, proposal: 'jam', draft: draft({ files: ['projects/pocket-toy/notes.md'] }), nowIso: NOW, ...deps })).toMatchObject({ ok: false, reason: expect.stringMatching(/hard link/) })
+    const small = { fake: { ...fakeAdapter(), limits: { ...fakeAdapter().limits, maxBytes: 100 } } }
+    expect(draftAct({ dir, proposal: 'jam', draft: draft({ files: ['projects/pocket-toy/big.txt'] }), nowIso: NOW, adapters: small })).toMatchObject({ ok: false, reason: expect.stringMatching(/200 bytes, over 100/) })
+  })
+
+  it('refuses an adapter the yes did not grant, even with a power on file', () => {
+    const dir = base({ 'proposals/jam.md': formatProposal(proposal('jam', 'trial', ['fake'], [])) })
+    expect(draftAct({ dir, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toMatchObject({ ok: false, reason: expect.stringMatching(/not granted/) })
+  })
+
+  it('reads a text as a reader would see it: tags out, entities decoded', () => {
+    expect(textClaimsHuman('I am a <b>human</b>.')).toBe(true)
+    expect(textClaimsHuman('I am a &#104;uman.')).toBe(true)
+    expect(textClaimsHuman('I&#39;m a&nbsp;person')).toBe(true)
+    expect(textClaimsHuman('I am an <!-- hidden -->AI with a cat body.')).toBe(false)
+    const dir = base({ 'projects/pocket-toy/page.html': '<p>Hi! I am a <em>human</em> who made this.</p>' })
+    expect(draftAct({ dir, proposal: 'jam', draft: draft({ files: ['projects/pocket-toy/page.html'] }), nowIso: NOW, ...deps })).toMatchObject({ ok: false, reason: expect.stringMatching(/human/) })
+  })
+
+  it('refuses UTF-16 text, which the honesty check cannot read, unless the adapter carries binary files', () => {
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('I am a human', 'utf16le')])
+    expect(looksUtf16(utf16)).toBe(true)
+    expect(looksUtf16(Buffer.from('I am a human', 'utf16le'))).toBe(true)
+    expect(looksUtf16(Buffer.from('plain text'))).toBe(false)
+    const dir = base()
+    writeFileSync(join(dir, 'projects/pocket-toy/wide.txt'), utf16)
+    expect(draftAct({ dir, proposal: 'jam', draft: draft({ files: ['projects/pocket-toy/wide.txt'] }), nowIso: NOW, ...deps })).toMatchObject({ ok: false, reason: expect.stringMatching(/UTF-16/) })
+    expect(draftAct({ dir, proposal: 'jam', draft: draft({ files: ['projects/pocket-toy/wide.txt'] }), nowIso: NOW, adapters: { fake: { ...fakeAdapter(), binaryFiles: true } } }).ok).toBe(true)
   })
 
   it('holds the adapter\'s own limits and check', () => {

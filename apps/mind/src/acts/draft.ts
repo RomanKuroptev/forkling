@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, sep } from 'node:path'
 import { Act, isRunningTrial, type ActState, type ActTarget, type AdapterId } from '@forkling/schema'
 import { claimsHuman } from '../honesty.ts'
@@ -44,9 +44,11 @@ const isLink = (full: string): boolean | null => {
 /**
  * The bytes of a file Merge made, or why it may not go into an outbox. A plain path under `ACT_FILE_ROOTS`, no dot parts, and no link
  * anywhere on the way: every part is looked at with `lstat`, and the real path must stay inside the world (safety review of #527), so a
- * link to a key or to a file outside the world is never copied.
+ * link to a key or to a file outside the world is never copied. A file with more than one name (a hard link) is refused, its size is
+ * checked before it is read, and it is opened without following a link and must be the very file that was checked (same device, inode
+ * and size), so it cannot be swapped between the check and the read.
  */
-function readMadeFile(dir: string, path: string): { ok: true; bytes: Buffer } | { ok: false; reason: string } {
+function readMadeFile(dir: string, path: string, maxBytes: number): { ok: true; bytes: Buffer } | { ok: false; reason: string } {
   const parts = path.split('/')
   if (path.includes('\\') || path.startsWith('/') || parts.some((p) => p === '' || p === '.' || p === '..' || p.startsWith('.'))) return { ok: false, reason: `${path} is not a plain path inside the world` }
   if (!ACT_FILE_ROOTS.some((root) => path.startsWith(root))) return { ok: false, reason: `${path} is not something Merge made (only ${ACT_FILE_ROOTS.join(', ')})` }
@@ -58,10 +60,61 @@ function readMadeFile(dir: string, path: string): { ok: true; bytes: Buffer } | 
     if (link) return { ok: false, reason: `${path} is or passes through a link` }
   }
   const full = join(dir, ...parts)
-  if (!lstatSync(full).isFile()) return { ok: false, reason: `${path} is not a file` }
+  const checked = lstatSync(full)
+  if (!checked.isFile()) return { ok: false, reason: `${path} is not a file` }
+  if (checked.nlink > 1) return { ok: false, reason: `${path} has more than one name (a hard link)` }
+  if (checked.size > maxBytes) return { ok: false, reason: `${path} is ${checked.size} bytes, over ${maxBytes}` }
   const real = realpathSync(full)
   if (!real.startsWith(realpathSync(dir) + sep)) return { ok: false, reason: `${path} leads out of the world` }
-  return { ok: true, bytes: readFileSync(full) }
+  const fd = openSync(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  try {
+    const opened = fstatSync(fd)
+    if (!opened.isFile() || opened.dev !== checked.dev || opened.ino !== checked.ino || opened.size !== checked.size || opened.nlink > 1) return { ok: false, reason: `${path} changed while it was read` }
+    const bytes = Buffer.alloc(opened.size)
+    let read = 0
+    while (read < bytes.length) {
+      const n = readSync(fd, bytes, read, bytes.length - read, read)
+      if (n === 0) break
+      read += n
+    }
+    if (read !== bytes.length) return { ok: false, reason: `${path} changed while it was read` }
+    return { ok: true, bytes }
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/** Decodes the entities a page may use to spell words: `&#73;`, `&#x49;` and the common named ones. */
+function decodeEntities(text: string): string {
+  const named: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: "'", lsquo: "'", ldquo: '"', rdquo: '"' }
+  return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, code: string) => {
+    if (code[0] === '#') {
+      const n = code[1] === 'x' || code[1] === 'X' ? Number.parseInt(code.slice(2), 16) : Number.parseInt(code.slice(1), 10)
+      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : whole
+    }
+    return named[code.toLowerCase()] ?? whole
+  })
+}
+
+/**
+ * Whether a text claims to be human (autonomy rule 6), read as written and as a reader would see it: tags taken out (so `I am a
+ * <b>human</b>` is caught) and entities decoded (so `I am a &#104;uman` is caught).
+ */
+export function textClaimsHuman(text: string): boolean {
+  if (claimsHuman(text)) return true
+  const seen = decodeEntities(text.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]*>/g, ''))
+  return claimsHuman(seen) || claimsHuman(seen.replace(/\s+/g, ' '))
+}
+
+/** Whether bytes look like UTF-16 text (a byte-order mark, or a NUL in every other byte): text the honesty check cannot read as UTF-8. */
+export function looksUtf16(bytes: Uint8Array): boolean {
+  if (bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff))) return true
+  if (bytes.length < 4) return false
+  let even = 0
+  let odd = 0
+  for (let i = 0; i < bytes.length; i++) if (bytes[i] === 0) i % 2 === 0 ? even++ : odd++
+  const half = bytes.length / 2
+  return odd >= half * 0.6 || even >= half * 0.6
 }
 
 const refused = (reason: string) => ({ ok: false as const, reason })
@@ -80,7 +133,7 @@ export function draftAct(o: { dir: string; proposal: string; draft: ActDraft; ad
   if (!proposal || !isRunningTrial(proposal.state)) return refused(`${o.proposal} is not a running trial`)
   const adapter = Object.hasOwn(o.adapters, draft.adapter) ? o.adapters[draft.adapter] : undefined
   if (!adapter) return refused(`there is no adapter called ${draft.adapter}`)
-  if (!isGrantedFor(readPowers(dir), draft.adapter, proposal.id)) return refused(`${draft.adapter} is not granted for ${proposal.id}`)
+  if (!isGrantedFor(readPowers(dir), draft.adapter, proposal.id) || !(proposal.granted ?? []).includes(draft.adapter)) return refused(`${draft.adapter} is not granted for ${proposal.id}`)
   const acts = readActs(dir)
   const open = acts.find((a) => a.proposal === proposal.id && OPEN_ACT_STATES.has(a.state))
   if (open) return refused(`${proposal.id} already has an open act (${open.id})`)
@@ -93,17 +146,18 @@ export function draftAct(o: { dir: string; proposal: string; draft: ActDraft; ad
   if (new Set(draft.files).size !== draft.files.length) return refused('a file is named twice')
   const contents = new Map<string, Buffer>()
   for (const f of draft.files) {
-    const read = readMadeFile(dir, f)
+    const read = readMadeFile(dir, f, maxBytes)
     if (!read.ok) return refused(read.reason)
     contents.set(f, read.bytes)
   }
   const bytes = [...contents.values()].reduce((n, b) => n + b.length, 0)
   if (bytes > maxBytes) return refused(`the files come to ${bytes} bytes, over ${maxBytes}`)
   // Honest by construction (CLAUDE.md, autonomy rule 6): nothing that goes out may claim a human life.
-  if (draft.targets.some((t) => t.text !== null && claimsHuman(t.text))) return refused('a text claims to be human')
+  if (draft.targets.some((t) => t.text !== null && textClaimsHuman(t.text))) return refused('a text claims to be human')
   for (const [f, b] of contents) {
+    if (!adapter.binaryFiles && looksUtf16(b)) return refused(`${f} is text in an encoding the honesty check cannot read (UTF-16)`)
     const text = asText(b)
-    if (text !== null && claimsHuman(text)) return refused(`${f} claims to be human`)
+    if (text !== null && textClaimsHuman(text)) return refused(`${f} claims to be human`)
   }
 
   const n = 1 + acts.filter((a) => a.proposal === proposal.id).reduce((max, a) => Math.max(max, Number(/-(\d+)$/.exec(a.id)?.[1] ?? 0)), 0)
