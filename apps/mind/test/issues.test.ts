@@ -313,7 +313,42 @@ describe('the ledger and hints issues (decided 2.6)', () => {
 describe('Roman alone answers (decided 2.2)', () => {
   it('has no function that sets a label', () => {
     const { client: c } = client({})
-    expect(Object.keys(c).sort()).toEqual(['comment', 'lockIssue', 'openIssue', 'pinned', 'readIssue'])
+    expect(Object.keys(c).sort()).toEqual(['comment', 'findByMarker', 'lockIssue', 'openIssue', 'pinned', 'readIssue'])
+  })
+
+  it('finds an issue by its exact hidden marker, open or closed, over every page, only one the owner opened with a marked body', async () => {
+    const marker = 'proposal:enter-the-jam:abc123'
+    const mine = (n: number, extra: Record<string, unknown> = {}) => ghIssue(n, { author_association: 'OWNER', user: { login: 'Owner' }, body: markedBody('it', marker), ...extra })
+    const filler = Array.from({ length: 100 }, (_, i) => mine(1000 + i, { body: markedBody('other', `proposal:other${i}:abc123`) }))
+    const later = [
+      mine(3, { author_association: 'NONE', user: { login: 'stranger' } }),
+      mine(4, { user: { login: 'stranger' } }), // a spoofed association with a stranger's login
+      mine(5, { body: markedBody('it', `${marker}0`) }), // a longer marker is not this one
+      mine(6, { pull_request: {} }),
+      mine(7, { state: 'closed' }),
+      mine(8),
+    ]
+    const { gh, client: c } = client({ [`GET ${base}/issues`]: (url) => ({ json: url.searchParams.get('page') === '1' ? filler : later }) })
+    expect(await c.findByMarker!('proposal', marker)).toEqual({ number: 7, open: false })
+    expect(gh.calls[0]!.url).toContain('state=all')
+    // Whatever its labels are now: only the creator narrows the list, and the checks are done here.
+    expect(gh.calls[0]!.url).toContain('creator=owner')
+    expect(gh.calls[0]!.url).not.toContain('labels=')
+    expect(gh.calls.filter((x) => x.method === 'GET')).toHaveLength(2)
+    expect(await c.findByMarker!('proposal', 'proposal:none:1')).toBeNull()
+    await expect(c.findByMarker!('ledger' as never, marker)).rejects.toThrow(/not an issue kind/)
+  })
+
+  it('looks a marker up one at a time, and a read cut short throws, never "not found"', async () => {
+    let lists = 0
+    const { client: c } = client({ [`GET ${base}/issues`]: () => (lists++, { json: [] }) })
+    const [a, b] = await Promise.all([c.findByMarker!('proposal', 'proposal:x:1'), c.findByMarker!('proposal', 'proposal:x:1')])
+    expect([a, b, lists]).toEqual([null, null, 1])
+    const full = Array.from({ length: 100 }, (_, i) => ghIssue(1 + i))
+    const cut = client({ [`GET ${base}/issues`]: () => ({ json: full }) })
+    await expect(cut.client.findByMarker!('proposal', 'proposal:x:1')).rejects.toThrow(/not read in part/)
+    const failing = client({ [`GET ${base}/issues`]: () => ({ status: 502, json: { message: 'bad gateway' } }) })
+    await expect(failing.client.findByMarker!('proposal', 'proposal:x:1')).rejects.toThrow(/502/)
   })
 
   it('never sends an answer label, and never calls a label endpoint, whatever it is asked to do', async () => {
@@ -390,7 +425,8 @@ describe('the safety review of #554', () => {
       [`GET ${base}/issues/7/events`]: () => ({ json: [event('labeled', 'Owner', 'proposal', '2026-12-08T09:00:00Z')] }),
       [`GET ${base}/issues/7/comments`]: () => ({ json: [] }),
     })
-    expect(await c.readIssue(7)).toMatchObject({ author: 'Owner', body: '  raw body\r\n' })
+    // Without GitHub's OWNER association it is not the owner's, whatever the login says.
+    expect(await c.readIssue(7)).toMatchObject({ author: 'Owner', authorIsOwner: false, body: '  raw body\r\n' })
     const none = client({
       [`GET ${base}/issues/7`]: () => ({ json: ghIssue(7, { user: null, body: null }) }),
       [`GET ${base}/issues/7/events`]: () => ({ json: [] }),
@@ -399,6 +435,13 @@ describe('the safety review of #554', () => {
     const read = await none.client.readIssue(7)
     expect(read).not.toHaveProperty('author')
     expect(read).not.toHaveProperty('body')
+    expect(read.authorIsOwner).toBe(false)
+    const owned = client({
+      [`GET ${base}/issues/7`]: () => ({ json: ghIssue(7, { user: { login: 'owner' }, author_association: 'OWNER' }) }),
+      [`GET ${base}/issues/7/events`]: () => ({ json: [] }),
+      [`GET ${base}/issues/7/comments`]: () => ({ json: [] }),
+    })
+    expect((await owned.client.readIssue(7)).authorIsOwner).toBe(true)
   })
 
   it('adopts a pinned issue only when its author is the owner, and opens one at a time', async () => {

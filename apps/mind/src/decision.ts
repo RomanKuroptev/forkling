@@ -56,7 +56,13 @@ export const decisionSchema = (v5: boolean) => (v5 ? DecisionV5 : Decision)
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
 /** Cuts text to `max` characters, ending in an ellipsis when it had to. */
-export const clampText = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`)
+export const clampText = (text: string, max: number) => {
+  if (text.length <= max) return text
+  // Never cut between the two halves of a surrogate pair (an emoji, say): a lone half would be posted.
+  let end = max - 1
+  if (end > 0 && /[\uD800-\uDBFF]/.test(text[end - 1]!)) end--
+  return `${text.slice(0, end).trimEnd()}…`
+}
 
 /** A model step as a plan step, with lengths and ranges forced into what the schema allows. Null if it has no content. */
 export function planStepFrom(step: LlmStep & Partial<Pick<LlmStepV5, 'plain' | 'proposal' | 'kind' | 'query'>>): PlanStep | null {
