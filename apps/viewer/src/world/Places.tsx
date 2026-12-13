@@ -14,7 +14,7 @@ import { plotSign } from './plotGeometry.ts'
 import { kitModelUrl } from './kitModels.ts'
 import { restyleMaterial } from './modelStyle.ts'
 import { nightFactor } from './night.ts'
-import { INTERIOR, NIGHT_LIGHT } from './theme.ts'
+import { INTERIOR, NIGHT_LIGHT, WALL_SEAM } from './theme.ts'
 import { Signs } from './Signs.tsx'
 import { TitleBars } from './TitleBars.tsx'
 import { WorkScreens } from './WorkScreens.tsx'
@@ -54,27 +54,52 @@ const nightUniform = { value: 0 }
 
 const f = (n: number) => n.toFixed(3)
 
+/** The vertex part of the wall seams: where the face is in the world, which way it faces, and how strong its seams are (0 none, less on a narrow wall). */
+const WALL_VERTEX = `
+mat4 wm = modelMatrix * instanceMatrix;
+vWallPos = (wm * vec4(transformed, 1.0)).xyz;
+vWallN = normalize(mat3(wm) * normal);
+float wallW = max(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz));
+vWallBig = (abs(normal.y) < 0.5 && wallW >= ${f(WALL_SEAM.minWall)} && length(instanceMatrix[1].xyz) >= ${f(WALL_SEAM.minHeight)}) ? (wallW < ${f(WALL_SEAM.wide)} ? ${f(WALL_SEAM.narrowStrength)} : 1.0) : 0.0;`
+
+/** The fragment part: thin darker seams across and up the wall, faded out with distance from the eye. Glowing faces (windows, lit panes) get none. */
+const WALL_FRAGMENT = `
+if (vWallBig > 0.0 && vGlow < 0.5) {
+  float u = abs(vWallN.x) > abs(vWallN.z) ? vWallPos.z : vWallPos.x;
+  float eye = length(vViewPosition);
+  float hw = ${f(WALL_SEAM.width / 2)};
+  float sp = ${f(WALL_SEAM.spacing)};
+  float d1 = min(abs(fract(u / sp + 0.5) - 0.5), abs(fract(vWallPos.y / sp + 0.5) - 0.5)) * sp;
+  float s1 = 1.0 - smoothstep(hw - fwidth(d1), hw + fwidth(d1), d1);
+  // Close up the lines come every half meter, so a phone's view never lacks one; their strength fades out with distance (they do not stop short).
+  float sc = sp * 0.5;
+  float d2 = min(abs(fract(u / sc + 0.5) - 0.5), abs(fract(vWallPos.y / sc + 0.5) - 0.5)) * sc;
+  float s2 = (1.0 - smoothstep(hw - fwidth(d2), hw + fwidth(d2), d2)) * (1.0 - smoothstep(${f(WALL_SEAM.closeTo - 1.5)}, ${f(WALL_SEAM.closeTo)}, eye));
+  float seam = max(s1, s2) * vWallBig * (1.0 - smoothstep(${f(WALL_SEAM.fadeFrom)}, ${f(WALL_SEAM.fadeTo)}, eye));
+  diffuseColor.rgb *= 1.0 - seam * ${f(1 - WALL_SEAM.dark)};
+}`
+
 /**
  * A matte standard material that adds a glow to the instances marked to glow (a window's glass, a lamp that is on), stronger at night,
  * a little glow at night to lit trim, and gives the inside of a place less of the sky's light (issues 358, 361; `NIGHT_LIGHT`, `INTERIOR`).
  */
-function glowMaterial(): THREE.MeshStandardMaterial {
+function glowMaterial(walls = false): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.45, metalness: 0.05 })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = nightUniform
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nattribute float aTrim;\nattribute float aInside;\nattribute vec4 aDay;\nvarying float vGlow;\nvarying float vTrim;\nvarying float vInside;\nvarying vec4 vDay;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;\nvTrim = aTrim;\nvInside = aInside;\nvDay = aDay;')
+      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nattribute float aTrim;\nattribute float aInside;\nattribute vec4 aDay;\nvarying float vGlow;\nvarying float vTrim;\nvarying float vInside;\nvarying vec4 vDay;' + (walls ? '\nvarying vec3 vWallPos;\nvarying vec3 vWallN;\nvarying float vWallBig;' : ''))
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;\nvTrim = aTrim;\nvInside = aInside;\nvDay = aDay;' + (walls ? WALL_VERTEX : ''))
     // What a surface gives off of its own colour: a little everywhere (less at night, or pale colours go khaki in the dark), a lot
     // for a window or lamp (more at night), and some for lit trim at night.
     const self = `mix(${f(NIGHT_LIGHT.selfDay)}, ${f(NIGHT_LIGHT.selfNight)}, uNight)`
     const glow = `mix(${f(NIGHT_LIGHT.glowDay)}, ${f(NIGHT_LIGHT.glowNight)}, uNight)`
     const keep = f(1 - NIGHT_LIGHT.glowLit)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vGlow;\nvarying float vTrim;\nvarying float vInside;\nvarying vec4 vDay;')
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vGlow;\nvarying float vTrim;\nvarying float vInside;\nvarying vec4 vDay;' + (walls ? '\nvarying vec3 vWallPos;\nvarying vec3 vWallN;\nvarying float vWallBig;' : ''))
       // By day a room's lining is its pastel day colour and gives off some of it, so the pastel holds under the roof; at night it is
       // its trim colour as before.
-      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat dayWall = vDay.w * (1.0 - uNight);\ndiffuseColor.rgb = mix(diffuseColor.rgb, vDay.rgb, dayWall);`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat dayWall = vDay.w * (1.0 - uNight);\ndiffuseColor.rgb = mix(diffuseColor.rgb, vDay.rgb, dayWall);${walls ? WALL_FRAGMENT : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (${self} + vGlow * ${glow} + vTrim * mix(${f(NIGHT_LIGHT.trimDay)}, ${f(NIGHT_LIGHT.trimNight)}, uNight) + dayWall * ${f(INTERIOR.daySelf)});`)
       // Under a roof, less of the sky's light; a glowing thing takes only part of the light that falls on it, so it keeps its colour.
       .replace(
@@ -100,14 +125,14 @@ function Shapes({ shape, data, glass = false }: { shape: Shape; data: ShapeInsta
     return g
   }, [shape, data])
   const material = useMemo(() => {
-    const m = glowMaterial()
+    const m = glowMaterial(shape === 'box' && !glass)
     if (glass) {
       m.transparent = true
       m.opacity = 0.55
       m.depthWrite = false
     }
     return m
-  }, [glass])
+  }, [glass, shape])
   useEffect(
     () => () => {
       geometry.dispose()
