@@ -1,0 +1,2 @@
+# Temporary files the engine writes beside a file and renames over it. The engine never stages them either.
+*.tmp
