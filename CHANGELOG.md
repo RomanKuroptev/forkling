@@ -2,6 +2,14 @@
 
 Engine releases, newest first. Dates are the tag dates in git (UTC); a release may have reached the server a day later. Every release is a git tag on `main`; the release PR number is in brackets. Product decisions behind these releases are in [`docs/decisions/`](docs/decisions/).
 
+## Unreleased
+
+### Fixed
+- Build results are no longer booked again once there are more than 100 of them: the settled-jobs check now keeps a time watermark (`mind.jobs.seenUntil`) for the ids it drops from its last-100 list (#561). This fix is in the live engine, not behind `v5.on`.
+
+### Changed
+- Walls have faint seams, so a wall seen close up still reads as a wall; the phone view has a slightly wider lens (#546). Not behind `v5.on`.
+
 ## v0.19.4 — 2026-11-23 (#492)
 - The server starts Merge's `pages.yml` after it pushes something Merge made, at once and then at most every 30 minutes (#490). Needs "Actions: Read and write" on the server's token (open TODO in [`docs/ops/server.md`](docs/ops/server.md)).
 - Merge sits on the front of its chair, clear of the backrest (#491). Its tail still clips the backrest.

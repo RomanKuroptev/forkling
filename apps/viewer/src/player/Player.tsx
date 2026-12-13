@@ -18,11 +18,10 @@ import { mergeSpot } from '../forkling/spot.ts'
 import { worldLand } from '../world/worldLand.ts'
 import { qaMode } from '../qa/params.ts'
 import { qaRegistry } from '../qa/registry.ts'
+import { CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS } from './body.ts'
 
 /** How long the first picture waits for Merge's first position before it stays at the old start (ms). */
 const ARRIVAL_WAIT_MS = 2000
-const CAPSULE_RADIUS = 0.3
-const CAPSULE_HALF_HEIGHT = 0.45
 /** Eyes sit this far above the capsule's centre, about 1.6 m above the ground. */
 const EYE_OFFSET = 0.7
 
