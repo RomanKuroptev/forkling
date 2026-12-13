@@ -11,7 +11,7 @@ import {
   sleepWindow,
   startPlayback,
 } from '@forkling/sim'
-import { monthOf, recordCall, rollLedger } from '../budget.ts'
+import { monthOf, pruneBudgetJournal, recordJournaled, rollLedger } from '../budget.ts'
 import { buildSystem } from '../prompts.ts'
 import { readWorld } from '../world.ts'
 import { livePrices, reconcileMade, visibleNotes } from '@forkling/sim'
@@ -32,7 +32,13 @@ export function createTick(dir: string, deps: TickDeps): Tick {
   const { pack, behaviors } = deps
   const nowMs = deps.now.getTime()
   const nowIso = deps.now.toISOString()
+  // Whether v5 is on is read first: it decides whether this tick's paid calls go to the budget journal (lane C's rule 2).
+  const mindConfig = readMindConfig(dir)
+  const v5On = mindConfig.config.v5.on
   const w = readWorld(dir, (f) => monthOf(f.timezone, nowMs))
+  // Lines brain/budget.json on disk already counts are dropped (a prune that did not run at the end of the last tick). It reads
+  // journalN from disk, so it is safe at any time; a throw is noted and the tick goes on. Never in a dry run, which writes nothing.
+  const pruneProblem = deps.dryRun ? null : tryPrune(dir)
   const { forkling } = w
   const tz = forkling.timezone
   const today = localDate(tz, nowMs)
@@ -45,7 +51,9 @@ export function createTick(dir: string, deps: TickDeps): Tick {
   let budget = rollLedger(w.budget, monthOf(tz, nowMs))
   // A note screened by the server since the last tick is booked here, once, so the loop is the only writer of the ledger.
   const outside = deps.dryRun ? [] : (deps.outsideCalls?.() ?? [])
-  for (const call of outside) budget = recordCall(budget, call)
+  // Under v5 each paid call is appended to the budget journal the moment it is booked; with v5 off it is exactly recordCall.
+  const budgetJournal = v5On && !deps.dryRun ? { dir } : null
+  for (const call of outside) budget = recordJournaled(budget, call, budgetJournal)
   if (asleep !== forkling.asleep) remember.push({ at: nowIso, kind: asleep ? 'sleep' : 'wake', text: asleep ? 'Went to bed.' : 'Woke up.' })
 
   // Where the body is now: exactly what a viewer would have seen since the last commit.
@@ -64,9 +72,8 @@ export function createTick(dir: string, deps: TickDeps): Tick {
     mind.grants = granted.grants
   }
 
-  const mindConfig = readMindConfig(dir)
   // Spec v5: the quest's files, read only while the switch is on (decided 1.1).
-  const quest = mindConfig.config.v5.on ? readQuest(dir) : null
+  const quest = v5On ? readQuest(dir) : null
   const t: Tick = {
     dir,
     deps,
@@ -78,7 +85,7 @@ export function createTick(dir: string, deps: TickDeps): Tick {
     tz,
     today,
     evening: eveningOf(tz, forkling.seed, nowMs),
-    notes: [...(mindConfig.problem ? [mindConfig.problem] : []), ...(quest?.problems ?? [])],
+    notes: [...(mindConfig.problem ? [mindConfig.problem] : []), ...(quest?.problems ?? []), ...(pruneProblem ? [pruneProblem] : [])],
     parts,
     calls: [...outside],
     attempts: outside.map((c) => ({ kind: c.kind, model: c.model, usd: c.usd, ok: true })),
@@ -89,6 +96,7 @@ export function createTick(dir: string, deps: TickDeps): Tick {
     asleep,
     window,
     budget,
+    budgetJournal,
     credits: w.credits,
 
 
@@ -174,4 +182,14 @@ export function createTick(dir: string, deps: TickDeps): Tick {
   }
   t.ask = makeAsk(t)
   return t
+}
+
+/** The prune at the tick's start (lane C's rule 2): a throw is noted, never fatal. */
+function tryPrune(dir: string): string | null {
+  try {
+    pruneBudgetJournal(dir)
+    return null
+  } catch (e) {
+    return `the budget journal could not be pruned: ${(e as Error).message}`
+  }
 }

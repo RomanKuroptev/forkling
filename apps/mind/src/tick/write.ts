@@ -19,6 +19,7 @@ import {
 } from '@forkling/schema'
 import { toRepoIntention } from '@forkling/sim'
 import { renderPlan } from '../plan-page.ts'
+import { pruneBudgetJournal } from '../budget.ts'
 import { appendStream, appendTimeline, prune } from '../stream.ts'
 import { formatReviewNote, REVIEW_NOTES_DIR, V5_PATHS, writeBytes, writeJson, writeText, type ReviewNote } from '../world.ts'
 import type { Tick, TickResult } from './context.ts'
@@ -49,7 +50,8 @@ export function writeWorld(t: Tick): TickResult {
   const mindChanged = !same(withoutBrokenOff(mind), withoutBrokenOff(w.mindState))
   const workedChanged = goals.now?.workedSec !== w.goals.now?.workedSec
   const brokenOffChanged = !same(mind.brokenOff, w.mindState.brokenOff)
-  const budgetChanged = !same(budget, w.budget)
+  // Also when only journalN moved (a fold that booked nothing new): otherwise the prune keeps every line (lane C's rule 6).
+  const budgetChanged = !same(budget, w.budget) || budget.journalN !== w.budgetOnDisk.journalN
   const beliefsChanged = !same(beliefs, w.beliefs)
   const interestsChanged = !same(interests, w.interests)
   const wantsChanged = !same(t.wants, w.wants.wants)
@@ -94,8 +96,11 @@ export function writeWorld(t: Tick): TickResult {
       if (writeJson(dir, 'forkling.json', next)) written.push('forkling.json')
     }
     if ((goalsChanged || (writeBody && workedChanged)) && writeJson(dir, 'mind/goals.json', goals)) written.push('mind/goals.json')
+    // brain/budget.json goes to disk BEFORE mind/state.json, which holds jobs.seen: a throw between the two then counts a job's cost
+    // again at worst, never loses it (lane C's rule 5). `written` keeps its old order, so the tick log reads as before.
+    const budgetWritten = budgetChanged && writeJson(dir, 'brain/budget.json', budget)
     if ((mindChanged || (writeBody && brokenOffChanged)) && writeJson(dir, 'mind/state.json', mind)) written.push('mind/state.json')
-    if (budgetChanged && writeJson(dir, 'brain/budget.json', budget)) written.push('brain/budget.json')
+    if (budgetWritten) written.push('brain/budget.json')
     if (beliefsChanged && writeJson(dir, 'memory/beliefs.json', beliefs)) written.push('memory/beliefs.json')
     if (interestsChanged && writeJson(dir, 'brain/interests.json', interests)) written.push('brain/interests.json')
     if (wantsChanged && writeJson(dir, 'mind/wants.json', { wants: t.wants })) written.push('mind/wants.json')
@@ -145,6 +150,15 @@ export function writeWorld(t: Tick): TickResult {
     }
     // A new morning clears out streams past their keeping time.
     if (!asleep && forkling.asleep) written.push(...prune(dir, today))
+    // Only after brain/budget.json was written in this writeWorld: the prune drops the lines that file on disk counts (lane C's rule 7).
+    if (budgetChanged) {
+      try {
+        pruneBudgetJournal(dir)
+      } catch (e) {
+        // Never fatal: every fold ignores lines at or below journalN, and the next tick's start prunes again.
+        t.notes.push(`the budget journal could not be pruned: ${(e as Error).message}`)
+      }
+    }
   }
 
   const summary = parts.length > 0 ? parts.join(', ') : written.length > 0 ? 'sync' : ''

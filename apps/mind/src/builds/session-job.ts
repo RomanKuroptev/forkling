@@ -4,7 +4,7 @@ import { join, relative } from 'node:path'
 import { BudgetLedger, Forkling, Goals, SessionJob, type BudgetCall } from '@forkling/schema'
 import { isAsleepAt } from '@forkling/sim'
 import type { BuildHandler } from '../build-worker.ts'
-import { guardLedger, monthOf, recordCall, rollLedger, sessionPoints } from '../budget.ts'
+import { guardLedger, monthOf, readBudgetNow, recordCall, sessionPoints } from '../budget.ts'
 import { readMoney } from '../credits.ts'
 import { clampText } from '../decision.ts'
 import { DEFAULT_SEED } from '../seed.ts'
@@ -44,16 +44,10 @@ const readText = (dir: string, rel: string) => {
 }
 
 /** The month's ledger from disk, as the loop keeps it. */
-function ledgerOnDisk(dir: string, month: string): BudgetLedger {
-  let stored: unknown = null
-  try {
-    stored = JSON.parse(readFileSync(join(dir, 'brain/budget.json'), 'utf8'))
-  } catch {
-    // no ledger yet: an empty month
-  }
-  const parsed = BudgetLedger.safeParse(stored)
-  // For the guard only: its cap is the effective one, with this month's credits (spec v4 5.3).
-  return guardLedger(rollLedger(parsed.success ? parsed.data : BudgetLedger.parse({ month }), month), readMoney(dir))
+function ledgerOnDisk(dir: string, month: string, timezone: string): BudgetLedger {
+  // For the guard only: brain/budget.json with the budget journal folded in (lane C's rule 8), its cap the effective one, with this
+  // month's credits (spec v4 5.3). Never written, so its calls are booked with recordCall, never journalled.
+  return guardLedger(readBudgetNow(dir, month, timezone), readMoney(dir))
 }
 
 /** Every file under `dir`, relative to it, with `/`. */
@@ -155,7 +149,7 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
       const config = readMindConfig(world).config
       v5 = config.v5.on
       const month = monthOf(o.timezone, o.now())
-      const ledger = () => calls.reduce(recordCall, ledgerOnDisk(world, month))
+      const ledger = () => calls.reduce(recordCall, ledgerOnDisk(world, month, o.timezone))
       // Plan, build, review (spec v5 6.3): for the big work and for a trial's project.
       const projDir = join(scratch, PROJECTS_DIR, project.id)
       planDir = projDir
