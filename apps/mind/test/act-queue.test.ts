@@ -1037,3 +1037,85 @@ describe('follow-ups of the fourth review of #530', () => {
     expect(JSON.parse(readFileSync(join(dir, 'acts/jam-1.json'), 'utf8')).state).toBe('unknown')
   })
 })
+
+describe('an unreadable proposal file is never taken as no trial', () => {
+  it('a drafted act waits, with a note, and is neither checked, failed nor its power revoked', async () => {
+    const dir = world()
+    draft(dir)
+    writeFileSync(join(dir, 'proposals/jam.md'), '---\nnot: [a proposal\n---\n')
+    let reads = 0
+    const d = deps(dir, { reader: async () => (reads++, { verdict: 'send', why: 'fine' }) })
+    const r = await runActQueue(d)
+    expect(act(dir).state).toBe('drafted')
+    expect(reads).toBe(0)
+    expect(d.issues.issues.size).toBe(0)
+    expect(readPowers(dir)).toEqual([power()])
+    expect(r.problems.join('\n')).toContain('proposals/jam.md cannot be read')
+    // The note comes once a day, not on every poll.
+    expect((await runActQueue(d)).problems.join('\n')).not.toContain('proposals/jam.md')
+  })
+
+  it('an approved act waits and is not sent; once the file reads again it goes', async () => {
+    const dir = world()
+    draft(dir)
+    const d = deps(dir)
+    await runActQueue(d)
+    d.issues.label(100, { name: 'yes' })
+    const good = readFileSync(join(dir, 'proposals/jam.md'), 'utf8')
+    writeFileSync(join(dir, 'proposals/jam.md'), good.slice(0, 40))
+    await runActQueue(d)
+    expect(act(dir).state).toBe('approved')
+    expect(d.adapter.sent).toHaveLength(0)
+    expect(readPowers(dir)).toEqual([power()])
+    writeFileSync(join(dir, 'proposals/jam.md'), good)
+    await runActQueue(d)
+    expect(act(dir).state).toBe('sent')
+  })
+})
+
+describe('powers end by date as a backstop (after #547)', () => {
+  /** A trial whose file still says trial: the clock that would end it has not run (v5 switched on again while Merge slept). */
+  function stale(endsOn: string): string {
+    const dir = world()
+    draft(dir)
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: '2026-10-01', endsOn } }))
+    return dir
+  }
+
+  it('an act of a trial more than 21 days past its end is not sent, whatever the file says, and the power is revoked', async () => {
+    const dir = stale('2026-11-18')
+    const d = deps(dir)
+    await runActQueue(d)
+    expect(act(dir)).toMatchObject({ state: 'failed', reason: 'the power is no longer granted' })
+    expect(readPowers(dir)).toEqual([power('revoked')])
+    expect(d.issues.issues.size).toBe(0)
+  })
+
+  it('21 days after the end is still the last day', async () => {
+    const dir = stale('2026-11-19')
+    await runActQueue(deps(dir))
+    expect(act(dir).state).toBe('waiting')
+    expect(readPowers(dir)).toEqual([power()])
+  })
+
+  it('an approved act past the date is not sent', async () => {
+    const dir = world()
+    draft(dir)
+    const d = deps(dir)
+    await runActQueue(d)
+    d.issues.label(100, { name: 'yes' })
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: '2026-10-01', endsOn: '2026-11-01' } }))
+    await runActQueue(d)
+    expect(act(dir)).toMatchObject({ state: 'failed', reason: 'the power is no longer granted' })
+    expect(d.adapter.sent).toHaveLength(0)
+  })
+
+  it('a kept trial counts from its current end', async () => {
+    const dir = world({ powers: [power('kept')] })
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal({ ...proposal('jam', 'kept'), trial: { startedOn: '2026-12-01', endsOn: '2026-12-31' } }))
+    draft(dir)
+    await runActQueue(deps(dir))
+    expect(act(dir).state).toBe('waiting')
+    expect(readPowers(dir)).toEqual([power('kept')])
+  })
+})

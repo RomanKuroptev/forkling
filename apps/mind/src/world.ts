@@ -214,6 +214,26 @@ export function readProposals(dir: string): Proposal[] {
   })
 }
 
+/**
+ * `proposals/*.md` with the ids of the files that could not be read or do not parse (the file name without `.md`). Unreadable is never
+ * empty: the acts and powers read this, so one bad read of a trial's file is not taken as no trial.
+ */
+export function readProposalsChecked(dir: string): { proposals: Proposal[]; unreadable: string[] } {
+  const proposals: Proposal[] = []
+  const unreadable: string[] = []
+  for (const rel of listFiles(dir, 'proposals', '.md')) {
+    let p: Proposal | null = null
+    try {
+      p = parseProposal(readFileSync(join(dir, rel), 'utf8'))
+    } catch {
+      p = null
+    }
+    if (p) proposals.push(p)
+    else unreadable.push(rel.slice('proposals/'.length, -'.md'.length))
+  }
+  return { proposals, unreadable }
+}
+
 /** `proposals/<id>.check.json`, or null when there is none. A file that does not fit is an error. */
 export const readProposalCheck = (dir: string, id: string): ProposalCheck | null => (existsSync(join(dir, V5_PATHS.proposalCheck(id))) ? readJson(dir, V5_PATHS.proposalCheck(id), ProposalCheck) : null)
 

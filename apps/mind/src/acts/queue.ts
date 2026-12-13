@@ -6,11 +6,11 @@ import { Act, isRunningTrial, localDateIn, MindConfig, sendableOf, type Powers, 
 import { bodyOf, bodyProblem, MAX_ISSUE_BODY, type BodyPart } from '../issues.ts'
 import { FORKLING_MARK, MERGE_WRITES, type IssueClient, type IssueLabel, type IssueState } from '../issues-types.ts'
 import { writeAct, writePowers } from '../tick/write.ts'
-import { readPowers, readProposals, readTools, V5_PATHS } from '../world.ts'
+import { readPowers, readProposals, readProposalsChecked, readTools, V5_PATHS } from '../world.ts'
 import { adapterKey, AdapterRefused, FRAME_LIMITS, v5OnIn, type Adapter, type Adapters, type OutboxFile } from './adapter.ts'
 import { asText } from './draft.ts'
 import { hashOf, readOutbox, type OutboxSnapshot } from './hash.ts'
-import { syncPowersStep } from './powers.ts'
+import { pastBackstop, syncPowersStep } from './powers.ts'
 
 /**
  * The second reader of an act (decided 9.3, call kind `actcheck`, Sonnet, no tools): it reads every act before it goes to Roman's issue,
@@ -183,11 +183,18 @@ function updatePowers(dir: string, act: Act, change: (n: number) => number): voi
   if (JSON.stringify(next) !== JSON.stringify(powers)) writePowers(dir, next)
 }
 
-/** Granted now: a power held by the act's trial, and the trial's file still running with the adapter in what Roman's yes granted. */
-function granted(dir: string, act: Act): boolean {
-  const proposal = readProposals(dir).find((p) => p.id === act.proposal)
-  if (!proposal || !isRunningTrial(proposal.state) || proposal.state === 'dropped' || proposal.state === 'ended' || !(proposal.granted ?? []).includes(act.adapter)) return false
-  return readPowers(dir).some((p) => p.adapter === act.adapter && p.proposal === act.proposal && p.state !== 'revoked')
+/**
+ * Granted now: a power held by the act's trial, and the trial's file still running with the adapter in what Roman's yes granted, and
+ * not past the backstop by date. `wait` when the trial's file cannot be read this time: unreadable is never empty, so the act is
+ * neither sent nor failed until the file reads again.
+ */
+function granted(dir: string, act: Act, today: string): 'yes' | 'no' | 'wait' {
+  const { proposals, unreadable } = readProposalsChecked(dir)
+  const proposal = proposals.find((p) => p.id === act.proposal)
+  if (!proposal && unreadable.includes(act.proposal)) return 'wait'
+  if (!proposal || !isRunningTrial(proposal.state) || proposal.state === 'dropped' || proposal.state === 'ended' || !(proposal.granted ?? []).includes(act.adapter)) return 'no'
+  if (pastBackstop(proposal, today)) return 'no'
+  return readPowers(dir).some((p) => p.adapter === act.adapter && p.proposal === act.proposal && p.state !== 'revoked') ? 'yes' : 'no'
 }
 
 function readConfigAndZone(dir: string): { withoutAsking: readonly string[]; timezone: string } {
@@ -365,6 +372,19 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
     return readActs().filter((a) => (adapter === null || a.adapter === adapter) && ['sending', 'sent', 'unknown'].includes(a.state) && dayOf(a) !== undefined && localDateIn(timezone, Date.parse(dayOf(a)!)) === today).length
   }
 
+  /** The power check of one act; a trial file that cannot be read is noted once a day and the act waits. */
+  const powerOf = (a: Act): 'yes' | 'no' | 'wait' => {
+    const g = granted(dir, a, today)
+    if (g === 'wait') {
+      const key = `${resolve(dir)}|proposals/${a.proposal}.md|${a.id}`
+      if (badFileReported.get(key) !== today) {
+        badFileReported.set(key, today)
+        problems.push(`${a.id}: proposals/${a.proposal}.md cannot be read, so the act waits`)
+      }
+    }
+    return g
+  }
+
   /** One act's step. Returns nothing; every outcome is in the act file. */
   async function step(start: Act): Promise<void> {
     let act = start
@@ -385,7 +405,9 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
       if (!snapshot) return outboxChanged(act)
       const proposal = readProposals(dir).find((p) => p.id === act.proposal)
       // The power before any paid call and before any issue opens.
-      if (!granted(dir, act)) {
+      const power = powerOf(act)
+      if (power === 'wait') return
+      if (power === 'no') {
         save({ ...act, state: 'failed', reason: 'the power is no longer granted' })
         return
       }
@@ -500,7 +522,9 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
     }
     if (act.state !== 'approved') return
 
-    if (!granted(dir, act)) {
+    const power = powerOf(act)
+    if (power === 'wait') return
+    if (power === 'no') {
       save({ ...act, state: 'failed', reason: 'the power is no longer granted' })
       await tell(act.issue, 'This act was not sent: its power is no longer granted.')
       return

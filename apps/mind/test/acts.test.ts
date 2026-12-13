@@ -205,6 +205,14 @@ describe('draftAct (decided 5.1 to 5.3)', () => {
     expect(draftAct({ dir, proposal: 'nope', draft: draft(), nowIso: NOW, ...deps })).toMatchObject({ ok: false })
   })
 
+  it('refuses, without saying there is no trial, while the trial file cannot be read, and past the date backstop', () => {
+    const torn = base({ 'proposals/jam.md': 'not a proposal' })
+    expect(draftAct({ dir: torn, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toEqual({ ok: false, reason: 'proposals/jam.md cannot be read just now' })
+    const stale = base({ 'proposals/jam.md': formatProposal({ ...proposal('jam', 'trial'), trial: { startedOn: '2026-10-01', endsOn: '2026-11-01' } }) })
+    expect(draftAct({ dir: stale, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toEqual({ ok: false, reason: "jam's trial ended more than 21 days ago" })
+    expect(readActs(stale)).toEqual([])
+  })
+
   it('refuses an adapter that is not an engine adapter, or not granted', () => {
     const dir = base({ 'mind/powers.json': '[]' })
     expect(draftAct({ dir, proposal: 'jam', draft: draft(), nowIso: NOW, ...deps })).toMatchObject({ ok: false, reason: expect.stringMatching(/not granted/) })
@@ -355,5 +363,31 @@ describe('outboxHash (decided 5.3)', () => {
       ctx.skip()
     }
     expect(outboxHash(dir, result.act)).toBeNull()
+  })
+})
+
+describe('powers: unreadable files and the date backstop', () => {
+  const ended = (state: Proposal['state'], endsOn: string): Proposal => ({ ...proposal('jam', state), trial: { startedOn: '2026-10-01', endsOn } })
+
+  it('keeps the power of a proposal whose file could not be read this time', () => {
+    expect(syncPowers([], [power('fake', 'jam', 'trial')], NOW, { unreadable: ['jam'] })).toEqual([power('fake', 'jam', 'trial')])
+    expect(syncPowers([], [power('fake', 'jam', 'kept')], NOW, { unreadable: ['jam'] })).toEqual([power('fake', 'jam', 'kept')])
+  })
+
+  it('revokes a power more than 3 x noAnswerDays after its trial ended, whatever the state says, and grants none from it', () => {
+    for (const state of ['trial', 'review', 'kept'] as const) {
+      expect(syncPowers([ended(state, '2026-11-18')], [power('fake', 'jam', 'trial')], NOW, { today: '2026-12-10' })).toEqual([power('fake', 'jam', 'revoked')])
+      expect(syncPowers([ended(state, '2026-11-18')], [], NOW, { today: '2026-12-10' })).toEqual([])
+      expect(syncPowers([ended(state, '2026-11-19')], [], NOW, { today: '2026-12-10' })).toHaveLength(1)
+    }
+  })
+
+  it('syncPowersStep reads the files: an unreadable proposal keeps its power, a stale one loses it', () => {
+    const dir = world({ 'mind/config.json': V5_ON, 'mind/powers.json': JSON.stringify([power('fake', 'jam', 'trial')]), 'proposals/jam.md': 'not a proposal' })
+    expect(syncPowersStep(dir, NOW)).toBe(false)
+    expect(readPowers(dir)).toEqual([power('fake', 'jam', 'trial')])
+    writeFileSync(join(dir, 'proposals/jam.md'), formatProposal(ended('trial', '2026-11-01')))
+    expect(syncPowersStep(dir, NOW)).toBe(true)
+    expect(readPowers(dir)).toEqual([power('fake', 'jam', 'revoked')])
   })
 })

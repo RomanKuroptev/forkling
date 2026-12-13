@@ -1,6 +1,8 @@
-import { isRunningTrial, type AdapterId, type Powers, type Proposal } from '@forkling/schema'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { isRunningTrial, localDateIn, PROPOSAL_LIMITS, type AdapterId, type Powers, type Proposal } from '@forkling/schema'
 import { writePowers } from '../tick/write.ts'
-import { readPowers, readProposals } from '../world.ts'
+import { readPowers, readProposalsChecked } from '../world.ts'
 import { v5OnIn } from './adapter.ts'
 
 /**
@@ -11,22 +13,61 @@ import { v5OnIn } from './adapter.ts'
  * proposal, so revoking one trial's power leaves the same adapter granted while another running trial holds it. A revoked power never
  * comes back on its own: that would take a new proposal and a new yes.
  */
-export function syncPowers(proposals: readonly Pick<Proposal, 'id' | 'state' | 'granted'>[], powers: Powers, nowIso: string): Powers {
+export function syncPowers(
+  proposals: readonly Pick<Proposal, 'id' | 'state' | 'granted' | 'trial'>[],
+  powers: Powers,
+  nowIso: string,
+  o: { unreadable?: readonly string[]; today?: string } = {},
+): Powers {
   const byId = new Map(proposals.map((p) => [p.id, p]))
+  const unreadable = new Set(o.unreadable ?? [])
+  const today = o.today ?? nowIso.slice(0, 10)
   const next: Powers = powers.map((power) => {
     if (power.state === 'revoked') return power
+    // A file that could not be read this time is not a proposal that is gone: the power stays as it is until the file reads again.
+    if (unreadable.has(power.proposal) && !byId.has(power.proposal)) return power
     const p = byId.get(power.proposal)
-    if (!p || !isRunningTrial(p.state) || !(p.granted ?? []).includes(power.adapter)) return { ...power, state: 'revoked' }
+    if (!p || !isRunningTrial(p.state) || !(p.granted ?? []).includes(power.adapter) || pastBackstop(p, today)) return { ...power, state: 'revoked' }
     return { ...power, state: p.state === 'kept' ? 'kept' : 'trial' }
   })
   for (const p of proposals) {
-    if (!isRunningTrial(p.state)) continue
+    if (!isRunningTrial(p.state) || pastBackstop(p, today)) continue
     for (const adapter of p.granted ?? []) {
       if (next.some((x) => x.adapter === adapter && x.proposal === p.id)) continue
       next.push({ adapter, proposal: p.id, grantedAt: nowIso, state: p.state === 'kept' ? 'kept' : 'trial', approvalsInARow: 0 })
     }
   }
   return next
+}
+
+/** The days after a trial's end (its current `endsOn`, so a kept trial counts from its new end) after which its powers end by date. */
+export const BACKSTOP_DAYS = 3 * PROPOSAL_LIMITS.noAnswerDays
+
+/**
+ * The backstop by date (after #547's review): a trial's powers are not usable once today is later than its `endsOn` plus 21 days,
+ * whatever its state says. It covers a trial clock that has not run, for example right after v5 is switched on again while Merge sleeps.
+ */
+export function pastBackstop(p: Pick<Proposal, 'trial'>, today: string): boolean {
+  if (!p.trial) return false
+  const last = new Date(Date.parse(`${p.trial.endsOn}T00:00:00Z`) + BACKSTOP_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  return today > last
+}
+
+/** Today in the forkling's time zone (`forkling.json`), Europe/Stockholm when it has none or cannot be read. */
+export function todayIn(dir: string, nowIso: string): string {
+  let tz = 'Europe/Stockholm'
+  try {
+    const path = join(dir, 'forkling.json')
+    const read = existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as { timezone?: unknown }).timezone : undefined
+    if (typeof read === 'string' && read) tz = read
+  } catch {
+    // The default zone.
+  }
+  try {
+    return localDateIn(tz, Date.parse(nowIso))
+  } catch {
+    return localDateIn('Europe/Stockholm', Date.parse(nowIso))
+  }
 }
 
 /** Whether an adapter is granted: held by at least one power in trial or kept. */
@@ -42,6 +83,7 @@ export const grantedAdapters = (powers: Powers): AdapterId[] => [...new Set(powe
 export function syncPowersStep(dir: string, nowIso: string): boolean {
   if (!v5OnIn(dir)) return false
   const before = readPowers(dir)
-  const after = syncPowers(readProposals(dir), before, nowIso)
+  const { proposals, unreadable } = readProposalsChecked(dir)
+  const after = syncPowers(proposals, before, nowIso, { unreadable, today: todayIn(dir, nowIso) })
   return JSON.stringify(before) === JSON.stringify(after) ? false : writePowers(dir, after)
 }
