@@ -263,8 +263,11 @@ function takeLock(path: string, nowMs: number): true | QueueBusy {
 
 /** An error that must end the run, not only this act's step: the commit of `sending` and lane H's crash hook. */
 class Stop extends Error {
-  constructor(readonly inner: unknown) {
+  // A plain field, not a parameter property: node runs this file with its types stripped and refuses those.
+  readonly inner: unknown
+  constructor(inner: unknown) {
     super('stop')
+    this.inner = inner
   }
 }
 
