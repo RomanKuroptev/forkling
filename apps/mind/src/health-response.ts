@@ -38,7 +38,7 @@ const readState = (dir: string): MindState | null => {
 }
 
 /** Read from the world on disk, which the loop keeps current, so it works without reaching into the loop. */
-export function buildHealthResponse(dir: string, nowMs: number, sandbox: 'ok' | 'missing' = 'missing'): HealthResponse {
+export function buildHealthResponse(dir: string, nowMs: number, sandbox: 'ok' | 'missing' = 'missing', serverWarnings: readonly string[] = []): HealthResponse {
   const forkling = Forkling.parse(JSON.parse(readFileSync(join(dir, 'forkling.json'), 'utf8')))
   const today = localDate(forkling.timezone, nowMs)
   const asleep = isAsleepAt(nowMs, { seed: forkling.seed, timezone: forkling.timezone, lateNight: forkling.lateNight })
@@ -47,7 +47,8 @@ export function buildHealthResponse(dir: string, nowMs: number, sandbox: 'ok' | 
   const state = readState(dir)
   const credit = state?.credit ?? null
   // The state file is newer than health.json (written at most once a minute), so its credit line replaces the one there.
-  const warnings = (health?.warnings ?? []).filter((w) => !w.startsWith('credit empty'))
+  // The server's own lines first (spec v5: why the open web is off), then health.json's.
+  const warnings = [...serverWarnings, ...(health?.warnings ?? []).filter((w) => !w.startsWith('credit empty'))]
   return {
     up: true,
     now: new Date(nowMs).toISOString(),

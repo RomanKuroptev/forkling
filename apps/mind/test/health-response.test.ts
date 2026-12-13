@@ -60,6 +60,12 @@ describe('buildHealthResponse (what GET /health says, and what the watchdog read
     expect(Array.isArray(r.warnings)).toBe(true)
   })
 
+  it("shows the server's own lines (why the open web is off) before health.json's, and nothing more when there are none", () => {
+    const at = Date.parse('2026-11-12T09:00:00Z')
+    expect(buildHealthResponse(dir, at, 'ok', ['the open web is off: FORKLING_PUBLIC_ADDRESSES is not set']).warnings).toEqual(['the open web is off: FORKLING_PUBLIC_ADDRESSES is not set'])
+    expect(buildHealthResponse(dir, at, 'ok', [])).toEqual(buildHealthResponse(dir, at, 'ok'))
+  })
+
   it('does not fall over on a state file it cannot read', () => {
     mkdirSync(join(dir, 'mind'), { recursive: true })
     writeFileSync(join(dir, 'mind/state.json'), '{ nope')
