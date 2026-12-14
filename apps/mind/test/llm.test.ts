@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { anthropicClient, effortFor, outputFormat, requestParams, stopFailure, thinkingFor, userContent } from '../src/llm.ts'
+import { anthropicClient, cacheFor, effortFor, outputFormat, requestParams, stopFailure, thinkingFor, userContent, V5_CALL_KINDS, V5_UNCACHED_KINDS, type CallKind } from '../src/llm.ts'
 import { TINKER_MAX_TOKENS } from '../src/builds/tinker.ts'
 
 /**
@@ -71,6 +71,36 @@ describe('requestParams', () => {
     expect(off.thinking).toEqual({ type: 'disabled' })
     expect(off.output_config.effort).toBe('low')
     expect('thinking' in requestParams({ ...base, model: 'claude-haiku-5-5', effort: 'medium' })).toBe(false)
+  })
+})
+
+describe('the prompt cache per call kind (v5)', () => {
+  const base = { system: 's', user: 'u', maxTokens: 100, effort: 'medium' as const, schema: z.object({ a: z.string() }) }
+
+  it('caches the system block of every request, as it always did, unless the request says off', () => {
+    expect(requestParams({ ...base, kind: 'reflection', model: 'claude-sonnet-5-5' }).system).toEqual([{ type: 'text', text: 's', cache_control: { type: 'ephemeral' } }])
+    expect(requestParams({ ...base, kind: 'reflection', model: 'claude-sonnet-5-5', cache: 'off' }).system).toEqual([{ type: 'text', text: 's' }])
+  })
+
+  it('is the table: the kinds that only ever wrote the cache, and no other', () => {
+    expect([...V5_UNCACHED_KINDS].sort()).toEqual(['expand', 'factcheck', 'goalreview', 'propose', 'reflection', 'scout', 'sleep', 'sleeplate', 'weekly'])
+  })
+
+  it('with v5 off no kind on any model loses its cache', () => {
+    const kinds: CallKind[] = [...V5_UNCACHED_KINDS, ...V5_CALL_KINDS, 'sketch', 'thought', 'morning']
+    for (const kind of kinds) for (const model of ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'] as const) expect(cacheFor(kind, model, false)).toBeUndefined()
+  })
+
+  it('under v5 the table kinds go without the cache on Sonnet and Opus, and Haiku keeps it', () => {
+    for (const kind of V5_UNCACHED_KINDS) {
+      expect(cacheFor(kind, 'claude-sonnet-5-5', true)).toBe('off')
+      expect(cacheFor(kind, 'claude-opus-5-5', true)).toBe('off')
+      expect(cacheFor(kind, 'claude-haiku-5-5', true)).toBeUndefined()
+    }
+  })
+
+  it('under v5 the kinds that read the cache keep it: sketches in pairs, a repair, a morning plan on Sonnet, and what was never measured', () => {
+    for (const kind of ['sketch', 'repair', 'morning', 'tinker', 'found', 'rework', 'reply', 'notecheck', 'actcheck', 'trialreview', 'fieldnote', 'buildplan', 'buildreview'] as const) expect(cacheFor(kind, 'claude-sonnet-5-5', true)).toBeUndefined()
   })
 })
 

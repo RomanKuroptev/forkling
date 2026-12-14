@@ -43,6 +43,8 @@ export interface LlmRequest<T = unknown, K extends CallKind = CallKind> {
   effort: 'low' | 'medium'
   /** `off` sends `thinking: {type: 'disabled'}`. Only for Haiku at low effort; Sonnet's thinking cannot be switched off. */
   thinking?: 'off'
+  /** `off` sends the system block without `cache_control` (`cacheFor`): a prefix nothing reads again is not paid for as a cache write. */
+  cache?: 'off'
   /** The shape of the answer, as structured output. */
   schema: z.ZodType<T>
 }
@@ -53,6 +55,33 @@ export const effortFor = (kind: CallKind): 'low' | 'medium' => (MEDIUM_KINDS.has
 
 /** Haiku 5.5 thinks by default and accepts `disabled` at effort `high` or below, so low-effort Haiku rows run without it (spec 13). */
 export const thinkingFor = (model: ModelId, effort: 'low' | 'medium'): 'off' | undefined => (model === 'claude-haiku-5-5' && effort === 'low' ? 'off' : undefined)
+
+/**
+ * The Sonnet and Opus call kinds whose system block is not cached under v5: a 5-minute cache write costs 1.25 times the input price and a
+ * read 0.05 times, so caching pays only when more than about one call in five reads (0.25 / 1.2). These kinds come hours apart by design,
+ * so each call only wrote. Counted in the six real fast-forward runs of 14 December 2026 (calls that read the cache, of all calls; a
+ * fast-forward packs a day into minutes, so the live server reads less often than this):
+ *
+ * | kind       | model  | read  | why it cannot read                                                                         |
+ * | ---------- | ------ | ----- | ------------------------------------------------------------------------------------------ |
+ * | reflection | Sonnet | 2/13  | hours apart; both reads were two reflections inside five real minutes of a fast run        |
+ * | sleep      | Sonnet | 0/14  | one batch a night                                                                          |
+ * | sleeplate  | Sonnet | 1/6   | at most one a morning; the read was another run's write at the same moment                 |
+ * | goalreview | Sonnet | 0/3   | every third day                                                                            |
+ * | weekly     | Sonnet | 0/2   | once a week                                                                                |
+ * | expand     | Sonnet | 0/2   | one call per build job, far apart                                                          |
+ * | scout      | Opus   | 1/14  | at most a few a day; the read was another run's write                                      |
+ * | propose    | Opus   | 0/11  | the shorter try follows in seconds but has its own system prompt (4,509 then 4,243 tokens) |
+ * | factcheck  | Sonnet | 1/5   | one per proposal sent to the check; a 739-token prefix                                     |
+ *
+ * Kept cached: sketch (41/63: sketches come in pairs), repair (1/1: seconds after the page it repairs, same system prompt), a morning
+ * plan on Sonnet (1/4: a plan turned down is asked again at once), every Haiku call (276 of 336 read), and every kind none of the runs
+ * made (tinker, found, rework, reply, notecheck, actcheck, trialreview, fieldnote, buildplan, buildreview): no numbers, no change.
+ */
+export const V5_UNCACHED_KINDS: ReadonlySet<CallKind> = new Set(['reflection', 'sleep', 'sleeplate', 'goalreview', 'weekly', 'expand', 'scout', 'propose', 'factcheck'])
+
+/** Whether a call's system block is cached: `off` only under v5, for a kind of `V5_UNCACHED_KINDS`, and never for Haiku. With v5 off every call caches, as before. */
+export const cacheFor = (kind: CallKind, model: ModelId, v5: boolean): 'off' | undefined => (v5 && model !== 'claude-haiku-5-5' && V5_UNCACHED_KINDS.has(kind) ? 'off' : undefined)
 
 /** Why a call that came back gave no answer (spec 11.3). A refusal is never retried with the same input. */
 export type StopFailure = 'refusal' | 'cut_off' | 'unparsed'
@@ -281,12 +310,12 @@ export function parseAnswer<T>(text: string, schema: z.ZodType<T>): { parsed: T 
   return { parsed: null, error: issues.join('; ') }
 }
 
-/** The request body shared by a live call and a batched one. The prefix is identical on every call, so cache it. */
+/** The request body shared by a live call and a batched one. The prefix is identical on every call, so cache it (unless `cache` is `off`). */
 export function requestParams(request: LlmRequest) {
   return {
     model: request.model,
     max_tokens: request.maxTokens,
-    system: [{ type: 'text' as const, text: request.system, cache_control: { type: 'ephemeral' as const } }],
+    system: [{ type: 'text' as const, text: request.system, ...(request.cache === 'off' ? {} : { cache_control: { type: 'ephemeral' as const } }) }],
     messages: [{ role: 'user' as const, content: userContent(request.user, request.images) }],
     output_config: { effort: request.effort, format: outputFormat(request.schema) },
     ...(request.thinking === 'off' ? { thinking: { type: 'disabled' as const } } : {}),

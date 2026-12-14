@@ -2,7 +2,7 @@ import { dayNumber, SleepRewriteAnswer, type BudgetCall, type StreamEntry } from
 import { applyBeliefOps, checkReflection, fitDiaryLines, rewriteWants, wantsFromRewrite } from '@forkling/sim'
 import { canSpend, effectiveCapUsd, costUsd, estimateCallUsd, estimateTokens, MAX_PROMPT_TOKENS, recordJournaled } from '../budget.ts'
 import { claimsHuman } from '../honesty.ts'
-import { stopFailure, thinkingFor } from '../llm.ts'
+import { cacheFor, stopFailure, thinkingFor } from '../llm.ts'
 import { buildSleepUser } from '../prompts/sleep.ts'
 import { renderJournal, renderSummary } from '../reflect.ts'
 import { readStream } from '../stream.ts'
@@ -105,7 +105,8 @@ async function send(t: Tick): Promise<void> {
   else if (!canSpend(t.budget, maxUsd, t.credits)) notes.push(`monthly budget reached ($${t.budget.spentUsd.toFixed(2)} of $${effectiveCapUsd(t.budget, t.credits)}): no sleep rewrite`)
   else {
     try {
-      const id = await deps.llm.submitBatch({ kind: 'sleep', model: MODEL, system, user, maxTokens: SLEEP_OUTPUT_TOKENS, effort: 'low', thinking: thinkingFor(MODEL, 'low'), schema: SleepRewriteAnswer })
+      const cache = cacheFor('sleep', MODEL, t.config?.v5.on === true)
+      const id = await deps.llm.submitBatch({ kind: 'sleep', model: MODEL, system, user, maxTokens: SLEEP_OUTPUT_TOKENS, effort: 'low', thinking: thinkingFor(MODEL, 'low'), ...(cache ? { cache } : {}), schema: SleepRewriteAnswer })
       mind.sleepRewrite = { id, date: evening, submittedAt: nowIso, ...(day === undefined ? {} : { logbookDay: day }) }
       mind.lastRewriteDate = evening
       t.parts.push('sent the day off to be written down')
