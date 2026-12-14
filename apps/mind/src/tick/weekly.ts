@@ -117,14 +117,17 @@ const MAX_SESSION_LINES = 5
 const MAX_NOTE_LINES = 5
 
 /**
- * When the 3-day review last looked, for `goalReviewDue`: the long goal's own time of review and the newest review note, whichever is
- * later. With neither (no long goal, no note yet) the count starts at the first day, so the first review is on day 4. Null when even that
- * is unknown.
+ * When the 3-day review last looked, for `goalReviewDue`. Without v5 it is the long goal's own time of review. Under v5 the review
+ * runs every 3 days whatever happens to the goal (decided 8.3), so its clock is its own record: the newest review note, and before the
+ * first note the first day, so the first review is on day 4. The goal's time of review is not that clock: the weekly review sets it on
+ * Sunday without a note of what moved, and in the real 7-day run that put the next 3-day review off to 5 days after the last. It
+ * counts only when there is no note and no first day. Null when nothing is known.
  */
 function lastLooked(t: Tick, goalReviewedAt: string | null, v5: boolean): string | null {
-  const times = [goalReviewedAt, ...(v5 ? [readReviewNotes(t.dir).at(-1)?.at ?? null] : [])].filter((x): x is string => x !== null)
-  if (times.length === 0) return v5 && t.forkling.dayOne ? new Date(localMidnightMs(t.forkling.dayOne, t.tz)).toISOString() : null
-  return times.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b))
+  if (!v5) return goalReviewedAt
+  const note = readReviewNotes(t.dir).at(-1)?.at
+  if (note) return note
+  return t.forkling.dayOne ? new Date(localMidnightMs(t.forkling.dayOne, t.tz)).toISOString() : goalReviewedAt
 }
 
 /** The first instant of a local date in a time zone, so that "day 4" begins at the world's midnight and not at UTC's. */

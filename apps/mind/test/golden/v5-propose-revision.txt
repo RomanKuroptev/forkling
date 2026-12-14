@@ -5,7 +5,7 @@ A proposal asks Roman to let you try one way to pay some of your rent, for 30 da
 
 ## The form
 - title: at most 60 characters.
-- want: what you want to try and why. need: what you need, Roman's whole part included (the steps, the accounts, the keys, and what you know about tax and how money would be paid to him). risk: what could go wrong, and for whom. measure: how you and Roman will know after 30 days. The four parts are at most 250 words together, in your own voice.
+- want: what you want to try and why. need: what you need, Roman's whole part included (the steps, the accounts, the keys, and what you know about tax and how money would be paid to him). risk: what could go wrong, and for whom. measure: how you and Roman will know after 30 days. The four parts are at most 250 words together, in your own voice. Code counts them: a word is anything between two spaces, so a number, an address and each word of "(my guess)" count as words too. Over 250, code cuts nothing: the proposal is not written down, and you get one try to say it shorter. You cannot count exactly as you write, so leave room: about 200 words is safe.
 - The measure must be countable: by the engine (files, sessions, acts, credits) or by a number Roman reports. Visitors to your own site are not counted yet, so they cannot be the measure.
 - facts: 1 to 8. Each is a claim in your words, the address of the page it rests on, and the exact words on that page (12 to 300 characters and at least 3 words, copied character for character). Exactly one fact is the main claim: the one the proposal stands on.
 - Use only addresses from the pages below. Code fetches each one and looks for your words on it. If the main claim's words are not there, the proposal comes back to you.

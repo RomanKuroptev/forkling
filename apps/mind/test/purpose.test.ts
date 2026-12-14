@@ -6,7 +6,7 @@ import { CLOSED_FOR_NOW_FOR_MERGE } from '../src/proposals/rules.ts'
 import { DEFAULT_SEED } from '../src/seed.ts'
 import { Hint, Proposal } from '@forkling/schema'
 import { describeV5Blocks } from '../src/prompts/user.ts'
-import { buildProposeUser, buildScoutUser } from '../src/proposals/prompts.ts'
+import { buildProposeFitUser, buildProposeUser, buildScoutUser } from '../src/proposals/prompts.ts'
 import { buildReviewUser } from '../src/proposals/check.ts'
 import { buildTrialReviewUser } from '../src/proposals/trials.ts'
 import { buildFieldNoteUser, buildNoteCheckUser } from '../src/proposals/fieldnotes.ts'
@@ -119,6 +119,7 @@ describe('no v5 prompt names a way to earn (one word list, ways-to-earn.ts)', ()
   const prompts: [string, string, string[]][] = [
     ['propose, new', buildProposeUser({ title: 'One idea', reason: 'r', revising: null, sources: [], map: null, powers: [] }), [CLOSED_RULE_2]],
     ['propose, revision', buildProposeUser({ title: 'one-idea', reason: 'r', revising: { proposal: neutral, why: ['w'], romanSaid: ['s'] }, sources: [], map: null, powers: [] }), [CLOSED_RULE_2]],
+    ['propose, the shorter try', buildProposeFitUser({ title: 'One idea', parts: { want: neutral.want, need: neutral.need, risk: neutral.risk, measure: neutral.measure }, words: 269 }), []],
     ['scout', buildScoutUser({ reason: 'r', due: 'first', sources: [], map: null }), [CLOSED_RULE_2]],
     ['fact check (second reader)', buildReviewUser(neutral, { facts: [{ url: 'https://a.example/page', found: true, readError: null }], excerpts: ['a thing the page says'] }), [SECOND_READER_LIMIT_1, CLOSED_RULE_2]],
     ['trial review', buildTrialReviewUser(neutral, { days: 30, steps: {}, projects: [], acts: [], money: { earnedUsd: 0, spentUsd: 0 }, roman: [] }), []],
