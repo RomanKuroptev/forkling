@@ -110,6 +110,9 @@ describe('forkling.json, the plan and projects gain optional fields', () => {
   it('mind state keeps the new prices when the Sunday reset has set them', () => {
     const prices = { fullWork: 150, expand: 50, trip: 3, tend: 2, sketch: 30, revisit: 1, reply: 0, rest: 0, propose: 160, fieldnote: 30 }
     expect(MindState.parse({ prices }).prices?.propose).toBe(160)
+    // The map's own price (14 December 2026): absent until a Sunday moved it.
+    expect(MindState.parse({ prices }).prices?.proposeMap).toBeUndefined()
+    expect(MindState.parse({ prices: { ...prices, proposeMap: 46 } }).prices?.proposeMap).toBe(46)
   })
 })
 

@@ -133,6 +133,8 @@ export const MindState = z.object({
       rest: z.number().int().min(0),
       /** Spec v5 3.3.2: a propose step (one Opus call and one check). Absent before v5: the starting price stands. */
       propose: z.number().int().min(1).optional(),
+      /** A propose step that revises the map of ways (decided 17). Absent until a Sunday reset moved it: the starting price stands. */
+      proposeMap: z.number().int().min(1).optional(),
       /** Decided 4.2: a field note (one Sonnet call that writes and checks it). */
       fieldnote: z.number().int().min(1).optional(),
     })

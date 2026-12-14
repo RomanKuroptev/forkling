@@ -41,7 +41,17 @@ describe('the daily allowance (spec v4 5.2)', () => {
   })
 
   it('starts with the prices of spec v4 5.1', () => {
-    expect(PRICES).toEqual({ fullWork: 150, expand: 50, expandEarned: 20, trip: 3, tend: 2, sketch: 30, found: 80, revisit: 1, caption: 1, page: 10, reply: 0, rest: 0, propose: 160, fieldnote: 30 })
+    expect(PRICES).toEqual({ fullWork: 150, expand: 50, expandEarned: 20, trip: 3, tend: 2, sketch: 30, found: 80, revisit: 1, caption: 1, page: 10, reply: 0, rest: 0, propose: 160, proposeMap: 50, fieldnote: 30 })
+  })
+
+  it('prices a map revision apart from a proposal: 50 and 160 (Roman, 14 December 2026)', () => {
+    // In the 7-day real run half of the points went on six propose steps: a map is one scout call of about $0.046, not the $0.16 that 160 assumes.
+    expect(stepCost({ verb: 'propose' })).toBe(160)
+    expect(stepCost({ verb: 'propose', map: true })).toBe(50)
+    expect(stepCost({ verb: 'propose', map: true }, { ...PRICES, propose: 120, proposeMap: 46 })).toBe(46)
+    expect(planCost([{ verb: 'wander' }, { verb: 'propose', map: true }, { verb: 'propose' }])).toBe(3 + 50 + 160)
+    // Only a propose step is a map.
+    expect(stepCost({ verb: 'wander', map: true })).toBe(3)
   })
 })
 
@@ -139,6 +149,20 @@ describe('pricesFromLedger (the Sunday reset, spec v4 5.2)', () => {
     const p = pricesFromLedger([...many('found', 0.01, 5), ...many('foundbuild', 0.07, 5)], NOW, PRICES)
     expect(p.found).toBe(80)
     expect(pricesFromLedger(many('found', 0.01, 5), NOW, PRICES).found).toBe(80)
+  })
+
+  it('sets the map price from the scout calls by the same rule, and a proposal from its own calls: neither moves the other', () => {
+    // Five maps at $0.046: 46 points, inside a quarter of 50.
+    const p = pricesFromLedger(many('scout', 0.046, 5), NOW, PRICES)
+    expect(p.proposeMap).toBe(46)
+    expect(p.propose).toBe(160)
+    // At most 25% a week, and fewer than 5 calls keep the price.
+    expect(pricesFromLedger(many('scout', 0.01, 5), NOW, PRICES).proposeMap).toBe(38)
+    expect(pricesFromLedger(many('scout', 0.2, 5), NOW, PRICES).proposeMap).toBe(63)
+    expect(pricesFromLedger(many('scout', 0.01, 4), NOW, PRICES).proposeMap).toBe(50)
+    const q = pricesFromLedger([...many('propose', 0.1, 5), ...many('factcheck', 0.03, 5)], NOW, PRICES)
+    expect(q.propose).toBe(130)
+    expect(q.proposeMap).toBe(50)
   })
 
   it('leaves captions, pages, an earned expand, replies and rest fixed, whatever the ledger says', () => {
