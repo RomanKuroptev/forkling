@@ -25,6 +25,12 @@ export const MindConfig = z
     actsWithoutAsking: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'an adapter id')).max(20).default([]),
     /** The model of build sessions (spec v5 6.5): Haiku by default, Sonnet by this switch. */
     builderModel: z.enum(['claude-haiku-5-5', 'claude-sonnet-5-5']).default('claude-haiku-5-5'),
+    /**
+     * The model of the morning plan under v5: Sonnet by default (Roman, 14 December 2026, after the test of that day), Haiku by this
+     * switch. Read only while `v5.on`. Only the `morning` call; a `decide` call stays on Haiku. Within $1.50 of the effective cap it
+     * is Haiku again (`modelFor`).
+     */
+    plannerModel: z.enum(['claude-haiku-5-5', 'claude-sonnet-5-5']).default('claude-sonnet-5-5'),
   })
   .prefault({})
 export type MindConfig = z.infer<typeof MindConfig>

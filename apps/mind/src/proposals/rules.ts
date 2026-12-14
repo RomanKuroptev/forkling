@@ -1,3 +1,6 @@
+import { PROPOSAL_LIMITS } from '@forkling/schema'
+import { clampText } from '../decision.ts'
+
 /**
  * The rules a proposal is held to, quoted from spec v5 (Roman's words). The propose call, the second reader and the system prompt
  * (slice 9) all quote these, so they never drift apart. A test checks each line against `docs/spec/v5/spec-v5.md`.
@@ -27,3 +30,11 @@ export const CLOSED_FOR_NOW_FOR_MERGE: readonly string[] = [
 
 /** Spec v5 section 0, test 5, word for word: the limit of Roman's part. */
 export const ROMAN_PART = "Roman's part is small. One account, key or Claude Code session per way to earn, then at most a yes or no. $23 a month and nothing more."
+
+/** One thing the second reader says is left out: on one line, at most 25 words and 200 characters. Its words stay data wherever they go. */
+export function omissionLine(text: string): string {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+  // The mark of a cut joins the last word, so a line cut once is not cut again.
+  const cut = words.slice(0, PROPOSAL_LIMITS.omissionWords).join(' ') + (words.length > PROPOSAL_LIMITS.omissionWords ? '…' : '')
+  return clampText(cut, PROPOSAL_LIMITS.omissionChars)
+}

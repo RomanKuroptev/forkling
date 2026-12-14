@@ -7,6 +7,8 @@ import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { buildReviewUser, checkOutcome, checkStep, FACTCHECK_SYSTEM, readFactPages, resetCheckJobs, RETRY_MS, reviewFrom, settleCheckJobs } from '../src/proposals/check.ts'
 import { quoteOnPage, aroundQuote } from '../src/proposals/match.ts'
 import { proposalHash } from '../src/proposals/hash.ts'
+import { RETURN_REASONS } from '../src/proposals/returned.ts'
+import { omissionLine } from '../src/proposals/rules.ts'
 import { runTick } from '../src/tick.ts'
 import { writeWorld } from '../src/tick/write.ts'
 import { fakePageReader } from '../src/proposals/reader.ts'
@@ -38,7 +40,7 @@ const proposal = (over: Partial<ProposalInput> = {}): Proposal =>
     ...over,
   })
 const PAGES = { [MAIN]: 'Rules. AI‑assisted entries are welcome if you say so on the page. Be kind.', [OTHER]: 'Tiny Games: a small weekly game list.' }
-const review = (over: Partial<ProposalReview> = {}): ProposalReview => ({ facts: [{ supports: 'yes', why: 'The rules say so.' }, { supports: 'partly', why: 'Small, yes.' }], unsupported: [], ruleBroken: { rule: null, forGood: false }, moreThanOneSetup: false, mainClaimChecked: true, romanPartMissing: '', measurable: true, verdict: 'send', ...over })
+const review = (over: Partial<ProposalReview> = {}): ProposalReview => ({ facts: [{ supports: 'yes', why: 'The rules say so.' }, { supports: 'partly', why: 'Small, yes.' }], unsupported: [], ruleBroken: { rule: null, forGood: false }, moreThanOneSetup: false, mainClaimChecked: true, romanPartMissing: '', omissions: [], contradicted: [], measurable: true, verdict: 'send', ...over })
 
 beforeEach(() => resetCheckJobs())
 
@@ -98,6 +100,44 @@ describe('what sends a proposal back (decided 3.2.2)', () => {
     expect(checkOutcome(proposal(), found, review({ facts: [{ supports: 'partly', why: 'It says may.' }, review().facts[1]!] }), false).state).toBe('returned')
     expect(checkOutcome(proposal(), found, review({ ruleBroken: { rule: 'deception', forGood: true } }), false).state).toBe('returned')
     expect(checkOutcome(proposal(), found, review({ ruleBroken: { rule: 'no first contact', forGood: false } }), false).state).toBe('checked')
+  })
+  it('sends it on when the page says more than the proposal quotes: what it adds is listed, never a reason to return (Roman, 14 December 2026)', () => {
+    const more = review({ omissions: ['The page says a card fee is taken off each sale.', 'The page asks for a check of who is paid.', 'Money is paid out to a bank account only.'] })
+    expect(checkOutcome(proposal(), found, more, false)).toMatchObject({ state: 'checked', usesCheck: true, reason: 'checked: the main claim was found and supported' })
+    // Even when the second reader would have returned it for them.
+    expect(checkOutcome(proposal(), found, { ...more, verdict: 'return' }, false).state).toBe('checked')
+  })
+  it('returns it when a page contradicts the main claim or any statement of the proposal', () => {
+    expect(checkOutcome(proposal(), found, review({ facts: [{ supports: 'no', why: 'The page says entries made with AI are refused.' }, review().facts[1]!], mainClaimChecked: false, verdict: 'return' }), false).state).toBe('returned')
+    expect(checkOutcome(proposal(), found, review({ mainClaimChecked: false }), false).state).toBe('returned')
+    const out = checkOutcome(proposal(), found, review({ contradicted: ['"Roman pays nothing": the page names a fee'] }), false)
+    expect(out).toMatchObject({ state: 'returned', usesCheck: true, reason: 'the second reader found a statement in it that a page contradicts' })
+    expect(RETURN_REASONS).toContain(out.reason)
+    expect(checkOutcome(proposal({ checks: 2 }), found, review({ contradicted: ['x'] }), false).state).toBe('failed')
+  })
+  it('keeps what is left out short: at most 6 things, each on one line, at most 25 words and 200 characters', () => {
+    const { omissions: _o, contradicted: _c, ...rest } = review()
+    const made = reviewFrom({ ...rest, omissions: ['  a fee\n\n is   taken ', '', ...Array.from({ length: 9 }, (_, i) => `${Array.from({ length: 40 }, () => `w${i}`).join(' ')}`), 'x'.repeat(300)], contradicted: [' ', 'c'.repeat(300)] }, 2)!
+    expect(made.omissions).toHaveLength(6)
+    expect(made.omissions[0]).toBe('a fee is taken')
+    expect(made.omissions[1]!.split(' ')).toHaveLength(25)
+    expect(made.omissions[1]!.endsWith('…')).toBe(true)
+    expect(made.omissions.every((o) => o.length <= 200 && !/\n/.test(o))).toBe(true)
+    expect(omissionLine(made.omissions[1]!)).toBe(made.omissions[1])
+    expect(omissionLine('x'.repeat(300))).toHaveLength(200)
+    expect(made.contradicted).toHaveLength(1)
+    expect(made.contradicted[0]!.length).toBe(200)
+  })
+  it('reads a check written before 14 December 2026 as having nothing left out and nothing contradicted', () => {
+    const { omissions: _o, contradicted: _c, ...old } = review()
+    expect(ProposalCheck.parse({ proposal: 'enter-the-jam', checkedAt: '2026-12-10T12:30:00.000Z', facts: found.facts, review: old, hash: 'a'.repeat(64) }).review).toMatchObject({ omissions: [], contradicted: [] })
+  })
+  it('asks the second reader only whether the page says the claim and whether anything contradicts it', () => {
+    const text = buildReviewUser(proposal(), { facts: found.facts, excerpts: ['x', null] })
+    expect(text).toContain('A page that says more than the claim quotes (a cost, a check of who someone is, a limit, a condition) still supports the claim, unless what it adds contradicts the claim. What it adds goes under omissions.')
+    expect(text).toContain('They are listed for Roman and are never a reason to return.')
+    expect(text).toContain('- contradicted: every statement in the proposal that a page contradicts.')
+    expect(text).toContain('- verdict: send, or return when the main claim is not supported, a page contradicts a statement of the proposal, or it breaks a rule closed for good.')
   })
   it('tries an unreadable main page again once, and then returns it without using a check', () => {
     const unread = { facts: [{ url: MAIN, found: false, readError: 'could not read: 503' }], excerpts: [null] }
@@ -173,6 +213,24 @@ describe('the check in the tick', () => {
     expect(check.review?.verdict).toBe('send')
     expect(check.hash).toBe(proposalHash(read()))
     expect(t.justNow.join(' ')).toMatch(/passed its check/)
+  })
+
+  it('passes a proposal whose page says more than it quotes, with what it leaves out in the check file, and returns one a page contradicts', async () => {
+    put(proposal())
+    const seen: LlmRequest<unknown>[] = []
+    const llm = reviewer(review({ omissions: ['The page says a card fee\nis taken off each sale.'] }), seen)
+    await stepAt('2026-12-10T13:00:00Z', llm)
+    await stepAt('2026-12-10T13:00:10Z', llm)
+    expect(read()).toMatchObject({ state: 'checked', checks: 1 })
+    expect(ProposalCheck.parse(JSON.parse(readFileSync(join(dir, 'proposals/enter-the-jam.check.json'), 'utf8'))).review?.omissions).toEqual(['The page says a card fee is taken off each sale.'])
+    resetCheckJobs()
+    put(proposal({ id: 'enter-the-jam' }))
+    const no = reviewer(review({ contradicted: ['Roman pays nothing'] }), seen)
+    await stepAt('2026-12-11T13:00:00Z', no)
+    const t = await stepAt('2026-12-11T13:00:10Z', no)
+    expect(read()).toMatchObject({ state: 'returned', checks: 1 })
+    expect(read().history.at(-1)!.reason).toBe('the second reader found a statement in it that a page contradicts')
+    expect(t.justNow.join(' ')).toMatch(/came back: the second reader found a statement in it that a page contradicts/)
   })
 
   it('sends a proposal back without the second reader when the main quote is not on its page', async () => {

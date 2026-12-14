@@ -23,6 +23,22 @@ describe('the Opus price (decided 9.2, read from platform.claude.com/docs/en/abo
   })
 })
 
+describe('the whole price table, as the official list read on 14 December 2026 has it (platform.claude.com/docs/en/about-claude/pricing)', () => {
+  const m = 1e6
+  const per = (model: 'claude-haiku-5-5' | 'claude-sonnet-5-5' | 'claude-opus-5-5') => [
+    costUsd(model, { input: m, cacheRead: 0, cacheWrite: 0, output: 0 }),
+    costUsd(model, { input: 0, cacheRead: 0, cacheWrite: m, output: 0 }),
+    costUsd(model, { input: 0, cacheRead: m, cacheWrite: 0, output: 0 }),
+    costUsd(model, { input: 0, cacheRead: 0, cacheWrite: 0, output: m }),
+  ]
+  const close = (got: number[], want: number[]) => got.forEach((g, i) => expect(g).toBeCloseTo(want[i]!, 10))
+
+  it('Haiku 5.5 (prompts up to 100,000 tokens): $0.10 in, $0.125 a cache write, $0.01 a cache read, $0.50 out', () => close(per('claude-haiku-5-5'), [0.1, 0.125, 0.01, 0.5]))
+  it('Sonnet 5.5: $2 in, $2.50 a cache write, $0.10 a cache read, $10 out', () => close(per('claude-sonnet-5-5'), [2, 2.5, 0.1, 10]))
+  it('Opus 5.5: $4 in, $5 a cache write, $0.20 a cache read, $20 out', () => close(per('claude-opus-5-5'), [4, 5, 0.2, 20]))
+  it('a web search: $10 per 1,000', () => expect(SEARCH_USD * 1000).toBeCloseTo(10, 10))
+})
+
 describe('a search is in the cost (spec v5 2.2.5)', () => {
   it('adds $0.01 a search on top of the tokens', () => {
     const tokens = { input: 1000, cacheRead: 0, cacheWrite: 0, output: 100 }
@@ -129,6 +145,20 @@ describe('modelFor (decided 9)', () => {
   it('puts search on Haiku', () => {
     expect(modelFor('search', far)).toBe('claude-haiku-5-5')
     expect(modelFor('search', near)).toBe('claude-haiku-5-5')
+  })
+
+  it('puts the morning plan on Haiku, and on Sonnet only by the plannerModel switch, and on Haiku again near the cap', () => {
+    expect(modelFor('morning', far)).toBe('claude-haiku-5-5')
+    expect(modelFor('morning', far, [], { plannerModel: 'claude-haiku-5-5' })).toBe('claude-haiku-5-5')
+    expect(modelFor('morning', far, [], { plannerModel: 'claude-sonnet-5-5' })).toBe('claude-sonnet-5-5')
+    expect(modelFor('morning', near, [], { plannerModel: 'claude-sonnet-5-5' })).toBe('claude-haiku-5-5')
+    expect(modelFor('morning', ledger({ spentUsd: 15 - CREATIVE_FALLBACK_USD - 0.01 }), [], { plannerModel: 'claude-sonnet-5-5' })).toBe('claude-sonnet-5-5')
+    // The threshold is measured from the effective cap, as for every other kind.
+    expect(modelFor('morning', near, v5([c('gift', 5)]), { plannerModel: 'claude-sonnet-5-5' })).toBe('claude-sonnet-5-5')
+  })
+
+  it('the switch moves no other kind', () => {
+    for (const kind of V5_CALL_KINDS) expect(modelFor(kind, far, [], { plannerModel: 'claude-sonnet-5-5' })).toBe(modelFor(kind, far))
   })
 
   it('measures the threshold from the effective cap', () => {

@@ -17,8 +17,8 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 | 6. Trials and the day-30 review | `claude/v5-B-trials` | #547 | blocked by review, fixing |
 | 7. Field notes | `claude/v5-B-fieldnotes` | #548 | blocked by review, fixing |
 | 8. Roman's hints | `claude/v5-B-hints` | #549 | blocked by review, fixing |
-| 9. The purpose in the system prompt | `claude/v5-B-purpose` | #550 | passed safety; waits for Roman's wording |
-| 10. The act's second reader (actcheck) and act drafts | `claude/v5-B-actcheck` | (draft) | waiting for the safety check |
+| 9. The purpose in the system prompt | `claude/v5-B-purpose` | #550 | passed safety; the real-call simulated runs run on this branch |
+| 10. The act's second reader (actcheck) and act drafts | `claude/v5-B-actcheck` | #588 | merged |
 
 Every lane B PR that touches issues, proposal states, a fetch or prompt text is merged by the coordinator after its review, never by the lane.
 
@@ -36,6 +36,12 @@ Everything is in `apps/mind/src/tick/v5-seams.ts`. It runs only while `mind/conf
 ## The decide answer
 
 While v5 is on, the decide and morning calls ask for `DecisionV5`. Each step then also has `plain`, `proposal`, `kind` and `query`, each nullable. `planStepFrom` copies them into the plan step, and `startStep` copies `plain` into the intention. While v5 is off, the answer is `Decision`, word for word.
+
+## Gates before v5 goes on
+
+- v5 must not go on before the fact check (#545) and lane C's actcheck (#530) are merged. The purpose prompt tells Merge that the second reader checks every proposal and act, and that has to be true first.
+- The issue client's safety fixes (#554) must be merged first too, because the queue, hints and trials post through it.
+- The field note step with its second reader (#548) and hints reaching the decide prompt (#549) must be merged too: the system prompt (#550) already describes both (the `write` verb's field note and the `reply` verb's `hint:<id>`).
 
 ## Needs from other lanes
 
@@ -94,6 +100,29 @@ Also: `ledgerStep` (`proposals/ledger-step.ts`, in `V5_INTAKE`) is `syncLedger`'
 
 ## Chosen by lane B
 
+- **A read page's lines, and the map said first (after the first run with real models, 14 December):**
+  - Before, a page read on a trip that left no souvenir reached the scout and propose calls as an address and a title, with no words: the read call's page text was thrown away. Under v5 a trail now keeps a few of each read page's own lines (`TrailPage.lines`, optional; `pageLines` in `web/page-lines.ts`; `TripDeps.keepLines`, set by `wander` only when `v5.on`). With v5 off no trail gets the field.
+  - The numbers: at most 6 lines of at most 300 characters (a quote's own limit), so 1,800 characters of a page at the most. Each is a whole line of the cleaned page, or whole sentences of a longer one, word for word. A line under 12 characters or 3 words is left out, as no quote could be copied from it. Up to 3 of the 6 are lines from anywhere on the page that speak of AI (a word filter in code), because that is the one quote the map asks of every page; the rest are the page's first lines.
+  - `questSources` hands them over in the existing `<data source="pages">` block, defanged as every source. A page that was a search result and was then read becomes a `read` source: its own lines take the place of the search engine's words, which still never count as found. One call is shown at most 40,000 characters of read lines (`READ_LINES_ROOM`), the newest pages first. Worst case of the scout and propose prompts: about 43,000 tokens (33,000 before).
+  - A quote the scout copies from a kept line is found by code in that line (`quoteInHeldLine`, with its rule on numbers at a line's edge), as a souvenir's words already were; any other quote is looked for on the page, and without the page it is "page not read". A proposal's facts are still all checked on their fetched pages.
+  - When a read page comes with lines, the block's caption adds: "Of a page you read you have a few of its lines, not the whole page: what they do not say, the page may still say."
+  - `mapDueWhy` (`state.ts`) is the one rule for "the map is due": missing (`first`) or older than the latest trial end (`trial-ended`). There is no age rule. The plan check, the propose step, the scout's first line and the new line in `<quest-day>` (decide and morning, `MAP_DUE_LINES`) all read it. A map file that did not read gives no line: it is never called "no map".
+- **The purpose, after the review of #550:**
+  - Each granted power is said as it stands: "granted to you for a trial", or "granted to you and kept by Roman after its trial".
+  - Its acts either wait for Roman's yes, or, for an adapter in `actsWithoutAsking`, "Roman lets its acts go without asking him each time; code sends them".
+  - The propose verb's map line says "the ways you found that could pay you, where each is, what it allows and what it would need from Roman". It does not say "places", because places are Merge's rooms in this prompt.
+  - The no-way-to-earn test runs over the whole rendered v5 system prompt and the quest-day golden, with a wide list of words. One known hit is allowed by its exact words only: closed rule 2's "real-money prediction markets", which names a closed door, not a way.
+  - The propose verb also says a proposal may ask Roman for another use of money earned beyond the rent (purpose line 3); it is the same proposal, no new mechanism.
+  - The purpose is Roman's approved wording of 13 Dec 2026, six lines in `PURPOSE_LINES`, word for word (recorded in decided.md by #564); a test pins it and still checks that no way to earn is named.
+- **Lane F's lines (slice 9):**
+  - `proposals/quest-day.ts`, in `V5_USER_BLOCKS`, for the decide and morning calls only:
+    - "It is day N." from `dayNumber(forkling.dayOne, today)`;
+    - when `goals.long.project` is set: "Your big work is <name> (id <id>). On a day when the rent has no next step, it is the next step." The name comes from the project, otherwise the id.
+  - In the morning, the newest note in `mind/reviews/` if it is at most 4 days old:
+    - a `## What you noted at your last review (<date>)` heading (`UserBlock.heading`, new);
+    - the note as a data block, cut to 150 words;
+    - "This is your own note to yourself, written hard on purpose."
+  - The system prompt's `plain` line is lane F's wording, followed by a line for `proposal`.
 - **The issue client after its safety reviews (#554).**
   - **Bodies are built from parts by `bodyOf`:** the first line is `MERGE_WRITES`, then a blank line, then the parts from line 3 on, then the mark, with an optional hidden marker (`[a-z]+:[a-z0-9:-]{1,80}`, such as `proposal:<id>:<hash>` or `re:<comment id>-<epoch ms>`). A marker that does not fit throws. `markedBody(text)` is `bodyOf([{ text }])`.
     - `{ text }` is plain text, never Markdown (`defangPosted`): invisible characters are shown as `<U+XXXX>` (`showInvisible`, the one helper); a zero-width joiner goes after every `@` and `#`, inside every `GH-`, and after `github.com/` in links to issues, pull requests, commits and discussions (GitHub's filters run on the rendered text, where backslashes are gone); then every ASCII punctuation character is backslash-escaped, except `&`, `<` and `>`, which become entities. No heading, list, link, image, definition, emphasis, table, fence, task list or hidden comment can form.
@@ -139,6 +168,7 @@ Also: `ledgerStep` (`proposals/ledger-step.ts`, in `V5_INTAKE`) is `syncLedger`'
   - The second reader runs with its own system prompt (`Ask`'s `system` option), not as Merge.
   - Its try is booked in `MindState.quest.tries` before the call. An unusable answer (refused, cut off, unparsed, a verdict missing for a fact) is tried once more an hour later. After that the proposal comes back without using a check.
   - The main fact passes only on `yes` with `mainClaimChecked`.
+  - From 14 December (decided 17.38 to 17.41): a page that says more than the proposal quotes still supports the claim; what it adds is `omissions`, listed first for Roman and told to Merge as data. A non-empty `contradicted` sends the proposal back.
   - A match must stand on its own (no letter or digit next to it) and is at least 3 words. The excerpt always holds the quote. A page that ends on another host fails its fact.
   - The day's fetches are booked when a job starts. When too few are left the check waits for the next day; that is not a read error. The retry of an unreadable page is a try in `MindState.quest`, not a phrase in the history.
   - History and stream reasons are code's own words. The check file carries `hash`.
@@ -163,6 +193,7 @@ Also: `ledgerStep` (`proposals/ledger-step.ts`, in `V5_INTAKE`) is `syncLedger`'
 - The day's slots (one proposal and one map revision a day) are counted from the propose steps started today and from the files (a draft or a map written today), whichever is more. This needs no new state.
 - `searchAvailable` is true when `deps.search` is set and fewer than 20 searches are in today's search file. Lane A may narrow it ("search is off").
 - The loop passes its clock to the tick as `deps.clock`. The quest prefixes (`proposals/`, `quest/`, `fieldnotes/`, `acts/`, `outbox/`) count as something Merge made, for the loop's quick commit.
+- With v5 on, the system prompt drops "nobody gives you goals". It adds "## Your purpose" after "Your world", the `propose` verb, a field-note sentence on `write`, a hint sentence on `reply`, and a line about the plain line. Then come two blocks: "What stays closed" (spec section 5 word for word, tested against the spec file, except rule 1: it is Merge's copy, `CLOSED_FOR_NOW_FOR_MERGE[0]`, "No first contact: nothing is sent to anyone who did not open a front door to it.", without the parenthesis whose examples would name ways to earn; both come from `proposals/rules.ts`, the review of #550) and the three lists of spec 4.2. An adapter "exists" when the engine has it in `deps.adapters`. A power is granted while `mind/powers.json` holds it in `trial` or `kept`. Lane A's line for a wander's `query` is not in it yet.
 - What a propose or scout call may cite: the pages behind its souvenirs, the search results of the last 3 days and the pages read on trips in the last 3 days, newest first, at most 60. A fact or a map row at any other address is left out, with a note. A proposal whose main claim cites one is not written.
 - A new proposal's id is the slug of its title, with `-2`, `-3` and so on when the id is taken. An id is never reused.
 - The map's "allows AI" quote is first matched against what Merge already holds (a souvenir, or a search result's cited line). Only otherwise is the page fetched, through the fact check's reader, at most 5 pages per map. A page that is not read gives `found: null` ("page not read").
@@ -267,6 +298,12 @@ Also: `ledgerStep` (`proposals/ledger-step.ts`, in `V5_INTAKE`) is `syncLedger`'
   - Every v5 file is written whole or not at all: a temporary file renamed over it (`writeV5File`).
   - A hint whose reply tries are spent (three) is still waiting but never overdue, so the plan check stops asking for a reply step on it.
   - An answer's post carries the hidden marker `hint:<id>`; before posting, the hints issue is read for it, and a post that went through before `answeredAt` was written is adopted, never posted again.
+
+- **A proposal over its 250 words, after the real 7-day run (14 December):** two paid Opus drafts (269 and 296 words) were thrown away and no proposal reached Roman. Code still cuts nothing and no limit moved. (a) The form line now says how the words are counted (anything between two spaces; a number, an address and each word of "(my guess)" count), that over 250 nothing is written down, and to leave room (about 200). (b) When the length is all that is wrong, the same step makes one second `propose` call (`buildProposeFitUser`, golden `v5-propose-fit.txt`): Merge gets its four parts back as data with the counts and writes only the four parts again; the title, facts, needs and opens stay as first written. Same model as the first call, through the budget guard, never asleep, its try on disk first (`propose-fit`, 1 a local day, never cleared), output limit 4,000 tokens. The pair is one step and one draft, so it is the day's one proposal. (c) Still over, or no try left: nothing is written and Merge is told both counts in `justNow` and its memory. Not done: the count is not given to the next day's propose call (that call does not read memory); the retry is booked under kind `propose`, so it lowers the Sunday average of that kind a little.
+- **The 3-day review's clock under v5 (the same run; lane F's `tick/weekly.ts`):** the Sunday weekly review set the long goal's time of review, and the 3-day review counted from the later of that and its last note, so it was put off from 21 to 23 December and the run failed row 14. Under v5 the clock is now the review's own record: the newest note in `mind/reviews/`, before the first note the first day, and the goal's time only when neither is known. With v5 off nothing changes.
+
+- **A returned proposal, after the clean 7-day run (14 December; prompt text, waits for Roman):** Merge wrote two proposals, both came back, and it revised neither: in 357 calls no prompt held a returned proposal's id, and the second reader's reasons reached only the revision prompt, which never ran. What it had was one line of its own memory (`memory/summary.md`, written by its sleep rewrite from the event line "My proposal ... came back: ..."). Now `proposals/returned.ts` gives the decide and morning calls two blocks (golden `v5-returned.txt`): `<returned-proposal>`, code's own facts (the id, the day, code's reason when it is one of the five `checkOutcome` and `settle` write, that a propose step on the id revises it, the checks left, the price of a revision, which is the proposal price), and `<data source="returned-check">`, the title and the second reader's main reasons, defanged: the latest 2 returned proposals, for each at most 80 words in 6 lines of 300 characters, the main claim first, then a rule, Roman's part, unsupported statements and the other facts; only the check of the text the proposal has now (its hash). The others are named by id, at most 5. Nothing is forbidden: a new proposal on the same way is still allowed. The revision prompt already had the check as data (12 lines of 300 characters); it now marks the main claim and says it first, puts Roman's part before the list of unsupported statements so the 12 lines never cut it, and says the checks left in one line of code's.
+- **A field note's charge:** the step's start priced a field note as a page (10); it now takes the 30 the verb line says and the plan check sums (`tick/plan.ts`).
 
 ## Schema additions
 

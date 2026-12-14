@@ -15,6 +15,7 @@ import { noteStep } from '../src/tick/mind-step.ts'
 import { runTick } from '../src/tick.ts'
 import { writeV5 } from '../src/tick/v5-seams.ts'
 import { noBatch } from './noBatch.ts'
+import { waysToEarnIn } from './ways-to-earn.ts'
 import { sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
 
 const cat = loadSpecies('cat')
@@ -348,13 +349,10 @@ describe('field notes: the fourth review of #548', () => {
 })
 
 describe('the note prompts name no way to earn (decided 4.1; the fifth review of #548)', () => {
-  /** The word list of the purpose test (#550, `purpose.test.ts`), kept the same. */
-  const WAYS_TO_EARN =
-    /\b(?:ads?|advertis\w*|stickers?|bount\w*|entry forms?|tips?|donat\w*|sponsor\w*|contests?|prizes?|gigs?|clients?|sell\w*|sales?|shops?|stores?|market(?:place)?s?|ko-?fi|gumroad|fiverr|upwork|kickstarter|subscri\w*|paywalls?|merch\w*|freelanc\w*|commissions?|patreon|itch|etsy|affiliate\w*)\b/gi
   it('in the words code writes around the data: the note prompt and the checker', () => {
     const neutral = { title: 't', finding: 'f', body: 'b', sources: [{ url: 'https://a.example/x', quote: 'q' }] }
     const texts = [buildFieldNoteUser({ from: 'ways', reason: 'r', event: ['e'], pool: [] }), buildFieldNoteUser({ from: 'some-proposal', reason: 'r', event: ['e'], pool: [] }), buildNoteCheckUser(neutral, ['e'], [])]
-    for (const text of texts) expect(text.match(WAYS_TO_EARN) ?? []).toEqual([])
+    for (const text of texts) expect(waysToEarnIn(text)).toEqual([])
     expect(texts[0]).toContain('("the site\'s own page says...")')
   })
 })

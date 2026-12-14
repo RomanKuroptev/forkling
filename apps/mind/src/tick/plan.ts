@@ -1,9 +1,10 @@
-import { SessionJob, sessionJobId, type PlanStep } from '@forkling/schema'
+import { PROPOSE_WAYS, SessionJob, sessionJobId, type PlanStep } from '@forkling/schema'
 import { readWorks } from '../builds/works.ts'
 import { MIND_VERBS, daysSinceCare, foundsInWeek, livePrices, overdueNotes, stepCost, validateMindPlan, type MindPlanContext, type MindStep, type MindVerb, type Trigger } from '@forkling/sim'
 import { clampText, planStepFrom, type LlmStep, type LlmStepV5 } from '../decision.ts'
 import type { ThinkKind } from '../prompts.ts'
 import type { Tick } from './context.ts'
+import { searchHere } from './search-here.ts'
 import { dropRepeatedStarts, startKey } from '../web/rails.ts'
 import { expandablePlaces } from './expand.ts'
 import { foundGate } from './found.ts'
@@ -124,7 +125,7 @@ function v5Context(t: Tick): Pick<MindPlanContext, 'proposals' | 'fieldnotes' | 
     proposals: proposalsContext({ proposals, ways, recent: t.mind.recent, tz: t.tz, today: t.today }),
     fieldnotes: fieldNotesContext({ notes: fieldNotes, proposals, ways, nowMs: t.nowMs }),
     hints: hintsContext(hints, t.nowMs, (id) => hintSpent(t, id)),
-    searchAvailable: t.deps.search !== undefined && searchesToday < SEARCHES_A_DAY,
+    searchAvailable: searchHere(t.deps, t.config.v5.on) && searchesToday < SEARCHES_A_DAY,
   }
 }
 
@@ -134,7 +135,7 @@ function v5Context(t: Tick): Pick<MindPlanContext, 'proposals' | 'fieldnotes' | 
  * back with their minutes clamped to the verb's range.
  */
 export function checkPlan(t: Tick, plan: (LlmStep | LlmStepV5)[]) {
-  const steps = plan.map((s) => planStepFrom(s))
+  const steps = plan.map((s) => planStepFrom(s, { oneLine: t.config.v5.on }))
   const made = steps.filter((s): s is PlanStep => s !== null)
   if (made.length !== steps.length) return { usable: made, droppedStarts: [] as string[], check: { ok: false, reasons: ['a step was missing its verb or its reason'] } as const }
   const rail = dropRepeatedStarts(made, t.trips.date === t.today ? t.trips.starts : [])
@@ -177,7 +178,7 @@ export function startStep(t: Tick, index: number, reason?: string): void {
   t.started = started
   // A step spends its points when it starts, so the next plan is made with what is left.
   if ((MIND_VERBS as readonly string[]).includes(step.verb) && t.mind.allowance) {
-    const cost = stepCost({ verb: step.verb as MindVerb, ...(step.size ? { size: step.size } : {}), ...(step.deep ? { deep: true } : {}), ...(step.verb === 'write' && step.targetId && captionTargets(t).has(step.targetId) ? { caption: true } : {}), ...(step.verb === 'expand' && expandablePlaces(t).some((e) => e.id === step.targetId && e.earned.earned) ? { earned: true } : {}) }, livePrices(t.mind.prices))
+    const cost = stepCost({ verb: step.verb as MindVerb, ...(step.size ? { size: step.size } : {}), ...(step.deep ? { deep: true } : {}), ...(step.verb === 'write' && step.kind === 'fieldnote' ? { fieldnote: true } : {}), ...(step.verb === 'write' && step.targetId && captionTargets(t).has(step.targetId) ? { caption: true } : {}), ...(step.verb === 'expand' && expandablePlaces(t).some((e) => e.id === step.targetId && e.earned.earned) ? { earned: true } : {}), ...(step.verb === 'propose' && step.targetId?.trim() === PROPOSE_WAYS ? { map: true } : {}) }, livePrices(t.mind.prices))
     t.mind.allowance = { ...t.mind.allowance, points: Math.max(0, t.mind.allowance.points - cost) }
   }
   // A build step asks the worker for a session (spec-v4 3.3) and holds the plan until its result arrives (`settleJobs`).

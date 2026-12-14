@@ -32,6 +32,8 @@ export const SEARCH_OFF = 'search is off'
 export const SEARCH_FAILED = 'search failed'
 /** Searches a day (decided 7.9). */
 export const SEARCHES_PER_DAY = 20
+/** The most characters of a query: a longer one is not searched. */
+export const SEARCH_QUERY_MAX = 200
 /** Searches one call may run: one, so a stored entry is one billed search. */
 export const SEARCH_MAX_USES = 1
 /** The most results one search keeps. */
@@ -263,7 +265,7 @@ export async function runSearch(input: {
   visitorNames?: readonly string[]
 }): Promise<SearchOutcome> {
   const query = cleanText(input.query)
-  if (query.length === 0 || query.length > 200) return { kind: 'bad-query', query }
+  if (query.length === 0 || query.length > SEARCH_QUERY_MAX) return { kind: 'bad-query', query }
   // Before anything else that repeats the query: a private one is never written down again.
   const why = privateQuery(query, input.visitorNames ?? [])
   if (why) return { kind: 'private', query, why }

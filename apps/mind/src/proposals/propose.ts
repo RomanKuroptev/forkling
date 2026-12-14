@@ -1,14 +1,14 @@
 import { z } from 'zod'
-import { AdapterId, isRunningTrial, MAX_WAYS, Proposal, PROPOSE_WAYS, Way, WaysMap, type PlanStep } from '@forkling/schema'
+import { AdapterId, isRunningTrial, MAX_WAYS, Proposal, PROPOSAL_LIMITS, PROPOSE_WAYS, Way, WaysMap, type PlanStep } from '@forkling/schema'
 import { modelFor } from '../budget.ts'
 import { clampText } from '../decision.ts'
 import { claimsHuman } from '../honesty.ts'
 import type { Tick } from '../tick/context.ts'
 import { readProposalCheck } from '../world.ts'
 import { quoteInHeldLine, quoteOnPage } from './match.ts'
-import { buildProposeUser, buildScoutUser } from './prompts.ts'
+import { buildProposeFitUser, buildProposeUser, buildScoutUser } from './prompts.ts'
 import { knownAddress, questSources, type QuestSource } from './sources.ts'
-import { mapDue, latestTrialEnd, romanCommented } from './state.ts'
+import { mapDue, mapDueWhy, romanCommented } from './state.ts'
 import { questWaits, updateProposal, updateProposalNow } from './steps.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
 import { clearQuestTry, mayTry, recordQuestTry, useFetch, type TryRule } from './quest-mind.ts'
@@ -26,6 +26,14 @@ export const ProposeOutput = z.object({
   opens: z.string().nullable(),
 })
 export type ProposeOutput = z.infer<typeof ProposeOutput>
+
+/** What the shorter try answers: the four parts only. The title, facts, needs and opens stay as the first answer gave them. */
+export const ProposeFitOutput = z.object({ want: z.string(), need: z.string(), risk: z.string(), measure: z.string() })
+export type ProposeFitOutput = z.infer<typeof ProposeFitOutput>
+
+/** The words of the four parts together, counted as `Proposal` counts them (a test holds the two to the same number). */
+export const partsWords = (p: Pick<ProposeOutput, 'want' | 'need' | 'risk' | 'measure'>): number =>
+  [p.want, p.need, p.risk, p.measure].map((x) => x.trim()).join(' ').trim().split(/\s+/).filter(Boolean).length
 
 /** What the scout call answers: the whole map. */
 export const ScoutOutput = z.object({
@@ -48,6 +56,8 @@ export type ScoutOutput = z.infer<typeof ScoutOutput>
 
 /** Output limits of the two Opus calls (thinking is billed as output). */
 const PROPOSE_MAX_TOKENS = 8000
+/** The shorter try writes four parts of at most 250 words, and thinks first. */
+export const PROPOSE_FIT_MAX_TOKENS = 4000
 const SCOUT_MAX_TOKENS = 12000
 
 export const proposalSlug = (title: string): string =>
@@ -70,7 +80,7 @@ export function newProposalId(title: string, taken: readonly string[]): string {
  * The model's proposal, held to the rules code can check (decided 3.1, 3.3.3): every fact's address is one the call was shown, the
  * texts fit their lengths, the needs are powers that exist. Returns the problems when it cannot be a proposal.
  */
-export function proposalFrom(out: ProposeOutput, base: Pick<Proposal, 'id' | 'createdAt' | 'checks' | 'issue' | 'sentAt' | 'history'> & { at: string }, sources: readonly QuestSource[], powers: readonly string[]): { proposal: Proposal; dropped: string[] } | { problems: string[] } {
+export function proposalFrom(out: ProposeOutput, base: Pick<Proposal, 'id' | 'createdAt' | 'checks' | 'issue' | 'sentAt' | 'history'> & { at: string }, sources: readonly QuestSource[], powers: readonly string[]): { proposal: Proposal; dropped: string[] } | { problems: string[]; over?: { words: number; only: boolean } } {
   const dropped: string[] = []
   const facts = out.facts.filter((f) => {
     if (!knownAddress(sources, f.url)) {
@@ -94,7 +104,8 @@ export function proposalFrom(out: ProposeOutput, base: Pick<Proposal, 'id' | 'cr
   if (texts.some((x) => claimsHuman(x))) return { problems: ['it claimed to be human'] }
   const parsed = Proposal.safeParse({
     id: base.id,
-    title: clampText(out.title.trim(), 60),
+    // On one line: the title is printed in lines of later prompts, outside any data block.
+    title: clampText(out.title.replace(/\s+/g, ' ').trim(), 60),
     want: out.want.trim(),
     need: out.need.trim(),
     risk: out.risk.trim(),
@@ -110,7 +121,12 @@ export function proposalFrom(out: ProposeOutput, base: Pick<Proposal, 'id' | 'cr
     answeredAt: null,
     history: [...base.history, { at: base.at, state: 'draft', reason: base.history.length === 0 ? 'written' : 'revised' }].slice(-30),
   })
-  if (!parsed.success) return { problems: [...dropped, ...parsed.error.issues.map((i) => `${i.path.join('.') || 'proposal'}: ${i.message}`)] }
+  if (!parsed.success) {
+    const problems = [...dropped, ...parsed.error.issues.map((i) => `${i.path.join('.') || 'proposal'}: ${i.message}`)]
+    // Over its words, and whether that is all that is wrong with it (then saying it shorter would make it a proposal).
+    const n = partsWords(out)
+    return n > PROPOSAL_LIMITS.words ? { problems, over: { words: n, only: parsed.error.issues.length === 1 } } : { problems }
+  }
   return { proposal: parsed.data, dropped }
 }
 
@@ -171,8 +187,14 @@ export function keepRejected(map: WaysMap, old: WaysMap | null): WaysMap {
   return { ...map, ways: [...map.ways, ...kept].slice(0, MAX_WAYS) }
 }
 
-/** Why a proposal came back, from its last check, in plain lines for the revision prompt. */
-function whyReturned(t: Tick, p: Proposal): string[] {
+/** The most lines of `whyReturned`; each is cut to 300 characters in the prompt, so the check's block is at most 3,600. */
+export const WHY_LINES = 12
+
+/**
+ * Why a proposal came back, from its last check, in plain lines for the revision prompt: code's reasons, then what the second reader
+ * said, the main claim marked and what sends a proposal back before what is only listed. The prompt puts every line in a data block.
+ */
+export function whyReturned(t: Pick<Tick, 'dir'>, p: Proposal): string[] {
   const lines = p.history.filter((h) => h.state === 'returned').slice(-2).map((h) => h.reason)
   let check = null
   try {
@@ -181,20 +203,30 @@ function whyReturned(t: Tick, p: Proposal): string[] {
     check = null
   }
   if (check) {
-    check.facts.forEach((f, i) => {
-      if (f.readError) lines.push(`fact ${i + 1}: the page could not be read (${f.readError})`)
-      else if (!f.found) lines.push(`fact ${i + 1}: the words were not found on ${f.url}`)
-    })
+    // Which fact is the main claim is said, and the main claim comes first: it is what sends a proposal back (decided 3.2.2).
+    const order = p.facts.map((f, i) => ({ i, main: f.main })).sort((a, b) => Number(b.main) - Number(a.main))
+    const fact = (i: number) => `fact ${i + 1}${p.facts[i]?.main ? ' (the main claim)' : ''}`
+    for (const { i } of order) {
+      const f = check.facts[i]
+      if (f?.readError) lines.push(`${fact(i)}: the page could not be read (${f.readError})`)
+      else if (f && !f.found) lines.push(`${fact(i)}: the words were not found on ${f.url}`)
+    }
     const r = check.review
     if (r) {
-      r.facts.forEach((f, i) => f.supports !== 'yes' && lines.push(`fact ${i + 1}: the second reader says the page supports it ${f.supports === 'no' ? 'not at all' : 'only partly'}: ${f.why}`))
+      for (const { i } of order) {
+        const f = r.facts[i]
+        if (f && f.supports !== 'yes') lines.push(`${fact(i)}: the second reader says the page supports it ${f.supports === 'no' ? 'not at all' : 'only partly'}: ${f.why}`)
+      }
+      for (const c of r.contradicted) lines.push(`a page contradicts this statement of yours: ${c}`)
       if (r.ruleBroken.rule) lines.push(`it breaks a rule${r.ruleBroken.forGood ? ' that is closed for good' : ' that is closed for now'}: ${r.ruleBroken.rule}`)
-      for (const u of r.unsupported) lines.push(`not supported by a page and not marked as your guess: ${u}`)
+      // One line, so it is never lost behind a long list of unsupported statements.
       if (r.romanPartMissing) lines.push(`it leaves out about Roman's part: ${r.romanPartMissing}`)
+      for (const o of r.omissions) lines.push(`the second reader says it leaves out: ${o}`)
       if (!r.measurable) lines.push('the measure cannot be counted')
+      for (const u of r.unsupported) lines.push(`not supported by a page and not marked as your guess: ${u}`)
     }
   }
-  return [...new Set(lines)].slice(0, 12)
+  return [...new Set(lines)].slice(0, WHY_LINES)
 }
 
 /** Roman's own comments on a proposal, the last 5, oldest first (kept on the proposal by the issue queue). */
@@ -235,6 +267,15 @@ function endTrial(t: Tick, p: Proposal, step: PlanStep): void {
 /** The Opus calls (propose, scout): booked before the call and on disk at once; with no usable answer, an hour's wait and 1 a day (decided 16.6). */
 export const OPUS_TRIES: TryRule = { perDay: 1, total: 1000, waitMs: 3_600_000 }
 
+/**
+ * The one try to say an over-long proposal shorter: at most 1 a local day, booked on disk before the call, with no wait and no end
+ * (the day's one proposal slot bounds it). It is never cleared, so a second propose step on the same day buys no second try.
+ */
+export const FIT_TRY_KEY = 'propose-fit'
+export const FIT_TRIES: TryRule = { perDay: 1, total: Number.MAX_SAFE_INTEGER, waitMs: 0 }
+
+const LIMIT = PROPOSAL_LIMITS.words
+
 async function propose(t: Tick, step: PlanStep, index: number, known: Proposal | null): Promise<void> {
   const quest = t.quest!
   // The plan check allowed this step when it was made; the state may have moved since (a label, the clock). Check again in code.
@@ -247,14 +288,15 @@ async function propose(t: Tick, step: PlanStep, index: number, known: Proposal |
   const user = buildProposeUser({
     title: known?.title ?? step.targetId ?? '',
     reason: step.reason,
-    revising: known ? { proposal: known, why: whyReturned(t, known), romanSaid: romanSaid(known) } : null,
+    revising: known ? { proposal: known, why: whyReturned(t, known), romanSaid: romanSaid(known), checksLeft: PROPOSAL_LIMITS.checks - known.checks } : null,
     sources,
     map: quest.ways,
     powers,
   })
   if (!mayTry(t, 'propose', OPUS_TRIES)) return tell(t, 'I did not write the proposal: my last tries gave nothing usable, so I wait a while before the next.')
   recordQuestTry(t, 'propose', OPUS_TRIES)
-  const result = await t.ask('propose', modelFor('propose', t.budget, t.credits), user, ProposeOutput, PROPOSE_MAX_TOKENS)
+  const model = modelFor('propose', t.budget, t.credits)
+  const result = await t.ask('propose', model, user, ProposeOutput, PROPOSE_MAX_TOKENS)
   if (!result) return
   const out = ProposeOutput.safeParse(result.parsed)
   if (out.success) clearQuestTry(t, 'propose')
@@ -263,12 +305,39 @@ async function propose(t: Tick, step: PlanStep, index: number, known: Proposal |
     return
   }
   const id = known?.id ?? newProposalId(out.data.title || step.targetId || 'proposal', quest.proposals.map((p) => p.id))
-  const made = proposalFrom(
-    out.data,
-    { id, at: t.nowIso, createdAt: known?.createdAt ?? t.nowIso, checks: known?.checks ?? 0, issue: known?.issue ?? null, sentAt: known?.sentAt ?? null, history: known?.history ?? [] },
-    sources,
-    powers.map((p) => p.id),
-  )
+  const base = { id, at: t.nowIso, createdAt: known?.createdAt ?? t.nowIso, checks: known?.checks ?? 0, issue: known?.issue ?? null, sentAt: known?.sentAt ?? null, history: known?.history ?? [] }
+  const from = (o: ProposeOutput) => proposalFrom(o, base, sources, powers.map((p) => p.id))
+  let made = from(out.data)
+  /** Set when the first answer was over its words and the one shorter try made it fit. */
+  let shortened: { from: number; to: number } | null = null
+  if ('problems' in made && made.over) {
+    // Over its words (the real 7-day run threw away two paid drafts, of 269 and 296 words). Code never cuts Merge's text: when the
+    // length is all that is wrong, Merge says it again itself, once, in this step. The pair is the day's one proposal.
+    const first = made.over.words
+    const count = `its four parts were ${first} words and the limit is ${LIMIT} together`
+    const notWritten = (why: string, note: string) => {
+      t.notes.push(`propose: not written (${note})`)
+      return tell(t, `My proposal could not be written down: ${count}. ${why}`)
+    }
+    if (!made.over.only) return notWritten(`More was wrong with it too: ${clampText(made.problems.find((p) => !p.includes('words together')) ?? 'it did not fit its form', 140)}.`, made.problems.slice(0, 3).join('; '))
+    if (t.asleep) return notWritten('I was asleep, so I did not try to say it shorter.', `${first} words; asleep, no shorter try`)
+    if (!mayTry(t, FIT_TRY_KEY, FIT_TRIES)) return notWritten('I had already used my one try to say it shorter today.', `${first} words; the day's shorter try is used`)
+    recordQuestTry(t, FIT_TRY_KEY, FIT_TRIES)
+    const parts = { want: out.data.want, need: out.data.need, risk: out.data.risk, measure: out.data.measure }
+    // The model is picked now, not before the first call: that call was paid for since, and near the cap this one is Sonnet, as a first
+    // call there would be. It is booked with the mark `again`, so the Sunday price counts the pair as one proposal.
+    const again = await t.ask('propose', modelFor('propose', t.budget, t.credits), buildProposeFitUser({ title: out.data.title || step.targetId || '', parts, words: first }), ProposeFitOutput, PROPOSE_FIT_MAX_TOKENS, { again: true })
+    const fit = again ? ProposeFitOutput.safeParse(again.parsed) : null
+    if (!fit?.success) return notWritten('My one try to say it shorter gave nothing I could use.', `${first} words; the shorter try gave no usable answer${again ? ` (stopped: ${again.stopReason ?? 'unknown'})` : ''}`)
+    made = from({ ...out.data, ...fit.data })
+    if ('problems' in made) {
+      const second = partsWords(fit.data)
+      if (made.over) return notWritten(`My one try to say it shorter came to ${second} words, still over, so nothing was written and nothing was cut.`, `${first} words, then ${second} after the shorter try`)
+      return notWritten(`My shorter try was ${second} words, but it did not fit its form: ${clampText(made.problems[0] ?? 'unknown', 120)}.`, `${first} words; the shorter try: ${made.problems.slice(0, 3).join('; ')}`)
+    }
+    shortened = { from: first, to: partsWords(fit.data) }
+    t.notes.push(`propose: ${first} words, said again in ${shortened.to}`)
+  }
   if ('problems' in made) {
     t.notes.push(`propose: not written (${made.problems.slice(0, 3).join('; ')})`)
     return tell(t, `My proposal could not be written down: ${clampText(made.problems[0] ?? 'it did not fit its form', 160)}.`)
@@ -276,14 +345,14 @@ async function propose(t: Tick, step: PlanStep, index: number, known: Proposal |
   for (const d of made.dropped) t.notes.push(`propose: ${d}`)
   updateProposalNow(t, made.proposal)
   t.remember.push({ at: t.nowIso, kind: 'made', text: `${known ? 'revised' : 'wrote'} the proposal "${made.proposal.title}"`, verb: 'propose', goalRef: `today:${index}` })
-  t.justNow.push(`I ${known ? 'revised' : 'wrote'} my proposal "${clampText(made.proposal.title, 60)}". Code checks its facts next.${made.dropped.length > 0 ? ` ${made.dropped.length} part(s) were left out: ${clampText(made.dropped[0]!, 140)}.` : ''}`)
+  t.justNow.push(`I ${known ? 'revised' : 'wrote'} my proposal "${clampText(made.proposal.title, 60)}". Code checks its facts next.${shortened ? ` Its first draft was ${shortened.from} words and the limit is ${LIMIT}, so I said it again shorter, in ${shortened.to}.` : ''}${made.dropped.length > 0 ? ` ${made.dropped.length} part(s) were left out: ${clampText(made.dropped[0]!, 140)}.` : ''}`)
   t.parts.push(`${known ? 'revised' : 'wrote'} proposal ${id}`)
 }
 
 async function scout(t: Tick, step: PlanStep, index: number): Promise<void> {
   const quest = t.quest!
   const sources = questSources(t)
-  const due = !quest.ways ? 'first' : latestTrialEnd(quest.proposals) !== null && mapDue(quest.ways, quest.proposals) ? 'trial-ended' : null
+  const due = mapDueWhy(quest.ways, quest.proposals)
   const user = buildScoutUser({ reason: step.reason, due, sources, map: quest.ways })
   if (!mayTry(t, 'scout', OPUS_TRIES)) return tell(t, 'I did not redraw my map: my last tries gave nothing usable, so I wait a while before the next.')
   recordQuestTry(t, 'scout', OPUS_TRIES)

@@ -43,7 +43,8 @@ export const LlmStepV5 = LlmStep.extend({
   plain: z.string().nullable(),
   proposal: z.string().nullable(),
   kind: z.enum(['fieldnote']).nullable(),
-  query: z.string().nullable(),
+  /** The description is the only word of the schema the model reads about a search; the wander line says the rest where search can run. */
+  query: z.string().nullable().describe("A wander's web search: the words to look for, at most 200 characters. Null when the step does not search."),
 })
 export type LlmStepV5 = z.infer<typeof LlmStepV5>
 
@@ -64,9 +65,12 @@ export const clampText = (text: string, max: number) => {
   return `${text.slice(0, end).trimEnd()}…`
 }
 
-/** A model step as a plan step, with lengths and ranges forced into what the schema allows. Null if it has no content. */
-export function planStepFrom(step: LlmStep & Partial<Pick<LlmStepV5, 'plain' | 'proposal' | 'kind' | 'query'>>): PlanStep | null {
-  const reason = step.reason.trim()
+/**
+ * A model step as a plan step, with lengths and ranges forced into what the schema allows. Null if it has no content. With `oneLine`
+ * (v5 only) the reason is put on one line: step prompts print it outside a data block, where a line break would start a new line.
+ */
+export function planStepFrom(step: LlmStep & Partial<Pick<LlmStepV5, 'plain' | 'proposal' | 'kind' | 'query'>>, opts: { oneLine?: boolean } = {}): PlanStep | null {
+  const reason = opts.oneLine ? step.reason.replace(/\s+/g, ' ').trim() : step.reason.trim()
   const verb = step.verb.trim()
   if (!verb || !reason) return null
   const target = step.target?.trim()

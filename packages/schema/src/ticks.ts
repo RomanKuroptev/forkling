@@ -24,6 +24,12 @@ export const TickCall = z.object({
   error: z.string().max(200).optional(),
   /** Why a call that reached the model gave no answer (spec 11.3): the model refused, or the answer ran into its output limit. */
   stop: z.enum(['refusal', 'cut_off']).optional(),
+  /**
+   * Under v5 only, on a call that was made: the input tokens served from the prompt cache and written to it, so the log shows
+   * whether caching applies to each model (a cache that never reads shows as writes with no reads). Absent with v5 off.
+   */
+  cacheRead: z.number().int().nonnegative().optional(),
+  cacheWrite: z.number().int().nonnegative().optional(),
 })
 export type TickCall = z.infer<typeof TickCall>
 

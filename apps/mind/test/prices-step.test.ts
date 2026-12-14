@@ -51,6 +51,24 @@ describe('the Sunday reset of prices and daily points (spec v4 5.2)', () => {
     expect(t.mind.prices!.expand).toBe(61)
   })
 
+  it('writes no map price while no map was priced, so a world with v5 off keeps the table it had', () => {
+    const t = tick()
+    pricesStep(t)
+    expect(t.mind.prices).not.toHaveProperty('proposeMap')
+    expect(MindState.parse(JSON.parse(JSON.stringify(t.mind))).prices).not.toHaveProperty('proposeMap')
+  })
+
+  it('moves the map price with the real scout calls, apart from a proposal, and keeps it once set', () => {
+    const t = tick({ extra: calls('scout', 0.046, 5) })
+    pricesStep(t)
+    expect(t.mind.prices).toMatchObject({ proposeMap: 46, propose: PRICES.propose })
+    expect(t.notes.join(' ')).toMatch(/proposeMap 50 to 46/)
+    // The next Sunday with too few maps: the price in force stays, also when it is back at 50.
+    const next = tick({ nowIso: '2026-11-29T19:30:00Z', today: '2026-11-29', mind: { prices: { ...t.mind.prices, proposeMap: 50 }, pricesSetOn: '2026-11-22' } })
+    pricesStep(next)
+    expect(next.mind.prices!.proposeMap).toBe(50)
+  })
+
   it('keeps the daily points at 300 until 7 full days of overhead are on record, and says so', () => {
     const t = tick()
     pricesStep(t)

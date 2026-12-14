@@ -94,3 +94,28 @@ describe('makeAsk: a model that does not give an answer (spec 11.3)', () => {
     expect(t.attempts[0]!.stop).toBeUndefined()
   })
 })
+
+describe('makeAsk: the prompt cache by call kind (v5 only)', () => {
+  const answer = { parsed: { a: 'x' }, usage, stopReason: 'end_turn' }
+
+  it('with v5 off every request is as it was: no cache field on any kind', async () => {
+    for (const config of [undefined, { v5: { on: false } }]) {
+      const { t, seen } = stubTick(answer)
+      if (config) (t as unknown as { config: unknown }).config = config
+      await makeAsk(t)('reflection', 'claude-sonnet-5-5', 'u', Answer)
+      await makeAsk(t)('propose', 'claude-opus-5-5', 'u', Answer)
+      await makeAsk(t)('thought', 'claude-haiku-5-5', 'u', Answer)
+      expect(seen.every((r) => !('cache' in r))).toBe(true)
+    }
+  })
+
+  it('under v5 a reflection and a proposal go without the cache; a sketch and a Haiku call keep it', async () => {
+    const { t, seen } = stubTick(answer)
+    ;(t as unknown as { config: unknown }).config = { v5: { on: true } }
+    await makeAsk(t)('reflection', 'claude-sonnet-5-5', 'u', Answer)
+    await makeAsk(t)('propose', 'claude-opus-5-5', 'u', Answer)
+    await makeAsk(t)('sketch', 'claude-sonnet-5-5', 'u', Answer)
+    await makeAsk(t)('reflection', 'claude-haiku-5-5', 'u', Answer)
+    expect(seen.map((r) => r.cache)).toEqual(['off', 'off', undefined, undefined])
+  })
+})

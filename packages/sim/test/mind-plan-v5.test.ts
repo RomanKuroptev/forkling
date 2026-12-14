@@ -47,6 +47,20 @@ describe('the propose verb (spec v5 3.2, decided 3.3)', () => {
     expect(PRICES.propose).toBe(160)
   })
 
+  it('sums a map revision at 50 and a proposal at 160 in the plan check (Roman, 14 December 2026)', () => {
+    expect(PRICES.proposeMap).toBe(50)
+    // A wander costs 3.
+    const map = [wander(), propose('ways'), rest()]
+    expect(reasons(map, ctx({ proposals: proposals({ mapDue: true }), pointsInHand: 53 }))).toEqual([])
+    expect(reasons(map, ctx({ proposals: proposals({ mapDue: true }), pointsInHand: 52 }))).toEqual([expect.stringContaining('the plan costs 53 points and you have 52 in hand')])
+    const proposal = [wander(), propose('Sell small prints'), rest()]
+    expect(reasons(proposal, ctx({ proposals: proposals(), pointsInHand: 163 }))).toEqual([])
+    expect(reasons(proposal, ctx({ proposals: proposals(), pointsInHand: 162 }))).toEqual([expect.stringContaining('the plan costs 163 points and you have 162 in hand')])
+    // Both in one day, at the prices in force.
+    const both = [propose('ways'), wander(), propose('Sell small prints')]
+    expect(reasons(both, ctx({ proposals: proposals(), pointsInHand: 100, prices: { ...PRICES, propose: 120, proposeMap: 46 } }))).toEqual([expect.stringContaining('the plan costs 169 points and you have 100 in hand')])
+  })
+
   it('is not a verb while v5 is off, and the message is the v4 one', () => {
     expect(verbsAvailable({})).not.toContain('propose')
     expect(reasons([wander(), propose('Sell prints'), rest()], ctx())).toEqual([expect.stringMatching(/"propose" is not one of the nine verbs \(wander, tend, revisit, expand, found, tinker, write, reply, rest\)$/)])

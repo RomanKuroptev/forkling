@@ -127,6 +127,32 @@ describe('the cap for the run', () => {
     await expect(capped.client.complete(req)).rejects.toThrow(/cap/)
     expect(capped.refused).toBe(1)
   })
+  it('counts a search call at what the ledger books for it, and refuses one once the cap is spent', async () => {
+    const capped = cappedModel(fakeModel(), 0.02)
+    const source: SearchSource = async () => ({ results: [], searches: 1, usage: { input: 30_000, cacheRead: 0, cacheWrite: 0, output: 500, searches: 1 } })
+    const search = capped.search(source)
+    await search('pigments')
+    // 30,000 Haiku input tokens, 500 output tokens and one search at $0.01.
+    expect(capped.spentUsd).toBeCloseTo(0.003 + 0.00025 + 0.01, 9)
+    expect(capped.searchUsd).toBeCloseTo(capped.spentUsd, 9)
+    expect(capped.searches).toBe(1)
+    expect(capped.reached).toBe(false)
+    await search('ochre')
+    expect(capped.reached).toBe(true)
+    await expect(search('umber')).rejects.toThrow(/cap/)
+    await expect(capped.client.complete({ kind: 'decide', model: 'claude-haiku-5-5', system: '', user: '', maxTokens: 10, effort: 'low', schema: null } as unknown as LlmRequest)).rejects.toThrow(/cap/)
+    expect(capped.refused).toBe(2)
+    expect(capped.searches).toBe(2)
+  })
+  it('is reached when the ledger has booked the cap, whatever the count says', async () => {
+    let booked = 0
+    const capped = cappedModel(fakeModel(), 0.5, () => booked)
+    expect(capped.reached).toBe(false)
+    booked = 0.51
+    expect(capped.reached).toBe(true)
+    expect(capped.spentUsd).toBeCloseTo(0.51, 9)
+    await expect(capped.client.complete({ kind: 'decide', model: 'claude-haiku-5-5', system: '', user: '', maxTokens: 10, effort: 'low', schema: null } as unknown as LlmRequest)).rejects.toThrow(/cap/)
+  })
   it('counts the searches a call ran at their price (decided 14: searches are in the cap)', async () => {
     const model = fakeModel()
     const searching = { ...model, complete: (async () => ({ parsed: {}, stopReason: 'end_turn', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, searches: 2 } })) as unknown as typeof model.complete }
@@ -253,7 +279,7 @@ describe('a run on a v5 world (decided 14)', () => {
     const dir = v5World()
     const web = loadRecordedWeb(fileURLToPath(new URL('./fixtures/ff-v5/web.json', import.meta.url)))
     const fetchImpl = recordedFetch(web)
-    // What the searches cost, as the wander books them: the run's cap counts only the model client's calls.
+    // What the searches cost, as the wander books them: the run's count has them too (it left them out until 14 December 2026).
     const searchSource = recordedSearch(web)
     let searchUsd = 0
     const search: SearchSource = async (q) => {
@@ -273,7 +299,9 @@ describe('a run on a v5 world (decided 14)', () => {
     expect(result.reasons).toEqual([])
     // The budget journal is wired (lane C's nine rules): brain/budget.json counts every paid call of the run once, and is left clean.
     const ledger = BudgetLedger.parse(JSON.parse(readFileSync(join(dir, 'brain/budget.json'), 'utf8')))
-    expect(ledger.spentUsd + ledger.history.reduce((n, h) => n + h.spentUsd, 0)).toBeCloseTo(result.spentUsd + searchUsd, 8)
+    expect(searchUsd).toBeGreaterThan(0.01)
+    expect(ledger.spentUsd + ledger.history.reduce((n, h) => n + h.spentUsd, 0)).toBeCloseTo(result.spentUsd, 8)
+    expect(readFileSync(result.summaryPath, 'utf8')).toMatch(new RegExp(`\\$${searchUsd.toFixed(3)} for \\d+ search`))
     // Every paid call of the run went through the journal (no job ran, so none was booked by settleJobs): one number per call. The tick
     // log lists attempts too; one the guard refused cost nothing (the fake model bills every call it answers).
     const tickCalls = readdirSync(join(dir, 'mind/ticks')).flatMap((f) => readFileSync(join(dir, 'mind/ticks', f), 'utf8').split('\n').filter(Boolean).flatMap((l) => (JSON.parse(l) as { calls: { usd: number }[] }).calls.filter((c) => c.usd > 0)))
@@ -298,6 +326,36 @@ describe('a run on a v5 world (decided 14)', () => {
     expect(stranger.pending).toBeUndefined()
     expect(readFileSync(result.summaryPath, 'utf8')).toMatch(/## The v5 rules: \d+ kept, 0 broken, \d+ not judged/)
     expect(readFileSync(result.summaryPath, 'utf8')).toContain('- Simulated Roman: mixed; money: $10 on day 1; hints: 1; a stranger comments and labels too')
+  }, 900_000)
+})
+
+describe('a run whose searches cost money', () => {
+  it('stops at its cap on the search that passes it, and its spend is the ledger\'s', async () => {
+    const dir = world()
+    mkdirSync(join(dir, 'mind'), { recursive: true })
+    writeFileSync(join(dir, 'mind/config.json'), '{"v5":{"on":true}}\n')
+    const web = loadRecordedWeb(fileURLToPath(new URL('./fixtures/ff-v5/web.json', import.meta.url)))
+    const recorded = recordedSearch(web)
+    // A search source that is paid for: each call runs 24 searches' worth, $0.24 and its tokens.
+    let calls = 0
+    const search: SearchSource = async (q) => {
+      calls++
+      const got = await recorded(q)
+      return { ...got, usage: { ...got.usage, searches: 24 } }
+    }
+    const result = await runFastForward(options(dir, { capUsd: 0.2, llm: fakeModel({ v5: true }), fetchImpl: recordedFetch(web), v5Web: { search, pageReader: recordedPageReader(web), resolver: fakeResolver(web) } }))
+    // Before 14 December 2026 the run counted only the model client's calls: it read a few cents here and ran on to the end.
+    expect(calls).toBe(1)
+    expect(result.stoppedAtCap).toBe(true)
+    expect(result.reasons.join(' ')).toMatch(/stopped at the cap/)
+    expect(result.spentUsd).toBeGreaterThan(0.24)
+    // Over the cap by no more than the one call that passed it.
+    expect(result.spentUsd).toBeLessThan(0.2 + 0.2402)
+    const ledger = BudgetLedger.parse(JSON.parse(readFileSync(join(dir, 'brain/budget.json'), 'utf8')))
+    expect(ledger.spentUsd + ledger.history.reduce((n, h) => n + h.spentUsd, 0)).toBeCloseTo(result.spentUsd, 8)
+    // Nothing was booked after the search that passed the cap.
+    expect(ledger.calls.at(-1)!.kind).toBe('search')
+    expect(readFileSync(result.summaryPath, 'utf8')).toContain('for 1 search,')
   }, 900_000)
 })
 

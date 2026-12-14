@@ -222,11 +222,20 @@ export function simulatedVisits(o: { clock: () => number; timezone: string; plac
   }
 }
 
-/** The model client with a hard cap for the run: once the run has spent the cap, every call is refused before it is made. */
-export function cappedModel(llm: LlmClient, capUsd: number) {
+/**
+ * The model client with a hard cap for the run: once the run has spent the cap, every call is refused before it is made, so the run
+ * goes over its cap by at most one call. Everything the world's ledger books is counted: the model client's calls, the build sessions'
+ * turns and the search calls (`search`), which do not go through the client (`deps.search` is its own seam) and were left out until
+ * 14 December 2026, so a run with 13 searches read $0.612 against a ledger of $0.744 and stopped late. `booked` is what the caller reads
+ * from the ledger itself: the run has reached its cap when either number has.
+ */
+export function cappedModel(llm: LlmClient, capUsd: number, booked: () => number = () => 0) {
   let spent = 0
+  let searchUsd = 0
+  let searches = 0
   let refused = 0
-  const over = () => spent >= capUsd - 1e-9
+  const total = () => Math.max(spent, booked())
+  const over = () => total() >= capUsd - 1e-9
   const client: LlmClient = {
     async complete(req) {
       if (over()) {
@@ -263,11 +272,37 @@ export function cappedModel(llm: LlmClient, capUsd: number) {
       return result
     },
   })
+  /**
+   * The search call under the same cap: refused once the run has spent it, and counted at the usage it reports, priced as the wander
+   * books it (its tokens on Haiku and each search at its fee). A recorded web's search bills nobody; it is counted all the same, so the
+   * run's number is the ledger's.
+   */
+  const search = (inner: SearchSource): SearchSource => async (query) => {
+    if (over()) {
+      refused++
+      throw new Error(`the fast-forward cap of $${capUsd} is reached`)
+    }
+    const got = await inner(query)
+    const usd = costUsd('claude-haiku-5-5', got.usage)
+    spent += usd
+    searchUsd += usd
+    searches++
+    return got
+  }
   return {
     client,
     session,
+    search,
+    /** The run's spend: what was counted call by call, or what the ledger booked if that is more. */
     get spentUsd() {
-      return spent
+      return total()
+    },
+    /** The search calls' share of what was counted, and how many there were. */
+    get searchUsd() {
+      return searchUsd
+    },
+    get searches() {
+      return searches
     },
     get reached() {
       return over()
@@ -389,7 +424,14 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
   const clock = () => now
   const callTools: CallTools[] = recorder ? recorder.records.tools : []
   const watched = recorder ? recorder.watch(o.llm) : toolsWatch(o.llm, callTools, clock)
-  const capped = cappedModel(o.capturePrompts ? capturingModel(watched, join(outDir, 'prompts.jsonl'), clock) : watched, o.capUsd)
+  // What the world's ledger has booked since the run began, over every month the run touched: the cap's second reader.
+  const ledgerTotal = (): number | null => {
+    const l = BudgetLedger.safeParse(readJson(join(o.dir, 'brain/budget.json')))
+    return l.success ? l.data.spentUsd + l.data.history.reduce((n, h) => n + h.spentUsd, 0) : null
+  }
+  const ledgerStartUsd = ledgerTotal() ?? 0
+  let bookedUsd = 0
+  const capped = cappedModel(o.capturePrompts ? capturingModel(watched, join(outDir, 'prompts.jsonl'), clock) : watched, o.capUsd, () => bookedUsd)
   const railsBroken: string[] = []
   const offList: string[] = []
   // Under v5 every request that reaches the network layer is recorded, with the addresses the fake resolver gives its name (decided 14).
@@ -419,7 +461,7 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
     dir: o.dir,
     clock,
     git: null,
-    deps: { llm: capped.client, ...(o.sessions ? { sessions: o.sessions.model !== null } : {}), pack: o.pack, behaviors: o.behaviors, speciesPersona: o.speciesPersona, workCheck: o.workCheck, web, outsideCalls: () => [], visits: simulatedVisits({ clock, timezone, placeIds: () => placeIdsIn(o.dir) }), engine: o.engine, ...(issues ? { issues: issues.client } : {}), ...(v5 && o.v5Web?.search ? { search: o.v5Web.search } : {}), ...(v5 && o.v5Web?.pageReader ? { pageReader: o.v5Web.pageReader } : {}) },
+    deps: { llm: capped.client, ...(o.sessions ? { sessions: o.sessions.model !== null } : {}), pack: o.pack, behaviors: o.behaviors, speciesPersona: o.speciesPersona, workCheck: o.workCheck, web, outsideCalls: () => [], visits: simulatedVisits({ clock, timezone, placeIds: () => placeIdsIn(o.dir) }), engine: o.engine, ...(issues ? { issues: issues.client } : {}), ...(v5 && o.v5Web?.search ? { search: capped.search(o.v5Web.search) } : {}), ...(v5 && o.v5Web?.pageReader ? { pageReader: o.v5Web.pageReader } : {}) },
   })
   const stats: SessionStats = { runs: [], failures: [], waited: 0 }
   const projectsBefore = new Set(readProjects(o.dir).projects.map((p) => p.id))
@@ -470,6 +512,8 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
       readsOver = true
       railsBroken.push(`${health.data.quotas.readings.used} reads on ${health.data.date}, over the ${health.data.quotas.readings.max} a day`)
     }
+    // Read once a tick (an unreadable ledger keeps the last number), so a call the ledger booked and the counter missed still stops the run.
+    bookedUsd = Math.max(bookedUsd, (ledgerTotal() ?? 0) - ledgerStartUsd)
     const day = localDate(timezone, now)
     if (day !== lastDay) {
       lastDay = day
@@ -560,7 +604,7 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
 
   const reportText = formatRunReport(report)
   writeFileSync(join(outDir, 'run-report.txt'), `${reportText}\n`)
-  const summary = summaryText({ o, from, to, pass, reasons, crashes, crashCount, railsBroken, report, capped, ticks, shots, stoppedEarly: now < endMs, monthCap, sessions, v5, roman: issues ? roman : null })
+  const summary = summaryText({ o, from, to, pass, reasons, crashes, crashCount, railsBroken, report, capped, bookedUsd, ticks, shots, stoppedEarly: now < endMs, monthCap, sessions, v5, roman: issues ? roman : null })
   const summaryPath = join(outDir, 'summary.md')
   writeFileSync(summaryPath, summary)
   return { summaryPath, pass, reasons, sessions, v5, issues, crashes: crashCount, railsBroken, spentUsd: capped.spentUsd, stoppedAtCap: capped.reached, ticks, report }
@@ -585,7 +629,9 @@ interface SummaryInput {
   crashCount: number
   railsBroken: string[]
   report: RunReport
-  capped: { spentUsd: number; refused: number }
+  capped: { spentUsd: number; refused: number; searchUsd: number; searches: number }
+  /** What the world's ledger booked during the run. */
+  bookedUsd: number
   ticks: number
   shots: string[]
   stoppedEarly: boolean
@@ -672,6 +718,8 @@ function summaryText(s: SummaryInput): string {
   out.push(`- Rules: ${s.v5 ? "v5 (the world has v5 on: Opus allowed, spend judged over the whole run, sessions, proposals, field notes and map revisions count as made)" : 'as before v5 (the world has v5 off)'}`)
   out.push(`- Simulated: ${s.from} to ${s.to} (${s.o.days} days asked${s.stoppedEarly ? ', stopped early' : ''}), ${s.ticks} ticks`)
   out.push(`- Spent: $${s.capped.spentUsd.toFixed(3)} of a $${s.o.capUsd} cap${s.capped.refused ? ` (${s.capped.refused} calls refused at the cap)` : ''}; the daily pace is $${(s.monthCap / daysInMonth(s.from)).toFixed(2)}`)
+  // The same number three ways, so a gap between the run's count and the ledger shows (14 December 2026: the searches were not counted).
+  out.push(`- Of that: $${(s.capped.spentUsd - s.capped.searchUsd).toFixed(3)} model calls and build sessions; $${s.capped.searchUsd.toFixed(3)} for ${s.capped.searches} search${s.capped.searches === 1 ? '' : 'es'}, at the usage the search source gave (a recorded web's searches are priced as the ledger books them, and nobody is billed for them). The world's ledger booked $${s.bookedUsd.toFixed(3)} in the run`)
   out.push('')
   if (!s.pass) {
     out.push('## Why it failed', '')

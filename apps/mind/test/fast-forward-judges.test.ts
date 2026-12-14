@@ -131,6 +131,16 @@ describe('a trial ends (the 35-day run)', () => {
     expect(judgeTrialEnd({ ...base, snapshots: dropped, proposals: [{ ...p, state: 'dropped' }], labels: [labels[0]!, { ...labels[1]!, name: 'dropped' }], powers: powers('trial') }).rails[0]).toMatch(/ended but its power fake is still trial/)
   })
 
+  it('judges the written review when the trial entered review: a kept trial starts its next cycle with none (queue.ts)', () => {
+    const cleared = { ...p, review: null, trial: { startedOn: '2027-02-04', endsOn: '2027-03-06' } }
+    const withReview = snaps.map((x) => ({ ...x, reviewed: { p: x.states.p === 'review' || x.states.p === 'kept' ? x.states.p === 'review' : false } }))
+    passes(judgeTrialEnd({ ...base, snapshots: withReview, proposals: [cleared], powers: powers('kept') }))
+    const none = snaps.map((x) => ({ ...x, reviewed: { p: false } }))
+    expect(judgeTrialEnd({ ...base, snapshots: none, proposals: [cleared], powers: powers('kept') }).reasons).toEqual(['the trial p reached review without a written review'])
+    // Records without the field are judged on the proposal as before.
+    expect(judgeTrialEnd({ ...base, proposals: [cleared], powers: powers('kept') }).reasons).toEqual(['the trial p reached review without a written review'])
+  })
+
   it('fails a proposal written after a trial ended before the map was revised, and passes it after a revision', () => {
     const dropped = [...snaps.slice(0, 2), { at: iso(T0 + 32 * DAY + 10 * HOUR), states: { p: 'dropped' as const } }]
     const next = proposal({ id: 'next', issue: null, sentAt: null, state: 'draft', createdAt: iso(T0 + 33 * DAY) })

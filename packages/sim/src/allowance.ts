@@ -31,15 +31,20 @@ export interface Prices {
   reply: number
   rest: number
   /**
-   * A propose step (spec v5 3.3.2): one Opus propose call and one check. A map revision costs the same. The starting 160 is about 15K
-   * tokens in and 3K out on Opus ($0.12) and a Sonnet second reader ($0.04); set again on Sundays from the `propose` and `factcheck` calls.
+   * A propose step (spec v5 3.3.2): one Opus propose call and one check. The starting 160 is about 15K tokens in and 3K out on Opus
+   * ($0.12) and a Sonnet second reader ($0.04); set again on Sundays from the `propose` and `factcheck` calls.
    */
   propose: number
+  /**
+   * A propose step that revises the map of ways (decided 17): one Opus scout call and no second reader, about $0.046 in the 7-day run
+   * with real models, so 50. Set again on Sundays from the `scout` calls.
+   */
+  proposeMap: number
   /** A field note (decided 4.2): one Sonnet call that writes it and one that checks it. Set again on Sundays from `fieldnote` and `notecheck`. */
   fieldnote: number
 }
 
-export const PRICES: Prices = { fullWork: 150, expand: 50, expandEarned: 20, trip: 3, tend: 2, sketch: 30, found: 80, revisit: 1, caption: 1, page: 10, reply: 0, rest: 0, propose: 160, fieldnote: 30 }
+export const PRICES: Prices = { fullWork: 150, expand: 50, expandEarned: 20, trip: 3, tend: 2, sketch: 30, found: 80, revisit: 1, caption: 1, page: 10, reply: 0, rest: 0, propose: 160, proposeMap: 50, fieldnote: 30 }
 
 /** Points at each wake until the first Sunday formula has set another figure (spec v4 5.2). */
 export const DAILY_POINTS = 300
@@ -60,6 +65,8 @@ export interface PricedStep {
   earned?: boolean
   /** Only a write: it is a field note (decided 4.2), priced apart from a page. */
   fieldnote?: boolean
+  /** Only a propose: its target is the map of ways (`PROPOSE_WAYS`), priced apart from a proposal. */
+  map?: boolean
 }
 
 /** Points in hand after waking: what was saved, plus the day's grant (`daily`, 300 until a Sunday sets it), up to the most that may be held. */
@@ -114,7 +121,7 @@ export function stepCost(step: PricedStep, prices: Prices = PRICES): number {
     case 'rest':
       return prices.rest
     case 'propose':
-      return prices.propose
+      return step.map ? prices.proposeMap : prices.propose
     case 'build':
       // A build session is metered as it runs (spec-v4 3.3: 1 point per $0.001 spent), so it costs nothing when it starts.
       return 0
@@ -141,6 +148,8 @@ export interface LedgerCall {
   at: string
   kind: string
   usd: number
+  /** The second call of one step (a proposal's shorter try): its cost is the step's, and it is not a step of its own. */
+  again?: boolean | undefined
 }
 
 /** Which ledger call kinds make up each reset price. A sketch and a rework are both made as sketches. Fixed prices (caption, page, expandEarned, deep, reply, rest) are not here. */
@@ -187,10 +196,15 @@ export function pricesFromLedger(calls: readonly LedgerCall[], nowMs: number, cu
   const asked = of('found')
   const built = of('foundbuild')
   if (asked.length >= MIN_CALLS_FOR_PRICE && built.length >= MIN_CALLS_FOR_PRICE) set('found', mean(asked) + mean(built))
-  // v5: a propose step is its propose call plus a check; a field note is its writing call plus its check.
-  const proposed = of('propose')
+  // v5: a proposal is its propose call plus a check; a field note is its writing call plus its check. A proposal said again shorter
+  // (`again`) is still one proposal: the second call's cost is shared among the proposals, as a full work's repairs are.
+  const proposeCalls = of('propose')
+  const proposed = proposeCalls.filter((c) => !c.again)
   const checked = of('factcheck')
-  if (proposed.length >= MIN_CALLS_FOR_PRICE && checked.length >= MIN_CALLS_FOR_PRICE) set('propose', mean(proposed) + mean(checked))
+  if (proposed.length >= MIN_CALLS_FOR_PRICE && checked.length >= MIN_CALLS_FOR_PRICE) set('propose', proposeCalls.reduce((n, c) => n + c.usd, 0) / proposed.length + mean(checked))
+  // The map is one scout call, with no second reader.
+  const scouted = of('scout')
+  if (scouted.length >= MIN_CALLS_FOR_PRICE) set('proposeMap', mean(scouted))
   const notes = of('fieldnote')
   const noteChecks = of('notecheck')
   if (notes.length >= MIN_CALLS_FOR_PRICE && noteChecks.length >= MIN_CALLS_FOR_PRICE) set('fieldnote', mean(notes) + mean(noteChecks))

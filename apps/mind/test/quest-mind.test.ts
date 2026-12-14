@@ -45,7 +45,7 @@ const deps = (llm: LlmClient, iso: string, extra: Partial<TickDeps> = {}): TickD
   pageReader: fakePageReader(PAGES, {}),
   ...extra,
 })
-const review: ProposalReview = { facts: [{ supports: 'yes', why: 'The rules say so.' }], unsupported: [], ruleBroken: { rule: null, forGood: false }, moreThanOneSetup: false, mainClaimChecked: true, romanPartMissing: '', measurable: true, verdict: 'send' }
+const review: ProposalReview = { facts: [{ supports: 'yes', why: 'The rules say so.' }], unsupported: [], ruleBroken: { rule: null, forGood: false }, moreThanOneSetup: false, mainClaimChecked: true, romanPartMissing: '', omissions: [], contradicted: [], measurable: true, verdict: 'send' }
 function reviewer(seen: LlmRequest<unknown>[]): LlmClient {
   return {
     ...noBatch,

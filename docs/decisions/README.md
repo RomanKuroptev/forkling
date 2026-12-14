@@ -26,5 +26,7 @@ Sources marked "claude.ai artifact" are documents in Roman's Claude project. The
 | 2026-12-06 | [Direction: Merge tries to pay its own way](2026-12-06-merge-pays-its-own-way.md) |
 | 2026-12-06 | [The rent is not the only thread, and getting an audience is part of the plan](2026-12-06-threads-and-audience.md) |
 | 2026-12-08 | [Before the build: how it is built, and the choices made so it can start](2026-12-08-before-the-build.md) |
+| 2026-12-14 | [The morning plan is on Sonnet (a test, then kept)](2026-12-14-planner-on-sonnet-test.md) |
+| 2026-12-14 | [The second reader: what a proposal leaves out is listed for Roman, not a reason to send it back](2026-12-14-second-reader-omissions.md) |
 
 Working rules for Claude sessions (simple steps, one prompt, merge once CI passes) are in the root [`CLAUDE.md`](../../CLAUDE.md) under "Working with Roman".

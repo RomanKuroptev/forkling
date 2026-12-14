@@ -86,6 +86,28 @@ describe('the 3-day review runs with no long goal under v5', () => {
     await goalReviewStep(t)
     expect(seen).toHaveLength(0)
   })
+  it('is not put off by the weekly review: 3 days after the last note it runs, though Sunday looked at the goal since (the real 7-day run)', async () => {
+    mkdirSync(join(dir, 'mind/reviews'), { recursive: true })
+    writeFileSync(join(dir, 'mind/reviews/2026-12-13.md'), '# What moved, 2026-12-13\n\n*2026-12-13T09:00:00Z*\n\nlittle\n')
+    // The weekly review of Sunday evening set the goal's own time of review; it writes no note of what moved.
+    const { t, seen } = tick(answer(), {}, { ...GOAL, reviewedAt: '2026-12-15T19:00:00Z' })
+    await goalReviewStep(t)
+    expect(seen).toHaveLength(1)
+    expect(readReviewNotes(dir).map((n) => n.date)).toEqual(['2026-12-13', '2026-12-16'])
+  })
+  it('counts from day one with a goal and no note yet, whenever the goal was set or changed', async () => {
+    const early = tick(answer(), { forkling: { dayOne: '2026-12-14' } }, { ...GOAL, setAt: '2026-12-10T08:00:00Z', reviewedAt: '2026-12-10T08:00:00Z' })
+    await goalReviewStep(early.t)
+    expect(early.seen).toHaveLength(0)
+    const due = tick(answer(), { forkling: { dayOne: '2026-12-13' } }, { ...GOAL, setAt: '2026-12-15T19:00:00Z', reviewedAt: '2026-12-15T19:00:00Z' })
+    await goalReviewStep(due.t)
+    expect(due.seen).toHaveLength(1)
+  })
+  it('with v5 off the goal\'s own time of review still counts', async () => {
+    const { t, seen } = tick({ action: 'continue', text: null, reason: 'Still mine.' }, {}, { ...GOAL, reviewedAt: '2026-12-15T19:00:00Z' }, false)
+    await goalReviewStep(t)
+    expect(seen).toHaveLength(0)
+  })
   it('is not run with v5 off and no long goal', async () => {
     const { t, seen } = tick(answer(), {}, null, false)
     await goalReviewStep(t)

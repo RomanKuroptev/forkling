@@ -7,6 +7,7 @@ import type { Tick } from '../tick/context.ts'
 import { rememberScored } from '../tick/importance.ts'
 import { readProposalCheck } from '../world.ts'
 import { checkOutcome } from './check.ts'
+import { omissionLine } from './rules.ts'
 import { proposalHash } from './hash.ts'
 import { pollDue, questMind } from './quest-mind.ts'
 import { questUnreadable } from './quest-state.ts'
@@ -127,6 +128,18 @@ function readerWouldReturn(review: ProposalReview): string[] {
   return out
 }
 
+/** The first line Roman reads of a proposal the second reader passed while listing what it leaves out (decided 17.40). */
+export const LEFT_OUT_LINE = 'The second reader passed this, and says it leaves out:'
+/** The same list on a proposal code passed and the second reader would have sent back. */
+export const LEFT_OUT_LINE_RETURN = 'The second reader says it leaves out:'
+
+/** What the second reader says a proposal leaves out, each on one line and cut to its limits, whatever the check file holds. */
+export const leftOutOf = (review: ProposalReview | null | undefined): string[] =>
+  (review?.omissions ?? []).map(omissionLine).filter(Boolean).slice(0, PROPOSAL_LIMITS.omissions)
+
+/** Said to Merge after a proposal is sent, when the second reader listed things it leaves out: the number only; the words are data. */
+export const sentWithLeftOut = (n: number): string => (n > 0 ? ` It was sent with ${n} ${n === 1 ? 'thing' : 'things'} the second reader said it leaves out.` : '')
+
 /**
  * The issue's text. Code's own lines are `fixed` parts (Markdown from code constants, ids, numbers and hashes only); everything a
  * model, a page or the second reader wrote is a `code` part, shown raw in a fence, so it can hide nothing, mention nobody and point
@@ -136,7 +149,13 @@ export function issueBody(p: Proposal, check: ProposalCheck | null, marker: stri
   const review = check?.review ?? null
   const fixed = (t: string): BodyPart => ({ fixed: t })
   const code = (c: string): BodyPart => ({ code: c })
-  const top: BodyPart[] = [fixed('- Label `yes`, `no` or `later`. Closing the issue counts as `no`.')]
+  // What the second reader says the proposal leaves out comes first (Roman, 14 December 2026): code's line, then its words in a fence,
+  // one thing on a line, each marked as the second reader's.
+  const leftOut = leftOutOf(review)
+  const top: BodyPart[] = [
+    ...(leftOut.length > 0 ? [fixed(review?.verdict === 'send' ? LEFT_OUT_LINE : LEFT_OUT_LINE_RETURN), code(leftOut.map((o) => `second reader: ${o}`).join('\n'))] : []),
+    fixed('- Label `yes`, `no` or `later`. Closing the issue counts as `no`.'),
+  ]
   if (review?.verdict === 'return') {
     const why = readerWouldReturn(review)
     top.push(fixed('- The second reader would send this back. Code checked it and it passed, so it is here. Its reasons:'), code(why.length > 0 ? why.join('\n') : 'It gave none.'))
@@ -271,8 +290,9 @@ async function send(t: Tick, issues: IssueClient): Promise<void> {
       }
       updateProposalNow(t, waiting(p.issue))
     }
-    t.justNow.push(`I sent my proposal "${clampText(p.title, 60)}" to Roman. It waits for his answer.`)
-    t.remember.push({ at: t.nowIso, kind: 'event', text: `Sent the proposal "${clampText(p.title, 60)}" to Roman.`, verb: 'propose' })
+    const leftOut = sentWithLeftOut(leftOutOf(check?.review).length)
+    t.justNow.push(`I sent my proposal "${clampText(p.title, 60)}" to Roman. It waits for his answer.${leftOut}`)
+    t.remember.push({ at: t.nowIso, kind: 'event', text: `Sent the proposal "${clampText(p.title, 60)}" to Roman.${leftOut}`, verb: 'propose' })
     t.parts.push(`sent proposal ${p.id}`)
   }
 }

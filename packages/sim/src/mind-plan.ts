@@ -212,10 +212,11 @@ const isVerb = (v: unknown): v is MindVerb => (MIND_VERBS as readonly unknown[])
 
 export function validateMindPlan(input: readonly MindStep[], c: MindPlanContext): MindPlanResult {
   const reasons: string[] = []
-  /** A step with what decides its price: an expand on a place that earned it, a write aimed at a place or a work (spec v4 2.2, 5.1). */
+  /** A step with what decides its price: an expand on a place that earned it, a write aimed at a place or a work (spec v4 2.2, 5.1), a propose aimed at the map. */
   const priced = <T extends PricedStep & { kind?: 'fieldnote' }>(s: T, target: string | null): T => {
     if (s.verb === 'expand' && target && c.expandEarned?.has(target)) return { ...s, earned: true }
     if (s.verb === 'write' && s.kind === 'fieldnote') return { ...s, fieldnote: true }
+    if (s.verb === 'propose' && target === PROPOSE_WAYS) return { ...s, map: true }
     if (s.verb === 'write' && target && c.captionTargets?.has(target)) return { ...s, caption: true }
     return s
   }

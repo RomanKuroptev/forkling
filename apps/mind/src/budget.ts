@@ -19,14 +19,19 @@ export interface Usage {
   searches?: number
 }
 
-/** What one web search costs on top of its tokens (spec v5 2.2.5). */
+/** What one web search costs on top of its tokens (spec v5 2.2.5): $10 per 1,000 searches on the list read on 14 December 2026. */
 export const SEARCH_USD = 0.01
 
-/** US dollars per million tokens. Haiku's rates hold for prompts up to 100K tokens; above that they jump 5x. */
+/**
+ * US dollars per million tokens. Haiku's rates hold for prompts up to 100K tokens; above that they jump 5x.
+ * Every number here, and `SEARCH_USD`, was checked against the official price list as read on 14 December 2026
+ * (platform.claude.com/docs/en/about-claude/pricing): Haiku 5.5 $0.10 in, $0.125 a 5-minute cache write, $0.01 a cache hit, $0.50 out;
+ * Sonnet 5.5 $2, $2.50, $0.10, $10; Opus 5.5 $4, $5, $0.20, $20; web search $10 per 1,000 searches. Sonnet's cache read was 0.2 here
+ * until that day (the price of the Sonnet before it), so its cache reads were booked at twice their price.
+ */
 const PRICES: Record<ModelId, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
-  // Read from platform.claude.com/docs/en/about-claude/pricing.md on 8 December 2026 (lane C): cache reads are 0.05x input, writes (5 min) 1.25x.
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
 }
 
@@ -152,9 +157,18 @@ const CHECK_KINDS: ReadonlySet<V5CallKind> = new Set(['factcheck', 'notecheck', 
  * - factcheck, notecheck, actcheck: Sonnet always. A check never falls back; when Sonnet cannot be afforded `canSpend` says no and it waits.
  * - fieldnote: Sonnet, and Haiku near the cap.
  * - search: Haiku. (The answer to a hint is a `reply` on Haiku, decided 4.3; its caller names Haiku.)
+ * - morning (the day's plan; Roman, 14 December 2026): `config.plannerModel` when the caller passes it (only under v5; Sonnet by
+ *   default in the config), and then Sonnet falls back to Haiku near the cap, the same rule as a field note and the creative calls.
+ *   Without it, Haiku. A `decide` call is not placed here: it stays on Haiku.
  */
-export function modelFor(kind: V5CallKind, ledger: Pick<BudgetLedger, 'capUsd' | 'spentUsd' | 'month'>, money: Money = []): ModelId {
+export function modelFor(
+  kind: V5CallKind | 'morning',
+  ledger: Pick<BudgetLedger, 'capUsd' | 'spentUsd' | 'month'>,
+  money: Money = [],
+  opts: { plannerModel?: MindConfig['plannerModel'] } = {},
+): ModelId {
   const near = effectiveCapUsd(ledger, money) - ledger.spentUsd <= CREATIVE_FALLBACK_USD
+  if (kind === 'morning') return opts.plannerModel === 'claude-sonnet-5-5' && !near ? 'claude-sonnet-5-5' : 'claude-haiku-5-5'
   if (OPUS_KINDS.has(kind)) return near ? 'claude-sonnet-5-5' : 'claude-opus-5-5'
   if (CHECK_KINDS.has(kind)) return 'claude-sonnet-5-5'
   if (kind === 'fieldnote') return near ? 'claude-haiku-5-5' : 'claude-sonnet-5-5'

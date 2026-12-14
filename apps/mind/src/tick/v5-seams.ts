@@ -4,6 +4,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { renameOver } from '../proposals/rename.ts'
 import { dirname, join } from 'node:path'
 import { proposalClockStep, questFilesStep } from '../proposals/steps.ts'
+import { closedBlock, powersBlock } from '../proposals/purpose.ts'
+import { questDayBlock, reviewNoteBlock } from '../proposals/quest-day.ts'
+import { returnedProposalBlock, returnedReasonsBlock, sentLeftOutBlock } from '../proposals/returned.ts'
 import { proposeStep } from '../proposals/propose.ts'
 import { checkStep } from '../proposals/check.ts'
 import { ledgerStep } from '../proposals/ledger-step.ts'
@@ -58,12 +61,31 @@ export const V5_WORK: V5Step[] = [
 ]
 
 /** Blocks for the cached system prompt. Built once per tick from what does not change from tick to tick. */
-export const V5_SYSTEM_BLOCKS: ((input: { deps: TickDeps; dir: string }) => SystemBlock | null)[] = []
+export const V5_SYSTEM_BLOCKS: ((input: { deps: TickDeps; dir: string }) => SystemBlock | null)[] = [
+  // Lane B: what stays closed (spec v5 5, word for word) and the three lists (spec v5 4.2), right after the verbs.
+  closedBlock,
+  powersBlock,
+]
+
+/**
+ * The blocks of a build worker's system prompt (`builds/complete.ts`): only those that are true whatever the worker knows. The powers
+ * block is not one: the worker has no adapters, so it would say no power is granted when one is.
+ */
+export const V5_WORKER_BLOCKS: ((input: { deps: TickDeps; dir: string }) => SystemBlock | null)[] = [closedBlock]
 
 /** Blocks for the decide and morning prompts, after the cache breakpoint. */
 export const V5_USER_BLOCKS: ((t: Tick) => UserBlock | null)[] = [
   // Lane B: the waiting hints, to the decide and morning calls only (decided 4.3.4).
   hintsBlock,
+  // Lane F (handed to lane B's slice 9): the day of the quest and the big work; in the morning, the note of the last 3-day review.
+  questDayBlock,
+  // Lane B: a proposal that came back from its check: what code knows (the id, the price of a revision, the checks left), then the
+  // second reader's main reasons as data, cut short.
+  returnedProposalBlock,
+  returnedReasonsBlock,
+  // Lane B: a proposal sent to Roman with things the second reader said it leaves out: one line of code's, its words as data.
+  sentLeftOutBlock,
+  reviewNoteBlock,
 ]
 
 export const v5On = (t: Pick<Tick, 'config'>): boolean => t.config.v5.on

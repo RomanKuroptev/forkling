@@ -5,7 +5,7 @@ import { FIELD_NOTE_WORDS, FieldNote, MAX_FIELD_NOTES_PER_WEEK, formatFieldNote,
 import { canSpend, estimateCallUsd, modelFor } from '../budget.ts'
 import { clampText } from '../decision.ts'
 import { claimsHuman, wordCount } from '../honesty.ts'
-import { defang } from '../prompts/shared.ts'
+import { defang, reasonLine } from '../prompts/shared.ts'
 import type { Tick } from '../tick/context.ts'
 import { readProposalCheck, V5_PATHS } from '../world.ts'
 import { proposalHash } from './hash.ts'
@@ -110,7 +110,7 @@ const hostOf = (url: string) => {
 export function buildFieldNoteUser(i: { from: string; reason: string; event: string[]; pool: readonly QuestSource[] }): string {
   return [
     `You are writing a field note: a short page, in your voice, about one thing your quest showed you. It starts from this: ${i.from === PROPOSE_WAYS ? 'your map of ways' : `your proposal "${i.from}"`}.`,
-    `Why you chose to: ${clampText(i.reason, 200)}`,
+    `Why you chose to: ${reasonLine(i.reason)}`,
     '',
     'Four rules, checked before it is published:',
     '- It starts from something that happened in your quest (the record below).',
@@ -247,7 +247,8 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
   const lost = out.data.sources.length - sources.length
   const base = {
     id,
-    title: clampText(out.data.title.trim() || 'Field note', 60),
+    // On one line: the title is printed in what Merge is told next, outside any data block.
+    title: clampText(out.data.title.replace(/\s+/g, ' ').trim() || 'Field note', 60),
     from,
     finding: clampText(out.data.finding.trim() || 'no finding', 200),
     sources: sources.map((s) => ({ url: s.url.trim(), quote: s.quote.trim().slice(0, 300) })),

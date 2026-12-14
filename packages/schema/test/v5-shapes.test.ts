@@ -52,18 +52,21 @@ const proposal = (over: Record<string, unknown> = {}) => ({
 })
 
 describe('the v5 switch and the config keys (decided 1)', () => {
-  it('has v5 off, no blocklist, no act without asking and Haiku building when it says nothing', () => {
+  it('has v5 off, no blocklist, no act without asking, Haiku building and Sonnet planning (read only under v5) when it says nothing', () => {
     const c = MindConfig.parse({})
     expect(c.v5).toEqual({ on: false })
     expect(c.blocklist).toEqual([])
     expect(c.actsWithoutAsking).toEqual([])
     expect(c.builderModel).toBe('claude-haiku-5-5')
+    expect(c.plannerModel).toBe('claude-sonnet-5-5')
   })
   it('turns v5 on and takes Roman entries, and refuses a key or model it does not know', () => {
     const c = MindConfig.parse({ v5: { on: true }, blocklist: ['example.com'], actsWithoutAsking: ['fake'], builderModel: 'claude-sonnet-5-5' })
     expect(c.v5.on).toBe(true)
     expect(MindConfig.safeParse({ v5: { on: true, extra: 1 } }).success).toBe(false)
     expect(MindConfig.safeParse({ builderModel: 'claude-opus-5-5' }).success).toBe(false)
+    expect(MindConfig.parse({ plannerModel: 'claude-haiku-5-5' }).plannerModel).toBe('claude-haiku-5-5')
+    expect(MindConfig.safeParse({ plannerModel: 'claude-opus-5-5' }).success).toBe(false)
     expect(MindConfig.safeParse({ blocklist: ['Example.COM'] }).success).toBe(false)
   })
 })
@@ -110,6 +113,9 @@ describe('forkling.json, the plan and projects gain optional fields', () => {
   it('mind state keeps the new prices when the Sunday reset has set them', () => {
     const prices = { fullWork: 150, expand: 50, trip: 3, tend: 2, sketch: 30, revisit: 1, reply: 0, rest: 0, propose: 160, fieldnote: 30 }
     expect(MindState.parse({ prices }).prices?.propose).toBe(160)
+    // The map's own price (14 December 2026): absent until a Sunday moved it.
+    expect(MindState.parse({ prices }).prices?.proposeMap).toBeUndefined()
+    expect(MindState.parse({ prices: { ...prices, proposeMap: 46 } }).prices?.proposeMap).toBe(46)
   })
 })
 
@@ -153,6 +159,12 @@ describe('proposals (decided 3.1)', () => {
     const review = ProposalReview.parse({ facts: [{ supports: 'yes', why: 'The page says so.' }], unsupported: [], ruleBroken: { rule: null, forGood: false }, moreThanOneSetup: false, mainClaimChecked: true, romanPartMissing: '', measurable: true, verdict: 'send' })
     expect(ProposalCheck.parse({ proposal: 'small-jam-entry', checkedAt: AT, facts: [{ url: 'https://example.org/jam', found: true, readError: null }], review }).review?.verdict).toBe('send')
     expect(ProposalReview.safeParse({ ...review, verdict: 'maybe' }).success).toBe(false)
+    // What it leaves out and what a page contradicts (Roman, 14 December 2026): none in an older check, at most 6 short lines each.
+    expect(review).toMatchObject({ omissions: [], contradicted: [] })
+    expect(ProposalReview.parse({ ...review, omissions: ['A fee is taken off.'], contradicted: ['It costs nothing.'] })).toMatchObject({ omissions: ['A fee is taken off.'], contradicted: ['It costs nothing.'] })
+    expect(ProposalReview.safeParse({ ...review, omissions: Array.from({ length: 7 }, () => 'x') }).success).toBe(false)
+    expect(ProposalReview.safeParse({ ...review, omissions: ['x'.repeat(201)] }).success).toBe(false)
+    expect(ProposalReview.safeParse({ ...review, contradicted: Array.from({ length: 7 }, () => 'x') }).success).toBe(false)
   })
 })
 

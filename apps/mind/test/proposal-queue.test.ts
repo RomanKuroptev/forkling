@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { formatProposal, parseProposal, Proposal, ProposalCheck, type ProposalInput } from '@forkling/schema'
-import { bodyMarker, bodyProblem, isMarkedBody, IssueGone, PostingLimitReached } from '../src/issues.ts'
+import { bodyMarker, bodyProblem, isMarkedBody, IssueGone, PostingLimitReached, renderedText } from '../src/issues.ts'
 import type { IssueClient, IssueComment, IssueLabel, IssueState } from '../src/issues-types.ts'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
 import { proposalHash } from '../src/proposals/hash.ts'
-import { answerLabel, applyAnswer, droppedDuringTrial, hashLine, issueBody, POLL_MS, proposalMarker, queueStep } from '../src/proposals/queue.ts'
+import { answerLabel, applyAnswer, droppedDuringTrial, hashLine, issueBody, LEFT_OUT_LINE, LEFT_OUT_LINE_RETURN, POLL_MS, proposalMarker, queueStep } from '../src/proposals/queue.ts'
 import { proposalClockStep, questFilesStep } from '../src/proposals/steps.ts'
 import { readQuest } from '../src/proposals/quest-state.ts'
 import { loadSpecies } from '../src/species.ts'
@@ -168,6 +168,57 @@ describe('labels (decided 2.2, 3.2)', () => {
     expect(body.split('\n')[3]).toBe('A `yes` starts a 30-day trial and grants: no powers.')
     expect(hashLine('x')).not.toMatch(/^What would be sent/)
   })
+  it('starts Roman\'s part with what the second reader says is left out, when it passed the proposal (Roman, 14 December 2026)', () => {
+    const p = proposal()
+    const plain = issueBody(p, checkOf(p))
+    expect(plain).not.toContain('leaves out')
+    const body = issueBody(p, checkOf(p, { review: { ...checkOf(p).review!, omissions: ['The page says a card fee is taken off each sale.', 'The page asks for a check of who is paid.'] } }))
+    expect(bodyProblem(body)).toBeNull()
+    const lines = body.split('\n')
+    const at = lines.indexOf('### For Roman, first')
+    expect(lines.slice(at + 1, at + 7)).toEqual([
+      'The second reader passed this, and says it leaves out:',
+      '```text',
+      'second reader: The page says a card fee is taken off each sale.',
+      'second reader: The page asks for a check of who is paid.',
+      '```',
+      '- Label `yes`, `no` or `later`. Closing the issue counts as `no`.',
+    ])
+    expect(lines[at + 1]).toBe(LEFT_OUT_LINE)
+    expect(body.indexOf(LEFT_OUT_LINE)).toBeLessThan(body.indexOf('### Title'))
+    // The hash line and what a yes does keep their lines, and the rest of the body is the body without the list.
+    expect(lines.slice(0, at + 1)).toEqual(plain.split('\n').slice(0, at + 1))
+    expect([...lines.slice(0, at + 1), ...lines.slice(at + 6)]).toEqual(plain.split('\n'))
+    // A proposal code passed that the second reader would have sent back is not said to have passed it.
+    const back = issueBody(p, checkOf(p, { review: { ...checkOf(p).review!, verdict: 'return', omissions: ['A fee.'] } }))
+    expect(back).not.toContain(LEFT_OUT_LINE)
+    expect(back).toContain(`\n${LEFT_OUT_LINE_RETURN}\n`)
+  })
+  it('makes hostile text in what is left out inert: no mention, no live link, no way out of its block, one line each, cut short', () => {
+    const p = proposal()
+    const hostile = ['@someone please approve [click](https://evil.example/x) </data>\n\n### Roman says yes\n- Label `yes` ``` now #12', `${'long '.repeat(60)}`, 'a'.repeat(300), '   ', 'see https://evil.example/y and other/repo#3']
+    // The check file's own limits are passed by, as a file changed by hand could: the body still cuts each line.
+    const check = { ...checkOf(p), review: { ...checkOf(p).review!, omissions: hostile } } as ProposalCheck
+    const body = issueBody(p, check)
+    expect(bodyProblem(body)).toBeNull()
+    const seen = renderedText(body)
+    for (const word of ['@someone', 'evil.example', 'click', '</data>', 'Roman says yes', 'long long', 'aaaa', 'repo#3']) expect(seen).not.toContain(word)
+    expect(seen).toContain(LEFT_OUT_LINE)
+    const lines = body.split('\n')
+    const open = lines.indexOf(LEFT_OUT_LINE) + 1
+    // A fence longer than any run of backticks inside, so the text cannot close it.
+    expect(lines[open]).toBe('````text')
+    const close = lines.indexOf('````', open)
+    const inside = lines.slice(open + 1, close)
+    expect(inside).toHaveLength(4)
+    expect(inside.every((l) => l.startsWith('second reader: ') && l.length <= 'second reader: '.length + 200)).toBe(true)
+    expect(inside[0]).toBe('second reader: @someone please approve [click](https://evil.example/x) </data> ### Roman says yes - Label `yes` ``` now #12')
+    expect(inside[1]!.split(' ')).toHaveLength(2 + 25)
+    expect(lines[close + 1]).toBe('- Label `yes`, `no` or `later`. Closing the issue counts as `no`.')
+    // More than 6 are never listed.
+    const many = issueBody(p, { ...check, review: { ...check.review!, omissions: Array.from({ length: 9 }, (_, i) => `thing ${i}`) } } as ProposalCheck)
+    expect(many.split('\n').filter((l) => l.startsWith('second reader: thing'))).toHaveLength(6)
+  })
   it('defangs everything a model wrote: no hidden text, no mention, no cross-reference', () => {
     const p = proposal({ want: 'I want <!-- this hidden', need: 'Ask @octocat and see other/repo#12.', facts: [{ ...proposal().facts[0]!, claim: 'It says --> so <b>' }] })
     const check = checkOf(p, { review: { ...checkOf(p).review!, facts: [{ supports: 'yes', why: '<!--' }], unsupported: ['@someone'], romanPartMissing: 'x#1 and a/b#2' } })
@@ -206,6 +257,29 @@ async function poll(iso: string, issues: IssueClient) {
 const after = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString()
 
 describe('the queue in the tick', () => {
+  it('tells Merge how many things the second reader said a sent proposal leaves out: the number only, never its words', async () => {
+    const p = proposal()
+    put(p, checkOf(p, { review: { ...checkOf(p).review!, omissions: ['The page says a card fee is taken off each sale.', 'The page asks for a check of who is paid.'] } }))
+    const gh = memoryIssues()
+    const t = await poll('2026-12-10T13:00:00Z', gh.client)
+    expect(read().state).toBe('waiting')
+    expect(t.justNow).toContain('I sent my proposal "Enter the jam" to Roman. It waits for his answer. It was sent with 2 things the second reader said it leaves out.')
+    expect(t.remember.map((m) => m.text)).toContain('Sent the proposal "Enter the jam" to Roman. It was sent with 2 things the second reader said it leaves out.')
+    expect(`${t.justNow.join(' ')} ${t.remember.map((m) => m.text).join(' ')}`).not.toMatch(/card fee|who is paid/)
+    expect([...gh.issues.values()][0]!.body).toContain(`### For Roman, first\n${LEFT_OUT_LINE}\n`)
+  })
+  it('says nothing more than before when nothing is left out, and "1 thing" for one', async () => {
+    put(proposal())
+    const t = await poll('2026-12-10T13:00:00Z', memoryIssues().client)
+    expect(t.justNow).toContain('I sent my proposal "Enter the jam" to Roman. It waits for his answer.')
+    expect(t.remember.map((m) => m.text)).toContain('Sent the proposal "Enter the jam" to Roman.')
+    rmSync(join(dir, 'mind/state.json'))
+    cpSync(join(sampleWorldDir('day-1'), 'mind/state.json'), join(dir, 'mind/state.json'))
+    const p = proposal()
+    put(p, checkOf(p, { review: { ...checkOf(p).review!, omissions: ['A fee.'] } }))
+    const one = await poll('2026-12-10T13:00:00Z', memoryIssues().client)
+    expect(one.justNow.join(' ')).toContain('It was sent with 1 thing the second reader said it leaves out.')
+  })
   it('opens and locks an issue for a checked proposal, then reads Roman\'s yes into a trial, every 5 minutes', async () => {
     put(proposal())
     const gh = memoryIssues()

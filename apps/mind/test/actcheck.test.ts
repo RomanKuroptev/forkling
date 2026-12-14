@@ -78,8 +78,9 @@ describe('the actcheck prompt (for Roman to see)', () => {
 })
 
 describe('the actcheck prompt names no way to earn (decided 17.27)', () => {
-  // The spec's own words for limit 1 (C.md): the second reader is not Merge, so it keeps the bracket, allowed by its exact words only.
-  const ACTCHECK_LIMIT_1 = 'a door to it (an entry form, a bounty, a sign-up)'
+  // The spec's own words for limit 1 (spec v5 section 5), the same as the fact check's: the second reader is not Merge, so it keeps the
+  // bracket, allowed by its exact words only (decided 17.27).
+  const ACTCHECK_LIMIT_1 = 'a front door (an entry form, a bounty, a sign-up)'
   it('built with neutral data', () => {
     const neutral = { act: { ...act, targets: [{ place: 'p', text: 't' }] }, adapter: { id: 'x', describe: 'd' }, proposal: { title: 't', want: 'w', need: 'n' }, facts: [{ claim: 'c', url: 'https://a.example/x', quote: 'q' }], files: shownFiles([{ path: 'projects/a/b.txt', bytes: enc('b') }]) }
     const text = [ACTCHECK_SYSTEM, buildActCheckUser(neutral)].join('\n')

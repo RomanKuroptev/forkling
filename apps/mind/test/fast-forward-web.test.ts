@@ -5,6 +5,7 @@ import { FAKE_PUBLIC_ADDRESS, FAKE_V5_PROPOSAL, FAKE_V5_QUERY, fakeModel, fakeRe
 import type { LlmRequest } from '../src/llm.ts'
 import { ProposeOutput, ScoutOutput } from '../src/proposals/propose.ts'
 import { ReviewOutput } from '../src/proposals/check.ts'
+import { TrialReviewOutput } from '../src/proposals/trials.ts'
 import { LongGoalReviewV5, SleepRewriteAnswer, WeeklyReview } from '@forkling/schema'
 
 const web = loadRecordedWeb(fileURLToPath(new URL('./fixtures/ff-v5/web.json', import.meta.url)))
@@ -101,6 +102,7 @@ describe('the fake model in a v5 world', () => {
     expect(review.verdict).toBe('send')
     LongGoalReviewV5.parse((await llm.complete(ask('goalreview', ''))).parsed)
     WeeklyReview.parse((await llm.complete(ask('weekly', ''))).parsed)
+    expect(TrialReviewOutput.parse((await llm.complete(ask('trialreview', ''))).parsed).review.length).toBeGreaterThan(0)
     const day = 'starts with "Day 3"\n2026-12-16#1 | made | a thing\n2026-12-16#2 | thought | a thought'
     const late = SleepRewriteAnswer.parse((await llm.complete(ask('sleeplate', day))).parsed)
     expect(late.diary.paragraphs).toEqual([{ text: 'Day 3. I kept to my plan and made what I set out to make.', refs: ['2026-12-16#1'] }])
