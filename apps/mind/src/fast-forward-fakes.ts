@@ -122,7 +122,7 @@ const fakeRewrite = (user: string) => {
 /**
  * `v5`: the answer a v5 world asks for (decided 8.2): every planned step also carries its plain line, and the v5 fields it does not use
  * as null. On day 1 it searches and writes its map of ways; the next morning it writes one proposal; it answers the scout, propose,
- * second-reader, sleep-rewrite and 3-day-review calls (fixture data, above). Without it the answers are word for word those of a world
+ * second-reader, trial-review, sleep-rewrite, 3-day and weekly review calls (fixture data, above). Without it the answers are word for word those of a world
  * before v5.
  */
 export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: boolean } = {}): LlmClient & { calls: LlmRequest[] } {
@@ -174,6 +174,8 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
       else if (opts.v5 && req.kind === 'read') parsed = fakeRead(req.user)
       else if (opts.v5 && req.kind === 'sleeplate') parsed = fakeRewrite(req.user)
       else if (opts.v5 && req.kind === 'goalreview') parsed = { action: 'continue', text: null, reason: 'It is still what I want.', moved: 'Little moved: one small thing a day.', project: null }
+      // The day-30 review of a trial: plain, and claiming nothing the evidence block does not show.
+      else if (opts.v5 && req.kind === 'trialreview') parsed = { review: 'The trial ran its 30 days. The counts below are what the engine saw; I read them as they are and claim nothing more.' }
       else if (opts.v5 && req.kind === 'weekly') parsed = { about: null, aboutChanges: [], longGoal: { action: 'continue', text: null, reason: 'It is still what I want.' }, renames: [], request: null, requestKind: null, requestTitle: null }
       else if (req.kind === 'decide') parsed = keep
       else if (req.kind === 'sketch') {

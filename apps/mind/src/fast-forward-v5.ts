@@ -68,11 +68,15 @@ export function createV5Recorder(dir: string, clock: () => number) {
   function sample(): void {
     const at = new Date(clock()).toISOString()
     const states: Record<string, ProposalState> = {}
-    for (const p of tryRead(() => readProposals(dir), [])) states[p.id] = p.state
+    const reviewed: Record<string, boolean> = {}
+    for (const p of tryRead(() => readProposals(dir), [])) {
+      states[p.id] = p.state
+      reviewed[p.id] = p.review !== null
+    }
     const key = JSON.stringify(states)
     if (key !== lastStates) {
       lastStates = key
-      records.snapshots.push({ at, states })
+      records.snapshots.push({ at, states, reviewed })
     }
     const map = safeWaysAt(dir)
     if (map) records.mapRevisions.add(map)

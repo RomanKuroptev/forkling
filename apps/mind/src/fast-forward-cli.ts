@@ -27,7 +27,7 @@ end it writes the run report and a short summary (path printed). Exit code 0 on 
 
   --world       a copy with no git remote (it refuses one that has a remote; nothing can be pushed)
   --clone-from  clone this into a new directory first and remove its origin (into --world if given, else a temp dir)
-  --days        simulated days (default 7)
+  --days        simulated days (default 7): at most 31, or 62 in a dry run (a v5 trial's end is judged from 35)
   --cap         the most the run may spend, in US dollars (default 3)
   --start       the local date the run starts at midnight (default tomorrow in the world's time zone)
   --out         where the summary goes (default a new temp dir)
@@ -45,6 +45,9 @@ end it writes the run report and a short summary (path printed). Exit code 0 on 
   --dry-run     a smoke run with a fake model and a fake web: no key needed, nothing spent
 
 The model key comes from ANTHROPIC_API_KEY; without it only --dry-run runs.`
+
+/** The longest dry run: two trial cycles of a v5 world. */
+const MAX_DRY_RUN_DAYS = 62
 
 const engineRoot = fileURLToPath(new URL('../../..', import.meta.url))
 
@@ -94,9 +97,11 @@ async function main(): Promise<number> {
   }
   const days = Number(values.days)
   const cap = Number(values.cap)
-  if (!Number.isInteger(days) || days < 1 || days > 31) throw new Error(`--days is a whole number from 1 to 31\n\n${USAGE}`)
-  if (!Number.isFinite(cap) || cap <= 0 || cap > TOTAL_CAP_USD) throw new Error(`--cap is dollars, more than 0 and at most ${TOTAL_CAP_USD}\n\n${USAGE}`)
   const dryRun = values['dry-run']
+  // A real run is at most a month; a dry run costs nothing, and the trial-end row of a v5 world is judged only from 35 days.
+  const maxDays = dryRun ? MAX_DRY_RUN_DAYS : 31
+  if (!Number.isInteger(days) || days < 1 || days > maxDays) throw new Error(`--days is a whole number from 1 to ${maxDays}${dryRun ? ' in a dry run' : ''}\n\n${USAGE}`)
+  if (!Number.isFinite(cap) || cap <= 0 || cap > TOTAL_CAP_USD) throw new Error(`--cap is dollars, more than 0 and at most ${TOTAL_CAP_USD}\n\n${USAGE}`)
   const mode = values.roman as RomanMode
   if (!ROMAN_MODES.includes(mode)) throw new Error(`--roman is one of ${ROMAN_MODES.join(', ')}\n\n${USAGE}`)
   const money = values.money ? parseMoney(values.money) : undefined

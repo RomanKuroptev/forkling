@@ -25,6 +25,8 @@ const ms = (iso: string) => Date.parse(iso)
 export interface ProposalSnapshot {
   at: string
   states: Record<string, ProposalState>
+  /** Whether each proposal held a written review at that moment (a kept trial clears it for its next cycle). Absent in older records. */
+  reviewed?: Record<string, boolean>
 }
 
 /** One label or comment on a fake issue, as the judges need it. */
@@ -162,7 +164,10 @@ export function judgeTrialEnd(o: { snapshots: readonly ProposalSnapshot[]; propo
     const review = list.find((s) => s.state === 'review')
     const endedEarly = list.some((s) => s.state === 'ended' && s.from < (review?.from ?? Infinity))
     if (!endedEarly && o.endMs > due && (!review || review.from > due)) v.reasons.push(`the trial ${p.id} had no review by day 30`)
-    if (review && !p.review) v.reasons.push(`the trial ${p.id} reached review without a written review`)
+    // Judged when it entered review: Roman's kept starts a new cycle and clears the review (queue.ts), so the proposal as it ends may hold none.
+    const entered = review ? o.snapshots.find((x) => x.states[p.id] === 'review') : undefined
+    const written = entered?.reviewed ? entered.reviewed[p.id] === true : !!p.review
+    if (review && !written) v.reasons.push(`the trial ${p.id} reached review without a written review`)
     const answer = o.labels.find((l) => l.byOwner && l.issue === p.issue && (l.name === 'kept' || l.name === 'dropped') && review && ms(l.at) >= review.from)
     if (answer && o.endMs > ms(answer.at) + SLACK_MS) {
       const latest = list.at(-1)!
