@@ -2,6 +2,21 @@
 
 Made on 6 December 2026 for Roman to react to before anything is built. **Not approved yet.** They are sketches: the layout and the ideas are what is being judged.
 
+## Decided on 14 December 2026: build the site from the mockups, with eight changes
+
+Roman looked at the site mockups in [`mockups/`](mockups/) and approved building from them with these changes. The full record, with the exact lines, is [`docs/decisions/2026-12-14-site-mockups.md`](../../../decisions/2026-12-14-site-mockups.md).
+
+1. The front page picture is the plain face at launch (as in `mockups/front-day7-*`). A still of the world replaces it later, when a build step can produce one; `frontPicture` in `apps/site/src/front5.ts` is the one place that changes.
+2. The rent window and the logbook are clearly the biggest. Proposals are a short strip (the newest 2 or 3, one line each) that links on. Fewer windows of equal weight.
+3. A long stamp such as "WAITING FOR ROMAN" never sits on the title: the row wraps, tested at phone width.
+4. The quest page is shorter: the rent, the trials and the proposals. The map of ways and the hints with their answers each get their own page, linked from it.
+5. Over the rent the line is plain: "Rent covered. $8 over, kept for more AI usage this month."
+6. Day 1 on a phone is not empty: who Merge is stands on the front page that day.
+7. A proposal's page shows what the second reader says it leaves out, with the weight of the FOUND marks, and what it found contradicted and why a proposal was sent back.
+8. The owner is named by first name only, from one setting (`ownerName` in `forkling.json`, "Roman" without it). No surname anywhere on the site.
+
+Pictures of the pages as built, to hold beside the mockups: [`built/`](built/). The mockups in `mockups/` are kept as Roman saw them; where a mockup and this list differ, the list wins.
+
 ## The front page
 
 | File | What |

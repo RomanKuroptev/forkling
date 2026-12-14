@@ -14,9 +14,9 @@ import type { Today, TodayCard } from './today.ts'
  */
 
 /** A picture as a background, for a path from the site root. Anything that could break out of the `url()` is escaped. */
-const bg = (path: string) => `style="background-image:url('${esc(encodeURI(path).replace(/'/g, '%27').replace(/\(/g, '%28').replace(/\)/g, '%29'))}')"`
+export const bg = (path: string) => `style="background-image:url('${esc(encodeURI(path).replace(/'/g, '%27').replace(/\(/g, '%28').replace(/\)/g, '%29'))}')"`
 
-const win = (id: string, title: string, body: string, cls = '', attrs = '') =>
+export const win = (id: string, title: string, body: string, cls = '', attrs = '') =>
   `<section class="w95 ${cls}" id="${id}"${attrs}><div class="title"><h2>${esc(title)}</h2><span class="btns" aria-hidden="true"><i></i><i></i><i></i></span></div><div class="w95-body">${body}</div></section>`
 
 /**
@@ -77,10 +77,22 @@ function card(c: TodayCard, tz: string): string {
 }
 
 /** The newest note that Merge answered, as the two chat rows of the notes page. */
-function chat(notes: readonly Note[], merge: string): string {
+export function chat(notes: readonly Note[], merge: string): string {
   const n = notes.find((x) => x.status === 'replied' && x.reply)
   if (!n) return ''
   return `<div class="msg visitor"><strong class="who">${esc(n.name || 'A visitor')}:</strong> ${esc(cut(n.message, 110))}</div><div class="msg merge"><strong class="who">${esc(merge)}:</strong> ${esc(cut(n.reply ?? "", 120))}</div>`
+}
+
+/** The friendly window that opens over the page while the forkling sleeps. */
+export function sleepDialog(i: { name: string; viewerUrl: string | null }): string {
+  const { name } = i
+  return `<div id="sleep-dialog" class="w95 dialog" role="dialog" aria-label="${esc(name)} is asleep" hidden><div class="title"><h2>${esc(name.toLowerCase())}.exe</h2><span class="btns" aria-hidden="true"><i></i><i></i><i></i></span></div><div class="w95-body"><p class="dlg-text"><span class="dlg-icon" aria-hidden="true"></span><span id="sleep-text">${esc(name)} is asleep.</span></p><p class="quiet">You can still walk around its world and read what it made today.</p><p class="actions"><button id="sleep-ok" type="button">OK</button>${i.viewerUrl ? `<a class="btn go" href="${esc(i.viewerUrl)}">walk around anyway</a>` : ''}<button id="sleep-note" type="button">leave a note for morning</button></p></div></div>`
+}
+
+/** The boot screen and the script that shows it once a day. */
+export function bootScreen(i: { boot: string[]; timezone: string }): string {
+  return `<div id="boot" class="boot" aria-hidden="true"><div class="boot-in"><div class="boot-logo">MERGE 95</div><p class="boot-sub">an AI lives here</p><div class="boot-lines">${i.boot.map((l) => `<p>${esc(l)}</p>`).join('')}</div><div class="boot-bar"><i></i></div><p class="boot-key">press any key (or don't, it loads anyway)</p></div></div>
+<script>${bootScript(i.timezone)}</script>`
 }
 
 export function frontBody(i: FrontInput): string {
@@ -102,9 +114,8 @@ export function frontBody(i: FrontInput): string {
     'live',
     ` data-asleep="${i.asleep ? '1' : '0'}" data-wake="${i.wakeMs}" data-tz="${esc(i.timezone)}" data-name="${esc(i.name)}" data-city="${esc((i.timezone.split('/').pop() ?? i.timezone).replaceAll('_', ' '))}" data-seen="${esc(i.lastSeen)}"${i.mindUrl ? ` data-mind="${esc(i.mindUrl)}"` : ''}`,
   )
-  const dialog = `<div id="sleep-dialog" class="w95 dialog" role="dialog" aria-label="${esc(name)} is asleep" hidden><div class="title"><h2>${esc(name.toLowerCase())}.exe</h2><span class="btns" aria-hidden="true"><i></i><i></i><i></i></span></div><div class="w95-body"><p class="dlg-text"><span class="dlg-icon" aria-hidden="true"></span><span id="sleep-text">${esc(name)} is asleep.</span></p><p class="quiet">You can still walk around its world and read what it made today.</p><p class="actions"><button id="sleep-ok" type="button">OK</button>${i.viewerUrl ? `<a class="btn go" href="${esc(i.viewerUrl)}">walk around anyway</a>` : ''}<button id="sleep-note" type="button">leave a note for morning</button></p></div></div>`
-  const boot = `<div id="boot" class="boot" aria-hidden="true"><div class="boot-in"><div class="boot-logo">MERGE 95</div><p class="boot-sub">an AI lives here</p><div class="boot-lines">${i.boot.map((l) => `<p>${esc(l)}</p>`).join('')}</div><div class="boot-bar"><i></i></div><p class="boot-key">press any key (or don't, it loads anyway)</p></div></div>
-<script>${bootScript(i.timezone)}</script>`
+  const dialog = sleepDialog(i)
+  const boot = bootScreen(i)
   const opened = `<div id="card-open" class="w95 cardopen" role="dialog" aria-label="A card from today" hidden><div class="title"><h2 id="co-title">card</h2><span class="btns"><i aria-hidden="true"></i><i aria-hidden="true"></i><button type="button" id="co-close" class="x" aria-label="Close">x</button></span></div><div class="w95-body co-body"><span id="co-pic" class="co-pic" role="img" aria-label=""></span><div class="co-text"><p class="co-meta" id="co-meta"></p><p class="co-cap" id="co-cap"></p><div class="co-btns"><button type="button" id="co-prev" class="btn">&#9664; prev</button><button type="button" id="co-next" class="btn">next &#9654;</button><button type="button" id="co-share" class="btn go">share</button>${i.viewerUrl ? `<a id="co-world" class="btn" href="${esc(i.viewerUrl)}">see it in the world</a>` : ''}</div><p class="quiet" id="co-count"></p></div></div></div>`
   const cards = win('today', `today.txt - Today ${name}...`, today.cards.length > 0 ? `<div class="cards">${today.cards.map((c) => card(c, i.timezone)).join('')}</div><p class="swipe quiet">swipe for more &rarr;</p>` : `<p class="quiet">Nothing made yet. When ${esc(name)} makes something, it shows here.</p>`)
 

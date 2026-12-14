@@ -1,0 +1,91 @@
+/**
+ * `v5.css`: what the v5 pages add to the site's one stylesheet (the front page with the rent, and the proposal pages). It is a file of
+ * its own, linked only from a v5 page of a world with `v5.on`, so `style.css` and every page of a v4 world stay byte for byte as they were.
+ * The look is the Merge 95 look of the mockups Roman approved on 14 December 2026 (docs/spec/v5/look/mockups/), with his changes:
+ * the rent window and the logbook are the two big windows, and a stamp never sits on the words beside it.
+ */
+export const STYLE_V5 = `/* The v5 front page: two big windows (the rent, the logbook), the rest smaller. */
+.q-headline { font-size: 14px; line-height: 1.7; text-shadow: 3px 3px 0 var(--deep), 0 0 18px var(--hot); }
+.q-desk { gap: 18px; }
+.q-desk .col-a, .q-desk .col-b { gap: 18px; align-content: start; }
+.w95 > .title { background: linear-gradient(90deg, var(--purple), var(--hot) 60%, var(--cyan)); }
+/* rent.exe */
+.q-rentgrid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; align-items: center; }
+.q-day { background: #12042e; color: var(--green); font: 13px/1.5 var(--pixel); padding: 10px 12px; text-align: center; }
+.q-day b { display: block; font-size: 30px; font-weight: 400; color: var(--white); text-shadow: 2px 2px 0 var(--hot); }
+.q-amount { margin: 0; }
+.q-amount strong { font: 22px/1.3 var(--pixel); font-weight: 400; margin-right: 6px; }
+.q-amount span { color: var(--quiet); }
+.q-meter { position: relative; height: 26px; margin-top: 8px; background: var(--white); border: 2px solid var(--ink); }
+.q-fill { position: absolute; inset: 0 auto 0 0; background: repeating-linear-gradient(90deg, var(--hot) 0 10px, var(--purple) 10px 14px); }
+.q-extra { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, var(--green) 0 10px, #12c765 10px 14px); }
+.q-mark { position: absolute; top: -5px; bottom: -5px; width: 4px; margin-left: -2px; background: var(--ink); }
+.q-rest { margin: 12px 0 8px; font-size: 28px; line-height: 1.15; }
+.q-try { margin: 8px 0; padding: 6px 10px; background: var(--white); border: 2px solid var(--ink); }
+.q-try strong { color: var(--purple); font-weight: 400; }
+.q-tip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; }
+.q-tip .btn { flex: 0 1 auto; }
+/* The forkling's own window: smaller than the two big ones. */
+.q-live .still { aspect-ratio: 1200 / 520; }
+.q-live .right-now strong { font-weight: 400; }
+/* logbook.txt */
+.q-log { background: var(--white); border: 2px solid var(--ink); padding: 10px 14px; font-size: 28px; line-height: 1.18; }
+.q-log p { margin: 0 0 0.5rem; }
+.q-log p:first-of-type { display: inline; }
+.q-logday { font: 12px/1.6 var(--pixel); font-weight: 400; color: var(--purple); margin-right: 4px; }
+.q-empty { color: var(--quiet); }
+.q-logbook .pager { margin: 8px 0 0; }
+/* who is Merge? */
+.q-who .w95-body, .q-strip .w95-body, #notebox .w95-body { font-size: 24px; line-height: 1.15; }
+.q-own h1, .q-own h2, .q-own h3 { font-size: 11px; margin: 0.6rem 0 0.2rem; }
+.q-own { background: var(--white); border: 2px solid var(--ink); padding: 6px 12px; }
+/* Proposals: a stamp and a title. The row wraps: a long stamp takes its own line and never sits on the title. */
+.q-props { list-style: none; margin: 0; padding: 0; background: var(--white); border: 2px solid var(--ink); }
+.q-props li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 10px; border-bottom: 2px dotted #c9a5d8; }
+.q-props li:last-child { border-bottom: 0; }
+.q-ptitle { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+.q-props small { flex: 1 1 100%; font-size: 20px; }
+.q-struck a, .q-struck { text-decoration: line-through; text-decoration-color: #9a8ab8; }
+.stamp { flex: 0 1 auto; max-width: 100%; display: inline-block; font: 11px/1.3 var(--pixel); padding: 4px 6px; border: 2px solid var(--ink); white-space: normal; overflow-wrap: anywhere; }
+.s-draft { background: var(--white); border-style: dashed; }
+.s-back { background: var(--hot); color: var(--white); }
+.s-failed { background: #d9145c; color: var(--white); border-style: dashed; }
+.s-checked { background: #c7f3ff; }
+.s-wait { background: var(--sun); }
+.s-later { background: #e6d8ff; }
+.s-trial { background: var(--cyan); }
+.s-no { background: #d9d3e8; color: var(--quiet); text-decoration: line-through; }
+.s-kept { background: var(--green); }
+.s-dropped { background: #d9d3e8; color: var(--quiet); border-style: dashed; }
+.s-ended { background: var(--peach); }
+/* A proposal's page. */
+.q-stack { display: grid; gap: 18px; max-width: 900px; }
+.q-stack .foot { margin: 0; text-align: left; }
+.q-phead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 8px; }
+.q-phead span:last-child { flex: 1 1 12em; min-width: 0; }
+.q-kv { display: flex; justify-content: space-between; gap: 10px; border-bottom: 2px dotted #c9a5d8; padding: 2px 0; }
+.q-kv span:last-child { color: var(--purple); text-align: right; }
+.q-stack h3 { color: var(--purple); margin: 0.9rem 0 0.1rem; }
+.q-facts, .q-hist { list-style: none; margin: 8px 0; padding: 0; background: var(--white); border: 2px solid var(--ink); }
+.q-fact, .q-hist li { padding: 8px 10px; border-bottom: 2px dotted #c9a5d8; }
+.q-fact:last-child, .q-hist li:last-child { border-bottom: 0; }
+.q-fact p { margin: 4px 0; }
+.mark { display: inline-block; max-width: 100%; font: 11px/1.3 var(--pixel); padding: 4px 6px; border: 2px solid var(--ink); overflow-wrap: anywhere; }
+.mark.ok { background: var(--green); }
+.mark.bad { background: var(--hot); color: var(--white); }
+.mark.out { background: var(--sun); }
+.mark.none { background: #d9d3e8; color: var(--quiet); border-style: dashed; }
+.q-quote { color: var(--ink); }
+.q-sr, .q-data { margin: 4px 0; padding: 4px 10px; background: #f3ecff; border: 0; border-left: 6px solid var(--purple); font-size: 24px; line-height: 1.15; }
+.q-data { background: #fff7e6; border-left-color: var(--peach); }
+.q-srwho { color: var(--purple); }
+@media (min-width: 900px) {
+  .q-headline { font-size: 19px; }
+  .q-amount strong { font-size: 28px; }
+  .q-day b { font-size: 38px; }
+}
+@media (min-width: 1100px) {
+  .q-desk { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .q-log { font-size: 30px; }
+}
+`

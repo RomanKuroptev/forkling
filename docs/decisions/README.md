@@ -28,5 +28,6 @@ Sources marked "claude.ai artifact" are documents in Roman's Claude project. The
 | 2026-12-08 | [Before the build: how it is built, and the choices made so it can start](2026-12-08-before-the-build.md) |
 | 2026-12-14 | [The morning plan is on Sonnet (a test, then kept)](2026-12-14-planner-on-sonnet-test.md) |
 | 2026-12-14 | [The second reader: what a proposal leaves out is listed for Roman, not a reason to send it back](2026-12-14-second-reader-omissions.md) |
+| 2026-12-14 | [The v5 site: built from the mockups, with eight changes](2026-12-14-site-mockups.md) |
 
 Working rules for Claude sessions (simple steps, one prompt, merge once CI passes) are in the root [`CLAUDE.md`](../../CLAUDE.md) under "Working with Roman".

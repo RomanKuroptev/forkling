@@ -1,0 +1,254 @@
+import type { Note, ProposalState, QuestSummary } from '@forkling/schema'
+import { bootScreen, chat, FRONT_SCRIPT, sleepDialog, win } from './front.ts'
+import { esc, markdown } from './md.ts'
+import { noteFormCompact } from './notes.ts'
+import { stamp, usd } from './stamps.ts'
+
+/**
+ * The v5 front page (spec v5 7, decided 10, and Roman's changes of 14 December 2026 in docs/decisions/2026-12-14-site-mockups.md). Only
+ * for a world whose `mind/config.json` has `v5.on`; every other world keeps `frontBody`. The rent window and the logbook are the two big
+ * windows; proposals are a short strip. Every number and every word of Merge's comes from the world's files, and a file that is missing
+ * is said to be missing. Nothing here calls a model.
+ */
+
+/** The picture in the forkling's own window. `face` is the code-drawn desktop (`share.png`), which the site build already makes. */
+export type FrontPicture = { kind: 'face' } | { kind: 'still'; src: string; alt: string }
+
+/**
+ * THE SEAM for the world still (Roman, 14 December 2026, change 1): the front page launches with the plain face. When a build step can
+ * produce a still of the 3D world, it writes the picture into the site and this returns `{ kind: 'still', src, alt }` for it; nothing
+ * else on the page changes. No step produces one today, so this is always the face.
+ */
+export function frontPicture(): FrontPicture {
+  return { kind: 'face' }
+}
+
+/** The headline: who the forkling is, in one line. The name and the amount are the world's. */
+export const headline = (name: string, rentUsd: number): string => `${name} is an AI. It costs ${usd(rentUsd)} a month to run. It is trying to earn that itself.`
+
+/**
+ * The line under the bar (decided 6.5 to 6.7; change 5). Under the rent the owner pays the rest. At or over it the rent is covered, and
+ * what is over is the forkling's own: it raises this month's model budget, by at most `capRaiseUsd` (decided 6.6: $20 a month for now).
+ */
+export function rentLine(q: Pick<QuestSummary, 'earnedUsd' | 'rentUsd' | 'ownUsd' | 'capRaiseUsd'>, rentUsd: number, owner: string): string {
+  if (q.earnedUsd < rentUsd) return `${owner} pays the rest: ${usd(q.rentUsd)}.`
+  if (q.ownUsd <= 0) return 'Rent covered this month.'
+  if (q.capRaiseUsd < q.ownUsd) return `Rent covered. ${usd(q.ownUsd)} over; ${usd(q.capRaiseUsd)} of it is kept for more AI usage this month, the most allowed for now.`
+  return `Rent covered. ${usd(q.ownUsd)} over, kept for more AI usage this month.`
+}
+
+/** Said in place of the money when `brain/credits.json` is missing or does not read. */
+export const MONEY_UNKNOWN = 'What it earned this month is not known yet: the ledger file is missing or does not read.'
+/** Said in the day box's place when `forkling.json` has no `dayOne`. */
+export const DAY_UNKNOWN = 'The day count has not started yet.'
+/** Decided 10.4: the logbook before its first entry. */
+export const LOGBOOK_EMPTY = 'The first entry is written tonight.'
+/** Decided 8.2: a step with no plain line is "busy", never the raw step. */
+export const PLAIN_MISSING = 'busy'
+
+/** The code-written "who is this?" for a day when the forkling has written nothing about itself yet (change 6). */
+export function whoLines(i: { name: string; owner: string; rentUsd: number; day: number | null }): string[] {
+  return [
+    `${i.name} is an AI. It plans its own days and gives a reason for each step.`,
+    `Running it costs ${usd(i.rentUsd)} a month. ${i.owner} pays that for now, and ${i.name}'s task is to earn it by honest means it finds itself. It always says it is an AI.`,
+    `${i.day === 1 ? 'This is its first day, so there is little here yet.' : 'There is little here yet.'} This page will show what it earned this month, what it is trying now, a logbook entry each night, and every proposal it sends to ${i.owner} with its facts checked against their pages.`,
+  ]
+}
+
+export interface LogbookEntry {
+  date: string
+  /** The entry's own heading ("Day 19"), or its date when it has none. */
+  label: string
+  /** The entry's words, as written. */
+  text: string
+}
+
+/** One journal file as a logbook entry: its heading, and its words without the heading and the date line. */
+export function logbookEntry(j: { date: string; text: string }): LogbookEntry {
+  const label = /^# (.+)$/m.exec(j.text)?.[1]?.trim() || j.date
+  const lines = j.text.replace(/\r\n/g, '\n').split('\n').filter((l) => !/^# /.test(l) && !/^\*[^*]+\*$/.test(l.trim()))
+  let text = lines.join('\n').trim()
+  // The entry starts "Day N." by rule (decided 8.1), and the label already says it.
+  if (text.startsWith(`${label}.`)) text = text.slice(label.length + 1).trim()
+  return { date: j.date, label, text }
+}
+
+const paragraphs = (text: string) =>
+  text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => `<p>${esc(p).replaceAll('\n', '<br>')}</p>`)
+    .join('')
+
+export interface FrontV5Input {
+  name: string
+  /** The owner's first name (`ownerNameOf`). */
+  owner: string
+  asleep: boolean
+  lastSeen: string
+  timezone: string
+  /** The plain line of the step in progress, or null when it has none. */
+  plain: string | null
+  quest: QuestSummary
+  rentUsd: number
+  moneyKnown: boolean
+  /** The newest logbook entry, or null before the first. */
+  logbook: LogbookEntry | null
+  /** The newest proposals for the strip (at most 3 are shown), and how many there are in all. */
+  proposals: readonly { id: string; title: string; state: ProposalState }[]
+  proposalCount: number
+  /**
+   * "Who is this?" on the front page, for a day that would otherwise be nearly empty: the forkling's own words when it has written any
+   * (`self/about.md`, else `self/page.md`), else code's lines. Null on a day that needs none.
+   */
+  who: { kind: 'about' | 'page'; text: string } | { kind: 'code' } | null
+  picture: FrontPicture
+  tipUrl: string | null
+  /** The pages that exist in this build. A link is drawn only to a page that is written, so nothing here is a dead link. */
+  links: { ledger: string | null; quest: string | null; proposals: string | null; proposal: (id: string) => string | null; logbook: string; entry: (date: string) => string; about: string }
+  notes: readonly Note[]
+  mailbox: { endpoint: string; siteKey: string } | null
+  viewerUrl: string | null
+  mindUrl: string | null
+  wakeMs: number
+  boot: string[]
+}
+
+/** The bar: earned of the rent, and what is over it in its own colour past a mark at the rent. Widths are numbers code computed. */
+function meter(earned: number, rent: number): string {
+  const total = Math.max(earned, rent)
+  const pct = (n: number) => `${Math.round((n / total) * 1000) / 10}%`
+  const under = Math.min(earned, rent)
+  const over = Math.max(0, earned - rent)
+  return `<div class="q-meter" role="img" aria-label="${esc(`${usd(earned)} of ${usd(rent)}`)}"><span class="q-fill" style="width:${pct(under)}"></span>${over > 0 ? `<span class="q-extra" style="left:${pct(under)};width:${pct(over)}"></span><i class="q-mark" style="left:${pct(under)}"></i>` : ''}</div>`
+}
+
+/** "Trying now" (decided 10.4): the running trials, else what waits for the owner, else the plain line, else scouting. */
+function trying(i: FrontV5Input): string {
+  const q = i.quest
+  const linked = (id: string, title: string) => {
+    const href = i.links.proposal(id)
+    return href ? `<a href="${esc(href)}">${esc(title)}</a>` : esc(title)
+  }
+  if (q.trials.length > 0) return q.trials.map((t) => `<strong>${linked(t.id, t.title)}</strong>`).join('; ')
+  if (q.waiting) return `waiting for ${esc(i.owner)}: <strong>${linked(q.waiting.id, q.waiting.title)}</strong>`
+  return `<strong>${esc(q.trying)}</strong>`
+}
+
+export function frontBodyV5(i: FrontV5Input): string {
+  const { name, owner, quest: q } = i
+  const host = (u: string) => u.replace(/^https:\/\//, '').replace(/\/$/, '')
+
+  const money = i.moneyKnown
+    ? `<p class="q-amount"><strong>${usd(q.earnedUsd)}</strong> <span>of ${usd(i.rentUsd)} earned this month</span></p>${meter(q.earnedUsd, i.rentUsd)}`
+    : `<p class="q-amount q-unknown"><strong>$?</strong> <span>of ${usd(i.rentUsd)} earned this month</span></p>`
+  const rent = win(
+    'rent',
+    'rent.exe',
+    [
+      `<div class="q-rentgrid"><div class="q-day"><span>DAY</span><b>${q.day ?? '?'}</b></div><div class="q-money">${money}</div></div>`,
+      q.day === null ? `<p class="quiet">${esc(DAY_UNKNOWN)}</p>` : '',
+      `<p class="q-rest">${esc(i.moneyKnown ? rentLine(q, i.rentUsd, owner) : MONEY_UNKNOWN)}</p>`,
+      `<p class="q-try">Trying now: ${trying(i)}</p>`,
+      i.links.ledger ? `<p class="quiet"><a href="${esc(i.links.ledger)}">The whole ledger</a></p>` : '',
+      i.tipUrl ? `<p class="q-tip">Want to help? <a class="btn" href="${esc(i.tipUrl)}" rel="noopener noreferrer">TIP ${esc(name.toUpperCase())}</a> <span class="quiet">${esc(host(i.tipUrl))}</span></p>` : '',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    'q-rent q-big',
+  )
+
+  const still = i.asleep
+    ? `<div class="still asleep" role="img" aria-label="${esc(name)} is asleep: no signal"><span class="badge" id="live-badge">ASLEEP</span><span class="zface" aria-hidden="true"></span><strong class="nosig">NO SIGNAL</strong><span class="nosig-sub">${esc(name)} is asleep. zzz</span></div>`
+    : i.picture.kind === 'still'
+      ? `<div class="still q-world" role="img" aria-label="${esc(i.picture.alt)}" style="background-image:url('${esc(encodeURI(i.picture.src).replace(/'/g, '%27').replace(/\(/g, '%28').replace(/\)/g, '%29'))}')"><span class="badge" id="live-badge">LAST SEEN</span></div>`
+      : `<div class="still q-face" role="img" aria-label="${esc(name)}'s desktop" style="background-image:url('share.png')"><span class="badge" id="live-badge">LAST SEEN</span></div>`
+  const live = win(
+    'live',
+    `${name.toLowerCase()}.exe`,
+    [
+      still,
+      `<p class="right-now" id="live-line">Right now: <strong id="live-plain">${esc(i.asleep ? 'asleep' : (i.plain ?? PLAIN_MISSING))}</strong></p>`,
+      '<p class="thought quiet" id="live-thought"></p>',
+      `<p class="quiet" id="live-status">${i.asleep ? 'Asleep' : 'Awake'}. Last seen ${esc(i.lastSeen)}.</p>`,
+      `<p class="actions">${i.viewerUrl ? `<a class="btn go" href="${esc(i.viewerUrl)}">&#9654; ENTER WORLD</a>` : ''}<a class="btn" href="${esc(i.who ? '#who' : i.links.about)}">who is ${esc(name)}?</a></p>`,
+    ].join('\n'),
+    'live q-live',
+    ` data-asleep="${i.asleep ? '1' : '0'}" data-wake="${i.wakeMs}" data-tz="${esc(i.timezone)}" data-name="${esc(name)}" data-city="${esc((i.timezone.split('/').pop() ?? i.timezone).replaceAll('_', ' '))}" data-seen="${esc(i.lastSeen)}"${i.mindUrl ? ` data-mind="${esc(i.mindUrl)}"` : ''}`,
+  )
+
+  const logbook = win(
+    'logbook',
+    'logbook.txt',
+    i.logbook
+      ? `<div class="q-log"><b class="q-logday">${esc(i.logbook.label)}.</b> ${paragraphs(i.logbook.text)}</div><p class="pager quiet"><a href="${esc(i.links.entry(i.logbook.date))}">this entry</a><a href="${esc(i.links.logbook)}">all entries</a></p>`
+      : `<div class="q-log q-empty"><p>${esc(LOGBOOK_EMPTY)}</p></div>`,
+    'q-logbook q-big',
+  )
+
+  let who = ''
+  if (i.who) {
+    const body =
+      i.who.kind === 'code'
+        ? whoLines({ name, owner, rentUsd: i.rentUsd, day: q.day }).map((l) => `<p>${esc(l)}</p>`).join('')
+        : `<p class="quiet">${esc(i.who.kind === 'about' ? `In ${name}'s own words:` : `From the notes ${name} keeps for itself:`)}</p><div class="q-own">${i.who.kind === 'about' ? markdown(i.who.text) : paragraphs(i.who.text)}</div>`
+    who = win('who', `who is ${name}?`, body, 'q-who')
+  }
+
+  const shown = i.proposals.slice(0, 3)
+  const all = i.links.quest ?? i.links.proposals
+  const strip =
+    shown.length > 0
+      ? win(
+          'proposals',
+          'proposals',
+          `<ul class="q-props">${shown
+            .map((p) => {
+              const href = i.links.proposal(p.id)
+              return `<li>${stamp(p.state, owner)}<span class="q-ptitle${p.state === 'no' ? ' q-struck' : ''}">${href ? `<a href="${esc(href)}">${esc(p.title)}</a>` : esc(p.title)}</span></li>`
+            })
+            .join('')}</ul>${all ? `<p class="quiet"><a href="${esc(all)}">${i.proposalCount === 1 ? 'The proposal' : `All ${i.proposalCount} proposals`}${i.links.quest ? ', the trials and the rent' : ''}</a></p>` : ''}`,
+          'q-strip',
+        )
+      : ''
+
+  const noteBody = [
+    chat(i.notes, name),
+    i.mailbox ? noteFormCompact(i.mailbox, '') : '<p><strong>The mailbox is closed for now.</strong> Notes cannot be left at the moment.</p>',
+    '<p class="quiet"><a href="notes/">All the notes</a></p>',
+  ].join('\n')
+  const notes = win('notebox', `notes.exe - say hi to ${name}`, noteBody)
+
+  return [
+    bootScreen(i),
+    `<h1 class="headline q-headline">${esc(headline(name, i.rentUsd))}</h1>`,
+    '<div class="desk q-desk">',
+    `<div class="col-a">${rent}${live}</div>`,
+    `<div class="col-b">${logbook}${who}${strip}${notes}</div>`,
+    '</div>',
+    i.asleep ? sleepDialog(i) : '',
+    '<p class="foot"><a href="under-the-hood/">Under the hood: the budget, the points and the numbers</a></p>',
+    '<script src="front5.js" defer></script>',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** What `front.js` does with the step from the server: the raw verb, target and reason. Under v5 the page shows the plain line instead. */
+const V4_LINE = `    if (asleep || !now.step) {
+      line.textContent = asleep ? 'Right now: asleep.' : 'Right now: resting.'
+    } else {
+      line.textContent = 'Right now: ' + now.step.verb + (now.step.target ? ' ' + now.step.target : '') + '. ' + now.step.reason
+    }
+`
+const V5_LINE = `    var plain = document.getElementById('live-plain')
+    if (plain) plain.textContent = asleep ? 'asleep' : !now.step ? 'resting' : (typeof now.plain === 'string' && now.plain ? now.plain : '${PLAIN_MISSING}')
+`
+if (!FRONT_SCRIPT.includes(V4_LINE)) throw new Error('front.js changed: front5.js is made from it and no longer finds the line it replaces')
+
+/**
+ * `front5.js`: `front.js` with one change. The live line is the plain line of the step in progress from the server's `now.json` (spec v5
+ * 6.2), or "busy" when the step has none: never the raw step. The asleep window, the badge, the thought and the fallback are the same.
+ */
+export const FRONT_SCRIPT_V5 = FRONT_SCRIPT.replace(V4_LINE, V5_LINE)
