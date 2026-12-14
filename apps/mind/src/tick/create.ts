@@ -155,6 +155,8 @@ export function createTick(dir: string, deps: TickDeps): Tick {
       build: deps.sessions === true,
       // Spec v5: the lanes' blocks, only while the switch is on (decided 1.1).
       ...(mindConfig.config.v5.on ? { v5: { blocks: collect(V5_SYSTEM_BLOCKS, { deps, dir }) } } : {}),
+      // The wander line says Merge can search only where the plan check lets it (decided 7.10): v5 on and a search source.
+      ...(mindConfig.config.v5.on && deps.search ? { search: true } : {}),
     }),
     prompt: undefined,
     ask: undefined as never,

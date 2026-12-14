@@ -43,7 +43,8 @@ export const LlmStepV5 = LlmStep.extend({
   plain: z.string().nullable(),
   proposal: z.string().nullable(),
   kind: z.enum(['fieldnote']).nullable(),
-  query: z.string().nullable(),
+  /** The description is the only word of the schema the model reads about a search; the wander line says the rest where search can run. */
+  query: z.string().nullable().describe("A wander's web search: the words to look for, at most 200 characters. Null when the step does not search."),
 })
 export type LlmStepV5 = z.infer<typeof LlmStepV5>
 
