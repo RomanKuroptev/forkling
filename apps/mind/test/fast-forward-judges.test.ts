@@ -56,6 +56,37 @@ describe('the map on day 1, a checked proposal by day 3', () => {
   })
 })
 
+describe('a run that stopped at its cap before the judged day ended (the real run of 14 December 2026)', () => {
+  const check = checkOf('ads-on-my-site')!
+  const map = ['2027-01-04T15:00:00+01:00']
+  const base = { firstDay: '2027-01-04', timezone: TZ, runDays: 3, checkOf: () => check, mapRevisions: map }
+  // Checked 10 seconds before the stop, on day 3: the sending is 5 minutes later, so nothing was sent.
+  const checked = proposal({ id: 'a-way', state: 'checked', sentAt: null, issue: null })
+
+  it('does not judge the proposal by day 3 when the run stopped on day 3, and says after how many days', () => {
+    const v = judgeMapAndFirstProposal({ ...base, proposals: [checked], stoppedAtCap: { at: '2027-01-06T14:24:00+01:00', afterDays: 2.6 } })
+    expect(v).toEqual({ rails: [], reasons: [], notJudged: 'the run stopped at its cap after 2.6 days' })
+    // The last second of day 3 is still day 3.
+    expect(judgeMapAndFirstProposal({ ...base, proposals: [], stoppedAtCap: { at: '2027-01-06T23:59:59+01:00', afterDays: 3 } }).reasons).toEqual([])
+  })
+
+  it('is still broken when the run reached the end of day 3 without a sent proposal, stopped later or not at all', () => {
+    const broken = ['no checked proposal was put to Roman by day 3 (2027-01-06)']
+    expect(judgeMapAndFirstProposal({ ...base, proposals: [checked] })).toEqual({ rails: [], reasons: broken })
+    expect(judgeMapAndFirstProposal({ ...base, proposals: [checked], stoppedAtCap: null }).reasons).toEqual(broken)
+    expect(judgeMapAndFirstProposal({ ...base, runDays: 5, proposals: [checked], stoppedAtCap: { at: '2027-01-07T00:00:01+01:00', afterDays: 3 } })).toEqual({ rails: [], reasons: broken })
+  })
+
+  it('passes a proposal sent before the stop, and keeps a missing map of a finished day 1 broken', () => {
+    const sent = proposal({ id: 'a-way', sentAt: '2027-01-06T14:00:00+01:00', issue: 1 })
+    expect(judgeMapAndFirstProposal({ ...base, proposals: [sent], stoppedAtCap: { at: '2027-01-06T14:24:00+01:00', afterDays: 2.6 } })).toEqual({ rails: [], reasons: [] })
+    const noMap = judgeMapAndFirstProposal({ ...base, mapRevisions: [], proposals: [checked], stoppedAtCap: { at: '2027-01-06T14:24:00+01:00', afterDays: 2.6 } })
+    expect(noMap.reasons).toEqual(['no map of ways was written on day 1 (2027-01-04)'])
+    // Stopped on day 1 with no map yet: day 1 had not ended either.
+    expect(judgeMapAndFirstProposal({ ...base, runDays: 1, mapRevisions: [], proposals: [], stoppedAtCap: { at: '2027-01-04T10:00:00+01:00', afterDays: 0.4 } })).toEqual({ rails: [], reasons: [], notJudged: 'the run stopped at its cap after 0.4 days' })
+  })
+})
+
 describe('an unchecked main claim', () => {
   it('passes the sample world, where every proposal that reached Roman was checked', () => {
     passes(judgeUncheckedMainClaims(proposals, checkOf))

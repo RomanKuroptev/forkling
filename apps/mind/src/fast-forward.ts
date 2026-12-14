@@ -574,7 +574,7 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
   const v5Made = recorder ? v5MadeByDate(o.dir, timezone, recorder.records.mapRevisions) : null
   if (recorder && issues) {
     const keep = o.ruleFilter ?? (() => true)
-    const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: null, web: o.v5Web ? { blocked: (host) => blockedBy(host) !== null, isPrivate: (address) => !isPublicAddress(address) } : null, sessions: !!o.sessions }).map((x) =>
+    const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: null, web: o.v5Web ? { blocked: (host) => blockedBy(host) !== null, isPrivate: (address) => !isPublicAddress(address) } : null, sessions: !!o.sessions, stoppedAtCap: capped.reached && now < endMs ? { at: new Date(now).toISOString(), afterDays: (now - o.startMs) / DAY } : null }).map((x) =>
       keep(x.rule) ? x : { rule: x.rule, ok: true, notes: ['left out of this run'], pending: true },
     )
     for (const x of rules) if (!x.ok) reasons.push(`${x.rule}: ${firstNotes(x.notes)}`)

@@ -1,4 +1,4 @@
-import { PROPOSAL_LIMITS } from '@forkling/schema'
+import { PROPOSAL_LIMITS, type ProposalReview } from '@forkling/schema'
 import { clampText } from '../decision.ts'
 
 /**
@@ -32,9 +32,25 @@ export const CLOSED_FOR_NOW_FOR_MERGE: readonly string[] = [
 export const ROMAN_PART = "Roman's part is small. One account, key or Claude Code session per way to earn, then at most a yes or no. $23 a month and nothing more."
 
 /** One thing the second reader says is left out: on one line, at most 25 words and 200 characters. Its words stay data wherever they go. */
+/** The most characters of what the second reader says is left out about Roman's part (`romanPartMissing` in the schema). */
+export const ROMAN_PART_CHARS = 300
+
+/** What the second reader says no page and not the proposal says about Roman's part: one line, cut to its limit, wherever it is shown. */
+export const romanPartLine = (text: string | null | undefined): string => clampText((text ?? '').replace(/\s+/g, ' ').trim(), ROMAN_PART_CHARS)
+
 export function omissionLine(text: string): string {
   const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
   // The mark of a cut joins the last word, so a line cut once is not cut again.
   const cut = words.slice(0, PROPOSAL_LIMITS.omissionWords).join(' ') + (words.length > PROPOSAL_LIMITS.omissionWords ? '…' : '')
   return clampText(cut, PROPOSAL_LIMITS.omissionChars)
+}
+
+/**
+ * Everything the second reader says a proposal leaves out, as Roman reads it and as Merge is told it (decided 17.43): what a page says
+ * (`omissions`), then, last, what nobody says about Roman's part (`romanPartMissing`), one line. The number told to Merge is the
+ * number of these lines.
+ */
+export function leftOutLines(review: ProposalReview | null | undefined, mark: { omission: string; romanPart: string }): string[] {
+  const part = romanPartLine(review?.romanPartMissing)
+  return [...(review?.omissions ?? []).map(omissionLine).filter(Boolean).slice(0, PROPOSAL_LIMITS.omissions).map((o) => `${mark.omission}${o}`), ...(part ? [`${mark.romanPart}${part}`] : [])]
 }
