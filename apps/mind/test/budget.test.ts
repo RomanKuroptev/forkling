@@ -16,7 +16,7 @@ describe('costUsd', () => {
 
   it('prices Sonnet 5.5 higher', () => {
     expect(costUsd('claude-sonnet-5-5', usage)).toBeGreaterThan(costUsd('claude-haiku-5-5', usage) * 10)
-    expect(costUsd('claude-sonnet-5-5', usage)).toBeCloseTo((1000 * 2 + 3000 * 0.2 + 200 * 10) / 1e6, 10)
+    expect(costUsd('claude-sonnet-5-5', usage)).toBeCloseTo((1000 * 2 + 3000 * 0.1 + 200 * 10) / 1e6, 10)
   })
 })
 

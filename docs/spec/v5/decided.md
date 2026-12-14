@@ -8,7 +8,7 @@ Marked **(Roman)**: a choice about money, risk, what visitors see or Merge's cha
 
 1. `MindConfig` gets `v5: { on: boolean }`, default off. Every new behaviour reads it. While it is off, Merge behaves exactly as v0.19.4.
 2. Lane A keeps `ALLOWLIST`, `hostRule` and `isAllowed` working while v5 is off and adds the blocklist path beside them. The allowlist tests stay until the fresh start.
-3. `config.ts` is a strict object, so **lane S adds every config key**: `v5`, `blocklist[]`, `actsWithoutAsking[]`, `builderModel` (`'claude-haiku-5-5' | 'claude-sonnet-5-5'`, default Haiku). No other lane adds one without the coordinator.
+3. `config.ts` is a strict object, so **lane S adds every config key**: `v5`, `blocklist[]`, `actsWithoutAsking[]`, `builderModel` (`'claude-haiku-5-5' | 'claude-sonnet-5-5'`, default Haiku), and from 14 December `plannerModel` (the same two, default Haiku; section 9.5). No other lane adds one without the coordinator.
 4. `forkling.json` gets `dayOne` (a local date, written by `migrate-fresh`; in a fast-forward run it is the run's first day) and `tipUrl`. Day N is the number of local days since `dayOne`, plus 1.
 
 ## 2. Who is Roman, on an issue (Roman)
@@ -159,11 +159,13 @@ Merge's repo is public and the server posts with Roman's own token. So:
 | `factcheck`, `notecheck`, `actcheck` | Sonnet 5.5 | Never. The check waits |
 | `fieldnote` | Sonnet 5.5 | Haiku |
 | `search`, the hint answer (a `reply`) | Haiku 5.5 | |
+| `morning` (the day's plan), only with `plannerModel: 'claude-sonnet-5-5'` | Sonnet 5.5, medium effort | Haiku |
 
 1. One threshold: $1.50 from the effective cap. One function `modelFor(kind, …)` in `budget.ts` decides.
 2. Lane S adds `'claude-opus-5-5'` to `ModelId` and its price to `PRICES`, **read from the current price list**, not from memory; `SEARCH_USD = 0.01`; `LlmRequest.tools?: ['web_search']`, allowed only for kind `search`; `Usage.searches`.
 3. `actcheck`: the second reader reads every act before it goes to Roman's issue.
 4. The fast-forward's rule "a session over $1 fails" stays at $1. It is the test's own stricter limit.
+5. **The planner switch (Roman, 14 December, a test).** `plannerModel` in `mind/config.json`, Haiku by default. Set to Sonnet, and only under `v5.on`, the `morning` call runs on Sonnet 5.5 at medium effort with the same prompt and the same output limit (6,000 tokens); a `decide` call stays on Haiku. `modelFor('morning', …)` decides, and within $1.50 of the effective cap it is Haiku again. The prices in `budget.ts` were checked against the price list read that day; Sonnet's cache read is $0.10 per million tokens, not $0.20. See [the decision](../../decisions/2026-12-14-planner-on-sonnet-test.md).
 
 ## 10. The site
 

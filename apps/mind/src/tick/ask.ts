@@ -42,8 +42,8 @@ export function makeAsk(t: Tick): Ask {
     // A thought tick and a reflection run on their own clocks: their failures and times must not hold back or restart the decide cool-down.
     // Spec v5: the quest's own calls run on their own clocks too (the review of #543); a failed one never holds back a decide call.
     const decides = kind !== 'thought' && kind !== 'reflection' && !QUEST_KINDS.has(kind)
-    const tried = (ok: boolean, error?: string, usd = 0, stop?: 'refusal' | 'cut_off') => {
-      const attempt: TickCall = { kind, model, usd, ok, ...(error ? { error: clampText(error, 200) } : {}), ...(stop ? { stop } : {}) }
+    const tried = (ok: boolean, error?: string, usd = 0, stop?: 'refusal' | 'cut_off', cache?: Pick<TickCall, 'cacheRead' | 'cacheWrite'>) => {
+      const attempt: TickCall = { kind, model, usd, ok, ...(error ? { error: clampText(error, 200) } : {}), ...(stop ? { stop } : {}), ...cache }
       t.attempts.push(attempt)
       return attempt
     }
@@ -75,13 +75,15 @@ export function makeAsk(t: Tick): Ask {
         t.budget = recordJournaled(t.budget, call, t.budgetJournal)
         t.calls.push(call)
         if (decides) t.mind.lastThinkAt = t.nowIso
+        // Under v5 the tick log also says what the prompt cache did on this call; with v5 off the line is as it was.
+        const cache = t.config?.v5.on ? { cacheRead: call.cacheRead, cacheWrite: call.cacheWrite } : undefined
         const failure = stopFailure(result.stopReason, result.parsed)
         if (failure === 'refusal' || failure === 'cut_off') {
           // Billed, but no answer: a failed call (spec 11.3). Nothing retries it with the same input.
           notes.push(failure === 'refusal' ? `${kind} call refused by the model: no retry with the same input` : `${kind} answer cut off at its output limit (${maxTokens} tokens)`)
           if (decides) t.mind.thinkFailedAt = t.nowIso
-          tried(false, failure === 'refusal' ? 'refused' : 'cut off at the output limit', call.usd, failure)
-        } else tried(true, undefined, call.usd)
+          tried(false, failure === 'refusal' ? 'refused' : 'cut off at the output limit', call.usd, failure, cache)
+        } else tried(true, undefined, call.usd, undefined, cache)
         return result
       } catch (e) {
         notes.push(`call failed: ${(e as Error).message}`)

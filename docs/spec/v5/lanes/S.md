@@ -9,6 +9,7 @@ Lane S adds every new v5 shape, constant and pure function, behind the switch, w
 | 1. Schemas, config, `questSummary` | `claude/v5-S-schemas` | #506 | merged |
 | 2. The verb, prices, plan checks, the quest board, llm and budget types, `IssueClient`, readers and writers, template | `claude/v5-S-sim` | #507 | merged |
 | 3. The three sample worlds | `claude/v5-S-samples` | #508 | merged |
+| 4. `plannerModel` (the morning plan on Sonnet by a switch), the Sonnet cache-read price, cache tokens in the tick log | `claude/v5-S-planner-model` | draft, on #594 | in review |
 
 Nothing is blocked. Lane S is done once slice 3 is merged.
 
@@ -32,7 +33,7 @@ These are small engineering choices that the spec left open. Each binds the lane
 - `LlmRequest` stays an interface, with a second type parameter `K`. A union would have broken the call sites that pass a `CallKind` variable.
 
 **Prices and the board**
-- The Opus cache prices are at Sonnet's ratios: $0.40 to read and $5 to write, per million tokens.
+- The prices are the official list's, last read on 14 December 2026: cache reads are $0.01 (Haiku), $0.10 (Sonnet) and $0.20 (Opus) per million tokens. (Lane S first wrote Opus's at $0.40; lane C corrected it on 8 December, and slice 4 corrected Sonnet's from $0.20.)
 - The quest board's foot is 2.4 by 0.6 m. It stands 2 m beside the Workshop's front right corner, else the left, else out in front. It keeps 1.5 m from every place. The grid blocks it with a 0.3 m margin.
 
 **Where things live**
@@ -50,6 +51,7 @@ This section matches the merged code. Every name below is exported from the plac
   - `blocklist: string[]` (lowercase host names)
   - `actsWithoutAsking: string[]` (adapter ids)
   - `builderModel` (`'claude-haiku-5-5' | 'claude-sonnet-5-5'`, default Haiku)
+  - `plannerModel` (the same two, default Haiku): the model of the `morning` call under v5, through `modelFor('morning', ledger, money, { plannerModel })`
 - `MindConfig` is a strict object. No other lane adds a key without the coordinator.
 
 **Credits** (`credits.ts`):

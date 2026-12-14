@@ -1,4 +1,4 @@
-import type { ModelId } from '../budget.ts'
+import { modelFor, type ModelId } from '../budget.ts'
 import { decisionSchema } from '../decision.ts'
 import { buildUser, type PlanLimits } from '../prompts.ts'
 import type { Tick } from './context.ts'
@@ -76,7 +76,8 @@ function planLimits(t: Tick): PlanLimits {
 export async function think(t: Tick): Promise<void> {
   const { thinkKind, tz, nowMs, notes, window } = t
   if (!thinkKind) return
-  const model: ModelId = 'claude-haiku-5-5'
+  // Haiku, as ever. Under v5 the morning plan (never a decide call) runs on `config.plannerModel`, Haiku by default (`modelFor`).
+  const model: ModelId = v5On(t) && thinkKind === 'morning' ? modelFor('morning', t.budget, t.credits, { plannerModel: t.config.plannerModel }) : 'claude-haiku-5-5'
   const user = buildUser({
     kind: thinkKind,
     forkling: t.forkling,
