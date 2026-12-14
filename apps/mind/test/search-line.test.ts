@@ -7,6 +7,9 @@ import { Decision, DecisionV5, planStepFrom } from '../src/decision.ts'
 import { outputFormat, type LlmClient, type LlmRequest } from '../src/llm.ts'
 import { buildSystem } from '../src/prompts.ts'
 import { WANDER_SEARCH } from '../src/prompts/system.ts'
+import { searchHere } from '../src/tick/search-here.ts'
+import { createSharedWebState } from '../src/web/fetch.ts'
+import type { TickDeps } from '../src/tick/context.ts'
 import { DEFAULT_SEED } from '../src/seed.ts'
 import { loadSpecies } from '../src/species.ts'
 import { runTick } from '../src/tick.ts'
@@ -41,7 +44,7 @@ describe('the wander line where Merge can search (v5)', () => {
     expect(line).toContain(`At most ${SEARCHES_PER_DAY} searches a day`)
     expect(line).toMatch(/the trip starts from a page the search found/)
     // Roman's cut, 14 December 2026: the sentence ends at "find out".
-    expect(line).toContain(' characters). The target is then what you want to find out. The step searches first, and the trip starts from a page the search found.')
+    expect(line).toContain(' characters). The target is then what you want to find out. The step searches first, and the trip starts from a page the search found, if one is worth reading.')
     expect(line.slice(wanderOf(v4).length)).not.toMatch(/in your own words|matched with titles/)
     expect(line).toMatch(/joins the pages you have been shown/)
     expect(line).toMatch(/any public site that is not blocked/)
@@ -102,7 +105,13 @@ afterEach(() => {
 const rest = { thought: 'Quiet.', longGoal: null, dropLongGoal: false, plan: [{ verb: 'rest', target: null, reason: 'Rest.', minutes: 30, wantId: null, deep: null, size: null }], planReason: 'A rest.', stayUpLate: null }
 const noSearch: SearchSource = async () => ({ results: [], searches: 0, usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } })
 
-async function systemsOf(options: { v5: boolean; search: boolean }): Promise<string[]> {
+// The open web as the server gives it, with nothing behind it: every fetch (the day's front pages) fails at once, and nothing leaves the test.
+const noNetwork = {
+  web: { sleep: async () => {}, resolver: async () => ['93.184.215.14'], shared: createSharedWebState(), unpinnedForTests: true, fetchImpl: (async () => new Response('down', { status: 500 })) as typeof fetch },
+  openWeb: { selfAddresses: ['203.0.114.7'] },
+} satisfies Pick<TickDeps, 'web' | 'openWeb'>
+
+async function systemsOf(options: { v5: boolean; search: boolean; openWeb?: boolean }): Promise<string[]> {
   if (options.v5) writeFileSync(file('mind/config.json'), JSON.stringify({ v5: { on: true } }))
   const seen: string[] = []
   const llm: LlmClient = {
@@ -112,7 +121,7 @@ async function systemsOf(options: { v5: boolean; search: boolean }): Promise<str
       return { parsed: rest as T, stopReason: 'end_turn', usage: { input: 800, cacheRead: 0, cacheWrite: 0, output: 200 } }
     },
   }
-  await runTick(dir, { now: new Date(NOW), llm, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, ...(options.search ? { search: noSearch } : {}) })
+  await runTick(dir, { now: new Date(NOW), llm, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, ...(options.search ? { search: noSearch } : {}), ...(options.openWeb === false ? {} : noNetwork) })
   expect(seen.length).toBeGreaterThan(0)
   return seen
 }
@@ -120,6 +129,20 @@ async function systemsOf(options: { v5: boolean; search: boolean }): Promise<str
 describe('the tick tells Merge it can search only where it can', () => {
   it('with v5 on and a search source', async () => {
     for (const system of await systemsOf({ v5: true, search: true })) expect(wanderOf(system)).toBe(wanderOf(searching))
+  })
+  it('not with a search source and no open web: a search there finds pages the trip could not read, and the wander step says "search is not available here"', async () => {
+    for (const system of await systemsOf({ v5: true, search: true, openWeb: false })) expect(wanderOf(system)).toBe(wanderOf(v4))
+  })
+  it('by one rule, the same for the search line, the plan check and the wander step', () => {
+    const search = noSearch
+    expect(searchHere({ search, ...noNetwork }, true)).toBe(true)
+    // With v5 off the fetcher never gets the open web from the tick.
+    expect(searchHere({ search, ...noNetwork }, false)).toBe(false)
+    expect(searchHere({ ...noNetwork }, true)).toBe(false)
+    expect(searchHere({ search, web: noNetwork.web }, true)).toBe(false)
+    expect(searchHere({ search, openWeb: noNetwork.openWeb }, true)).toBe(false)
+    // A test may give the fetcher the open web in `web` itself.
+    expect(searchHere({ search, web: { ...noNetwork.web, open: { blocklist: [] } } }, true)).toBe(true)
   })
   it('not with v5 on and no search source', async () => {
     for (const system of await systemsOf({ v5: true, search: false })) expect(wanderOf(system)).toBe(wanderOf(v4))

@@ -82,7 +82,7 @@ describe('a returned proposal in the decide and morning calls', () => {
     expect(block.source).toBeUndefined()
     expect(block.lines).toEqual([
       `Your proposal with the id one-idea came back from its check on 2026-12-18: ${REASON}. It is not closed: a propose step with the target "one-idea" revises it, and it has 2 of its 3 checks left.`,
-      'A revision costs 160 points, the same as a new proposal. In the revision you get the proposal back with everything its check said. A new proposal is checked by the same rule.',
+      'A revision costs 160 points, the same as a new proposal. In the revision you get the proposal back with what its check said. A new proposal is checked by the same rule.',
     ])
   })
 

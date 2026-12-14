@@ -104,7 +104,8 @@ export function proposalFrom(out: ProposeOutput, base: Pick<Proposal, 'id' | 'cr
   if (texts.some((x) => claimsHuman(x))) return { problems: ['it claimed to be human'] }
   const parsed = Proposal.safeParse({
     id: base.id,
-    title: clampText(out.title.trim(), 60),
+    // On one line: the title is printed in lines of later prompts, outside any data block.
+    title: clampText(out.title.replace(/\s+/g, ' ').trim(), 60),
     want: out.want.trim(),
     need: out.need.trim(),
     risk: out.risk.trim(),
@@ -321,7 +322,9 @@ async function propose(t: Tick, step: PlanStep, index: number, known: Proposal |
     if (!mayTry(t, FIT_TRY_KEY, FIT_TRIES)) return notWritten('I had already used my one try to say it shorter today.', `${first} words; the day's shorter try is used`)
     recordQuestTry(t, FIT_TRY_KEY, FIT_TRIES)
     const parts = { want: out.data.want, need: out.data.need, risk: out.data.risk, measure: out.data.measure }
-    const again = await t.ask('propose', model, buildProposeFitUser({ title: out.data.title || step.targetId || '', parts, words: first }), ProposeFitOutput, PROPOSE_FIT_MAX_TOKENS)
+    // The model is picked now, not before the first call: that call was paid for since, and near the cap this one is Sonnet, as a first
+    // call there would be. It is booked with the mark `again`, so the Sunday price counts the pair as one proposal.
+    const again = await t.ask('propose', modelFor('propose', t.budget, t.credits), buildProposeFitUser({ title: out.data.title || step.targetId || '', parts, words: first }), ProposeFitOutput, PROPOSE_FIT_MAX_TOKENS, { again: true })
     const fit = again ? ProposeFitOutput.safeParse(again.parsed) : null
     if (!fit?.success) return notWritten('My one try to say it shorter gave nothing I could use.', `${first} words; the shorter try gave no usable answer${again ? ` (stopped: ${again.stopReason ?? 'unknown'})` : ''}`)
     made = from({ ...out.data, ...fit.data })

@@ -35,6 +35,9 @@ function mapLines(map: WaysMap | null): string[] {
   ]
 }
 
+/** A title of Merge's as it is printed outside a data block: on one line (a line break in it would start a line of the prompt), at most 60 characters. */
+const titleLine = (title: string): string => clampText(title.replace(/\s+/g, ' ').trim(), 60)
+
 /** How code counts the words of the four parts (`Proposal` in the schema): said wherever Merge writes them. */
 export const WORDS_COUNTED = 'Code counts them: a word is anything between two spaces, so a number, an address and each word of "(my guess)" count as words too.'
 
@@ -54,14 +57,14 @@ export interface ProposeInput {
 export function buildProposeUser(i: ProposeInput): string {
   const r = i.revising
   return [
-    r ? `You are revising your proposal to Roman, "${clampText(r.proposal.title, 60)}".` : `You are writing a proposal to Roman. The title you gave it: "${clampText(i.title, 60)}".`,
+    r ? `You are revising your proposal to Roman, "${titleLine(r.proposal.title)}".` : `You are writing a proposal to Roman. The title you gave it: "${titleLine(i.title)}".`,
     `Why you chose to: ${clampText(i.reason, 200)}`,
     '',
     'A proposal asks Roman to let you try one way to pay some of your rent, for 30 days. He answers yes, no or later. Before he sees it, code checks every fact on its page and a second reader checks the whole proposal.',
     '',
     '## The form',
     `- title: at most 60 characters.`,
-    `- want: what you want to try and why. need: what you need, Roman's whole part included (the steps, the accounts, the keys, and what you know about tax and how money would be paid to him). risk: what could go wrong, and for whom. measure: how you and Roman will know after 30 days. The four parts are at most ${PROPOSAL_LIMITS.words} words together, in your own voice. ${WORDS_COUNTED} Over ${PROPOSAL_LIMITS.words}, code cuts nothing: the proposal is not written down, and you get one try to say it shorter. You cannot count exactly as you write, so leave room: about ${PROPOSAL_LIMITS.words - 50} words is safe.`,
+    `- want: what you want to try and why. need: what you need, Roman's whole part included (the steps, the accounts, the keys, and what you know about tax and how money would be paid to him). risk: what could go wrong, and for whom. measure: how you and Roman will know after 30 days. The four parts are at most ${PROPOSAL_LIMITS.words} words together, in your own voice. ${WORDS_COUNTED} Over ${PROPOSAL_LIMITS.words}, code cuts nothing: the proposal is not written down, and, if that is all that is wrong with it, you get one try to say it shorter. You cannot count exactly as you write, so leave room: about ${PROPOSAL_LIMITS.words - 50} words is safe.`,
     `- The measure must be countable: by the engine (files, sessions, acts, credits) or by a number Roman reports. Visitors to your own site are not counted yet, so they cannot be the measure.`,
     `- facts: 1 to ${PROPOSAL_LIMITS.facts}. Each is a claim in your words, the address of the page it rests on, and the exact words on that page (12 to 300 characters and at least 3 words, copied character for character). Exactly one fact is the main claim: the one the proposal stands on.`,
     '- Use only addresses from the pages below. Code fetches each one and looks for your words on it. If the main claim\'s words are not there, the proposal comes back to you.',
@@ -114,7 +117,7 @@ export function buildProposeFitUser(i: ProposeFitInput): string {
   const limit = PROPOSAL_LIMITS.words
   const count = (text: string) => text.trim().split(/\s+/).filter(Boolean).length
   return [
-    `You have just written your proposal to Roman, "${clampText(i.title, 60)}". Its four parts (want, need, risk, measure) are ${i.words} words together, and the limit is ${limit}. Code cuts nothing of yours, so as it is the proposal cannot be written down.`,
+    `You have just written your proposal to Roman, "${titleLine(i.title)}". Its four parts (want, need, risk, measure) are ${i.words} words together, and the limit is ${limit}. Code cuts nothing of yours, so as it is the proposal cannot be written down.`,
     '',
     '<data source="your-draft">',
     defang(JSON.stringify(i.parts)),

@@ -279,6 +279,8 @@ export const BudgetCall = z.object({
   batch: z.string().min(1).max(200).optional(),
   /** Under v5, the build job a session's call was journalled for as it was booked: `settleJobs` does not book it again. */
   job: z.string().min(1).max(80).optional(),
+  /** Under v5, the second call of one step (a proposal's shorter try): the Sunday price adds its cost to the step and does not count it as another. */
+  again: z.literal(true).optional(),
 })
 export type BudgetCall = z.infer<typeof BudgetCall>
 

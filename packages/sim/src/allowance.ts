@@ -148,6 +148,8 @@ export interface LedgerCall {
   at: string
   kind: string
   usd: number
+  /** The second call of one step (a proposal's shorter try): its cost is the step's, and it is not a step of its own. */
+  again?: boolean | undefined
 }
 
 /** Which ledger call kinds make up each reset price. A sketch and a rework are both made as sketches. Fixed prices (caption, page, expandEarned, deep, reply, rest) are not here. */
@@ -194,10 +196,12 @@ export function pricesFromLedger(calls: readonly LedgerCall[], nowMs: number, cu
   const asked = of('found')
   const built = of('foundbuild')
   if (asked.length >= MIN_CALLS_FOR_PRICE && built.length >= MIN_CALLS_FOR_PRICE) set('found', mean(asked) + mean(built))
-  // v5: a proposal is its propose call plus a check; a field note is its writing call plus its check.
-  const proposed = of('propose')
+  // v5: a proposal is its propose call plus a check; a field note is its writing call plus its check. A proposal said again shorter
+  // (`again`) is still one proposal: the second call's cost is shared among the proposals, as a full work's repairs are.
+  const proposeCalls = of('propose')
+  const proposed = proposeCalls.filter((c) => !c.again)
   const checked = of('factcheck')
-  if (proposed.length >= MIN_CALLS_FOR_PRICE && checked.length >= MIN_CALLS_FOR_PRICE) set('propose', mean(proposed) + mean(checked))
+  if (proposed.length >= MIN_CALLS_FOR_PRICE && checked.length >= MIN_CALLS_FOR_PRICE) set('propose', proposeCalls.reduce((n, c) => n + c.usd, 0) / proposed.length + mean(checked))
   // The map is one scout call, with no second reader.
   const scouted = of('scout')
   if (scouted.length >= MIN_CALLS_FOR_PRICE) set('proposeMap', mean(scouted))

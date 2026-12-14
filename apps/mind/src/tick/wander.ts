@@ -18,6 +18,7 @@ import { plainSearch, runSearch, SEARCH_INPUT_ESTIMATE, SEARCH_MAX_TOKENS, SEARC
 import { MAX_READS_PER_DAY, runTrip } from '../web/trip.ts'
 import { creditWait } from './ask.ts'
 import type { Tick } from './context.ts'
+import { searchHere } from './search-here.ts'
 import { ownNotes } from '../prompts/page.ts'
 import { startedReadLately } from '../web/reading.ts'
 import { rememberScored } from './importance.ts'
@@ -183,7 +184,7 @@ export async function tripStep(t: Tick): Promise<void> {
   let start: Start
   if (step.query !== undefined) {
     const search = t.deps.search
-    if (!search || !open) return skip('search is not available here')
+    if (!searchHere(t.deps, t.config.v5.on) || !search || !open) return skip('search is not available here')
     // No model call while asleep (CLAUDE.md), and a search is one.
     if (t.asleep) return skip('it is night: no search while asleep')
     // The guard sees the most a search can cost: the input its results may be, its output, and every search it may run.

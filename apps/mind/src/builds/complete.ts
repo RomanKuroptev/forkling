@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { BudgetCall } from '@forkling/schema'
+import { MindState, type BudgetCall } from '@forkling/schema'
+import { livePrices, type Prices } from '@forkling/sim'
 import { readMoney } from '../credits.ts'
 import { canSpend, guardLedger, costUsd, estimateCallUsd, estimateTokens, MAX_PROMPT_TOKENS, monthOf, readBudgetNow, recordCall } from '../budget.ts'
 import { v5OnIn } from '../acts/adapter.ts'
@@ -9,7 +10,7 @@ import { buildSystem } from '../prompts.ts'
 import { DEFAULT_SEED } from '../seed.ts'
 import type { Complete } from './tinker.ts'
 import type { TickDeps } from '../tick/context.ts'
-import { collect, V5_SYSTEM_BLOCKS } from '../tick/v5-seams.ts'
+import { collect, V5_WORKER_BLOCKS } from '../tick/v5-seams.ts'
 
 const readJson = (dir: string, rel: string): unknown => {
   try {
@@ -17,6 +18,12 @@ const readJson = (dir: string, rel: string): unknown => {
   } catch {
     return null
   }
+}
+
+/** The prices `mind/state.json` holds (set again each Sunday), or none when it is missing or does not read. */
+function storedPrices(dir: string): Partial<Prices> | undefined {
+  const state = MindState.safeParse(readJson(dir, 'mind/state.json'))
+  return state.success ? state.data.prices : undefined
 }
 
 /**
@@ -28,10 +35,12 @@ export function createWorkerComplete(o: { dir: string; llm: LlmClient; nowMs: nu
   const nowIso = new Date(o.nowMs).toISOString()
   const seed = existsSync(join(o.dir, 'self/seed.md')) ? readFileSync(join(o.dir, 'self/seed.md'), 'utf8') : DEFAULT_SEED
   const page = existsSync(join(o.dir, 'self/page.md')) ? readFileSync(join(o.dir, 'self/page.md'), 'utf8') : ''
-  // Spec v5: the worker's calls carry the purpose and the lanes' blocks like the tick's, only while the switch is on (decided 1.1). The
-  // worker knows no adapters (only tests and fast-forward runs give the tick any), so the powers block lists none that exist.
+  // Spec v5: the worker's calls carry the purpose and what stays closed like the tick's, only while the switch is on (decided 1.1), at
+  // the prices in force (the tick's `livePrices`; the starting prices when the state does not read). The powers block is left out: the
+  // worker knows no adapters and drafts no act, so the block could only say "no power is granted" when one is (the safety review of
+  // #597). The search line is left out too: a worker cannot search.
   const v5 = v5OnIn(o.dir)
-  const system = buildSystem({ seed, page, ...(v5 ? { v5: { blocks: collect(V5_SYSTEM_BLOCKS, { deps: {} as TickDeps, dir: o.dir }) } } : {}) })
+  const system = buildSystem({ seed, page, ...(v5 ? { prices: livePrices(storedPrices(o.dir)), v5: { blocks: collect(V5_WORKER_BLOCKS, { deps: {} as TickDeps, dir: o.dir }) } } : {}) })
   const timezone = (readJson(o.dir, 'forkling.json') as { timezone?: string } | null)?.timezone ?? 'Europe/Stockholm'
   // The guard reads the effective cap (spec v4 5.3): the ledger here is read-only, so its cap may carry this month's credits. It is
   // brain/budget.json with the budget journal folded in (lane C's rule 8).

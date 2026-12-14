@@ -145,6 +145,8 @@ type World = ReturnType<typeof readWorld>
 /** Options of one call. `system` replaces Merge's own system prompt, for a checker that must not speak as Merge (the review of #545). */
 export interface AskOptions {
   system?: string
+  /** The second call of one step (a proposal's shorter try): its ledger line carries `again`, so a price counts the pair as one. */
+  again?: true
 }
 export type Ask = <T>(kind: CallKind, model: ModelId, user: string, schema: z.ZodType<T>, maxTokens?: number, opts?: AskOptions) => Promise<LlmResult<T> | null>
 

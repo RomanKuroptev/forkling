@@ -247,7 +247,8 @@ export async function fieldNoteStep(t: Tick, pending: { step: PlanStep; index: n
   const lost = out.data.sources.length - sources.length
   const base = {
     id,
-    title: clampText(out.data.title.trim() || 'Field note', 60),
+    // On one line: the title is printed in what Merge is told next, outside any data block.
+    title: clampText(out.data.title.replace(/\s+/g, ' ').trim() || 'Field note', 60),
     from,
     finding: clampText(out.data.finding.trim() || 'no finding', 200),
     sources: sources.map((s) => ({ url: s.url.trim(), quote: s.quote.trim().slice(0, 300) })),

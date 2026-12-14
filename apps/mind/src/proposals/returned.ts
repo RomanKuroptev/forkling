@@ -101,7 +101,7 @@ export function returnedProposalBlock(t: ReturnedTick): UserBlock | null {
   }
   const others = all.slice(RETURNED_SHOWN)
   if (others.length > 0) lines.push(`${others.length === 1 ? 'One more of your proposals came back and may be revised the same way' : `${others.length} more of your proposals came back and may be revised the same way`}: ${others.slice(0, OTHER_IDS).map((p) => p.id).join(', ')}${others.length > OTHER_IDS ? ', and more' : ''}.`)
-  lines.push(`A revision costs ${price} points, the same as a new proposal. In the revision you get the proposal back with everything its check said. A new proposal is checked by the same rule.`)
+  lines.push(`A revision costs ${price} points, the same as a new proposal. In the revision you get the proposal back with what its check said. A new proposal is checked by the same rule.`)
   return { tag: 'returned-proposal', lines }
 }
 

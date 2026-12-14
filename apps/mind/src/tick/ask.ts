@@ -72,7 +72,7 @@ export function makeAsk(t: Tick): Ask {
         // Under v5 a kind that only ever wrote the prompt cache is sent without it (`V5_UNCACHED_KINDS`); with v5 off the request is as it was.
         const cache = cacheFor(kind, model, t.config?.v5.on === true)
         const result = await deps.llm.complete({ kind, model, system, user, maxTokens, effort, ...(thinking ? { thinking } : {}), ...(cache ? { cache } : {}), schema })
-        const call: BudgetCall = { at: t.nowIso, kind, model, ...result.usage, usd: costUsd(model, result.usage) }
+        const call: BudgetCall = { at: t.nowIso, kind, model, ...result.usage, usd: costUsd(model, result.usage), ...(opts.again ? { again: true as const } : {}) }
         // Booked (and, under v5, journalled) straight after the call, before anything that could throw.
         t.budget = recordJournaled(t.budget, call, t.budgetJournal)
         t.calls.push(call)

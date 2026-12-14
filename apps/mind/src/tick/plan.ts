@@ -4,6 +4,7 @@ import { MIND_VERBS, daysSinceCare, foundsInWeek, livePrices, overdueNotes, step
 import { clampText, planStepFrom, type LlmStep, type LlmStepV5 } from '../decision.ts'
 import type { ThinkKind } from '../prompts.ts'
 import type { Tick } from './context.ts'
+import { searchHere } from './search-here.ts'
 import { dropRepeatedStarts, startKey } from '../web/rails.ts'
 import { expandablePlaces } from './expand.ts'
 import { foundGate } from './found.ts'
@@ -124,7 +125,7 @@ function v5Context(t: Tick): Pick<MindPlanContext, 'proposals' | 'fieldnotes' | 
     proposals: proposalsContext({ proposals, ways, recent: t.mind.recent, tz: t.tz, today: t.today }),
     fieldnotes: fieldNotesContext({ notes: fieldNotes, proposals, ways, nowMs: t.nowMs }),
     hints: hintsContext(hints, t.nowMs, (id) => hintSpent(t, id)),
-    searchAvailable: t.deps.search !== undefined && searchesToday < SEARCHES_A_DAY,
+    searchAvailable: searchHere(t.deps, t.config.v5.on) && searchesToday < SEARCHES_A_DAY,
   }
 }
 

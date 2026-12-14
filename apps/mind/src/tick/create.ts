@@ -13,6 +13,7 @@ import {
 } from '@forkling/sim'
 import { monthOf, pruneBudgetJournal, recordJournaled, rollLedger } from '../budget.ts'
 import { buildSystem } from '../prompts.ts'
+import { searchHere } from './search-here.ts'
 import { readWorld } from '../world.ts'
 import { livePrices, reconcileMade, visibleNotes } from '@forkling/sim'
 import { createFetcher } from '../web/fetch.ts'
@@ -155,8 +156,8 @@ export function createTick(dir: string, deps: TickDeps): Tick {
       build: deps.sessions === true,
       // Spec v5: the lanes' blocks, only while the switch is on (decided 1.1).
       ...(mindConfig.config.v5.on ? { v5: { blocks: collect(V5_SYSTEM_BLOCKS, { deps, dir }) } } : {}),
-      // The wander line says Merge can search only where the plan check lets it (decided 7.10): v5 on and a search source.
-      ...(mindConfig.config.v5.on && deps.search ? { search: true } : {}),
+      // The wander line says Merge can search only where the plan check and the wander step let it (decided 7.10, `searchHere`).
+      ...(mindConfig.config.v5.on && searchHere(deps, true) ? { search: true } : {}),
     }),
     prompt: undefined,
     ask: undefined as never,

@@ -165,6 +165,17 @@ describe('pricesFromLedger (the Sunday reset, spec v4 5.2)', () => {
     expect(q.proposeMap).toBe(50)
   })
 
+  it('counts a proposal and its shorter try as one proposal: the second call adds to the cost, not to the count', () => {
+    const again = (usd: number, n: number) => many('propose', usd, n).map((c) => ({ ...c, again: true as const }))
+    // Five proposals at $0.10, each said again for $0.05, and a check at $0.03: a step costs $0.18, not the $0.105 of ten "proposals".
+    const p = pricesFromLedger([...many('propose', 0.1, 5), ...again(0.05, 5), ...many('factcheck', 0.03, 5)], NOW, PRICES)
+    expect(p.propose).toBe(180)
+    // Two of five said again: (0.5 + 0.1) / 5 + 0.03.
+    expect(pricesFromLedger([...many('propose', 0.1, 5), ...again(0.05, 2), ...many('factcheck', 0.03, 5)], NOW, PRICES).propose).toBe(150)
+    // Three proposals and two shorter tries are three proposals: under 5, the price stays.
+    expect(pricesFromLedger([...many('propose', 0.1, 3), ...again(0.05, 2), ...many('factcheck', 0.03, 5)], NOW, PRICES).propose).toBe(160)
+  })
+
   it('leaves captions, pages, an earned expand, replies and rest fixed, whatever the ledger says', () => {
     const p = pricesFromLedger([...many('art', 0.05, 8), ...many('tend', 0.005, 5)], NOW, PRICES)
     expect(p.caption).toBe(1)

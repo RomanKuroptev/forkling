@@ -67,6 +67,12 @@ export const V5_SYSTEM_BLOCKS: ((input: { deps: TickDeps; dir: string }) => Syst
   powersBlock,
 ]
 
+/**
+ * The blocks of a build worker's system prompt (`builds/complete.ts`): only those that are true whatever the worker knows. The powers
+ * block is not one: the worker has no adapters, so it would say no power is granted when one is.
+ */
+export const V5_WORKER_BLOCKS: ((input: { deps: TickDeps; dir: string }) => SystemBlock | null)[] = [closedBlock]
+
 /** Blocks for the decide and morning prompts, after the cache breakpoint. */
 export const V5_USER_BLOCKS: ((t: Tick) => UserBlock | null)[] = [
   // Lane B: the waiting hints, to the decide and morning calls only (decided 4.3.4).

@@ -15,6 +15,7 @@ import { createTick } from '../src/tick/create.ts'
 import type { Tick, TickDeps } from '../src/tick/context.ts'
 import type { Item } from '../src/web/item.ts'
 import { MAX_AI_LINES, pageLines } from '../src/web/page-lines.ts'
+import { quoteInHeldLine } from '../src/proposals/match.ts'
 import type { ReadOutcome } from '../src/web/readcall.ts'
 import { MAX_READS_PER_DAY, runTrip, type TripDeps } from '../src/web/trip.ts'
 import { noBatch } from './noBatch.ts'
@@ -89,7 +90,8 @@ describe('the lines a read page keeps (pageLines)', () => {
   })
 })
 
-const item = (over: Partial<Item> = {}): Item => ({ source: 'jam.example.org', kind: 'page', tier: 'reference', url: RULES, title: 'Pocket Jam: rules', text: PAGE, links: [], images: [], ...over })
+// A page the general reader read (`generalPage` marks it `open`): its text is the page's own words.
+const item = (over: Partial<Item> = {}): Item => ({ source: 'jam.example.org', kind: 'page', tier: 'voices', url: RULES, title: 'Pocket Jam: rules', text: PAGE, links: [], images: [], open: true, ...over })
 const tripDeps = (over: Partial<TripDeps> = {}): TripDeps => ({
   open: async () => item(),
   read: async (): Promise<ReadOutcome> => ({ answer: { reaction: 'Small and strict.', topics: ['game jams'], interest: 6, souvenir: null, next: null, look: null }, souvenir: {}, usd: 0.002 }),
@@ -115,6 +117,25 @@ describe('a trip keeps the lines only under v5', () => {
     // A page that could not be read keeps none.
     const failed = await runTrip(tripDeps({ keepLines: true, read: async () => ({ answer: null, souvenir: {}, usd: 0, note: 'no model' }) }), start)
     expect(failed.trail.pages[0]).not.toHaveProperty('lines')
+  })
+
+  it('keeps no lines of an item a host adapter put together: its text is code\'s words, not the page\'s (the safety review of #597)', async () => {
+    // A Lemmy post as `sources/lemmy.ts` builds it: every line here but the title is written by code, and the linked page was never read.
+    const text = ['Post in c/gamedev on Lemmy: Our jam pays every entrant 500 dollars', 'It links to a page on jam.example.org.', 'Score 12, 3 comments.', 'AI-assisted entries are welcome if you say so on the page, said the poster.'].join('\n')
+    const { open: _open, ...post } = item({ source: 'lemmy.world', kind: 'record', url: 'https://lemmy.world/post/1', title: 'Our jam pays every entrant 500 dollars', text })
+    // The lines would be there if the text were a page's (so the test fails without the rule).
+    expect(pageLines(text).length).toBeGreaterThan(0)
+    const { trail } = await runTrip(tripDeps({ keepLines: true, open: async () => post }), { ...start, startUrl: post.url })
+    expect(trail.pages[0]!.reaction).toBe('Small and strict.')
+    expect(trail.pages[0]).not.toHaveProperty('lines')
+    expect(Trail.parse(trail)).toEqual(trail)
+    // So a quote of a code-written line is found nowhere in what Merge holds of that address.
+    const held = trail.pages[0]!.lines ?? []
+    for (const quote of ['It links to a page on jam.example.org.', 'Post in c/gamedev on Lemmy: Our jam pays every entrant 500 dollars', 'AI-assisted entries are welcome if you say so']) expect(held.some((l) => quoteInHeldLine(quote, l)), quote).toBe(false)
+    // A page the general reader read still keeps its own lines.
+    const general = await runTrip(tripDeps({ keepLines: true }), start)
+    expect(general.trail.pages[0]!.lines).toEqual(pageLines(PAGE))
+    expect(general.trail.pages[0]!.lines!.some((l) => quoteInHeldLine('AI-assisted entries are welcome if you say so', l))).toBe(true)
   })
 
   it('holds a trail to 6 lines of 300 characters', () => {
