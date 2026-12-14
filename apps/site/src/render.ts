@@ -30,6 +30,8 @@ import { loadQuest, v5On } from './quest-data.ts'
 import { frontBodyV5, frontPicture, FRONT_SCRIPT_V5, logbookEntry } from './front5.ts'
 import { renderProposals } from './proposals.ts'
 import { STYLE_V5 } from './style5.ts'
+import { icon5Svg, menu5, menu5Html, MENU5_KEYS, type Menu5Entry } from './menu5.ts'
+import { renderQuest } from './quest.ts'
 
 /** A moment as `2026-11-03 10:05 (Europe/Stockholm)`: in the forkling's own time zone, as everything else on its site is. */
 function localStamp(iso: string, timeZone: string): string {
@@ -128,6 +130,8 @@ interface PageInput {
   path?: string | undefined
   /** A second stylesheet (a path from the site root), for a v5 page. No v4 page has one. */
   css?: string | undefined
+  /** The v5 menu (decided 10.7), for every page of a world with `v5.on`. No v4 page has one: it keeps `nav`. */
+  menu5?: readonly Menu5Entry[] | undefined
 }
 
 /** A page's one-line description for link previews: its first paragraph without tags, cut to 200 characters. */
@@ -173,7 +177,12 @@ function layout(p: PageInput): string {
   const cur = (c: boolean) => (c ? ' aria-current="page"' : '')
   const icons = links.map((l) => `<a class="icon" href="${l.href}"${cur(l.current)}><span class="icon-img ic-${iconFor(l.label)}" aria-hidden="true"></span><span>${esc(l.label)}</span></a>`).join('')
   const menu = links.map((l) => `<a href="${l.href}"${cur(l.current)}>${esc(l.label)}</a>`).join('')
-  const taskbar = `<footer class="taskbar"><div class="start"><input type="checkbox" id="start-toggle" class="start-toggle" aria-label="Open the start menu"><label class="start-btn" for="start-toggle"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Merge 95</label><nav class="menu" aria-label="Pages">${menu}</nav></div><span class="tray">${esc(p.name)}${p.timezone ? ` · <time class="clock" data-tz="${esc(p.timezone)}">${clockAt(p.timezone, p.nowMs ?? 0)}</time> ${esc((p.timezone.split('/').pop() ?? p.timezone).replaceAll('_', ' '))}` : ''}</span></footer>`
+  // v5: the menu of eight in place of the v4 links, the page's name in the taskbar, and the clock in a box of its own (the mockups).
+  const m5 = p.menu5 ? menu5Html(p.menu5, { root: p.root, active: p.active, title: p.title }) : null
+  const taskbar5 = m5
+    ? `<footer class="taskbar m5"><div class="start"><input type="checkbox" id="start-toggle" class="start-toggle" aria-label="Open the start menu"><label class="start-btn" for="start-toggle"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Merge 95</label><nav class="menu m5" aria-label="Pages">${m5.menu}</nav></div><span class="m5-page">${esc(m5.page)}</span>${p.timezone ? `<span class="tray"><time class="clock" data-tz="${esc(p.timezone)}">${clockAt(p.timezone, p.nowMs ?? 0)}</time> ${esc((p.timezone.split('/').pop() ?? p.timezone).replaceAll('_', ' '))}</span>` : ''}</footer>`
+    : null
+  const taskbar = taskbar5 ?? `<footer class="taskbar"><div class="start"><input type="checkbox" id="start-toggle" class="start-toggle" aria-label="Open the start menu"><label class="start-btn" for="start-toggle"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Merge 95</label><nav class="menu" aria-label="Pages">${menu}</nav></div><span class="tray">${esc(p.name)}${p.timezone ? ` · <time class="clock" data-tz="${esc(p.timezone)}">${clockAt(p.timezone, p.nowMs ?? 0)}</time> ${esc((p.timezone.split('/').pop() ?? p.timezone).replaceAll('_', ' '))}` : ''}</span></footer>`
   const win = `<div class="window"><div class="title"><span>${esc(p.title)} - ${esc(p.name)}</span><span class="btns" aria-hidden="true"><i></i><i></i><i></i></span></div>
 <main>
 ${p.body}
@@ -193,7 +202,7 @@ ${p.head ? `${p.head}
 ` : ''}</head>
 <body${p.night ? ' class="night"' : ''}>
 <div class="shell">
-<nav class="icons" aria-label="Desktop">${icons}</nav>
+${m5 ? `<nav class="icons m5" aria-label="Desktop">${m5.icons}</nav>` : `<nav class="icons" aria-label="Desktop">${icons}</nav>`}
 ${p.shell === 'bare' ? `<main class="bare">\n${p.body}\n</main>` : win}
 </div>
 ${taskbar}
@@ -310,12 +319,14 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   const owner = ownerNameOf(forkling)
   const quest = v5On(world) ? loadQuest({ world, forkling, goals, projects: projects.map((p) => p.project), nowMs: buildMs }) : null
   const nav: [string, string][] = [...NAV, ...(galleryTiles.length > 0 ? [['Gallery', 'gallery/'] as [string, string]] : []), ...(projects.length > 0 ? [['Projects', 'projects/'] as [string, string]] : []), ...(quest && quest.proposals.length + quest.unreadable.length > 0 ? [['Proposals', 'proposals/'] as [string, string]] : []), ...(places.length > 0 ? [['Places', 'places/'] as [string, string]] : []), ...(requests.length + wishes.length + selfRequests.length > 0 ? [['Requests', 'requests/'] as [string, string]] : []), ...(trails.length > 0 ? [['Trails', 'trails/'] as [string, string]] : []), ...(hasAbout(mergeAbout) ? [['About', 'about/'] as [string, string]] : []), ...(hasPage(mergePage) ? [['Page', 'page/'] as [string, string]] : []), ...(archived.length > 0 ? [['Archive', 'archive/'] as [string, string]] : []), ...(hasV1(v1) ? [[`${name} v1`, 'v1/'] as [string, string]] : [])]
+  // The v5 menu: an entry only for a page this build writes.
+  const menu = quest ? menu5({ quest: true, proposals: quest.proposals.length + quest.unreadable.length > 0, about: hasAbout(mergeAbout), page: hasPage(mergePage), v1: hasV1(v1), archive: archived.length > 0 }) : undefined
   const extraFiles = new Map<string, string | Buffer>()
   const counterCode = validCounterCode(opts.counterCode)
   const counterTag = counterScript(counterCode)
   const ogImages = new Map<string, string>()
   const sharable = (rel: string) => rel.startsWith('workshop/') && rel.endsWith('.html') && !rel.endsWith('/index.html') || /^projects\/[^/]+\/index\.html$/.test(rel)
-  const add = (rel: string, input: Omit<PageInput, 'name' | 'root' | 'nav'>) => pages.set(rel, layout({ name, path: rel, counter: counterTag, ogImage: ogImages.get(rel), root: '../'.repeat(rel.split('/').length - 1), nav, night: forkling.asleep, timezone: forkling.timezone, nowMs: buildMs, baseUrl: opts.baseUrl, ...input, ...(ogImages.has(rel) && sharable(rel) ? { body: `${input.body}\n${shareRow({ root: '../'.repeat(rel.split('/').length - 1), title: input.title, save: ogImages.get(rel)! })}` } : {}) }))
+  const add = (rel: string, input: Omit<PageInput, 'name' | 'root' | 'nav'>) => pages.set(rel, layout({ name, path: rel, counter: counterTag, ogImage: ogImages.get(rel), root: '../'.repeat(rel.split('/').length - 1), nav, ...(menu ? { menu5: menu, css: 'v5.css' } : {}), night: forkling.asleep, timezone: forkling.timezone, nowMs: buildMs, baseUrl: opts.baseUrl, ...input, ...(ogImages.has(rel) && sharable(rel) ? { body: `${input.body}\n${shareRow({ root: '../'.repeat(rel.split('/').length - 1), title: input.title, save: ogImages.get(rel)! })}` } : {}) }))
 
   const works = loadWorks(world)
   // Home (step 7): the front page, a desktop of its own. What used to sit here (the plan with its reasons, what it wants) moved to /under-the-hood/.
@@ -365,7 +376,9 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   ]
   const mailbox0 = endpoint0 && siteKey0 ? { endpoint: endpoint0, siteKey: siteKey0 } : null
   if (quest) {
-    // What exists in this build is what is linked: the ledger and the quest page come in later slices (docs/spec/v5/lanes/D.md).
+    // What exists in this build is what is linked. The pages the menu of eight does not name stay, and are linked from the front page.
+    const named = new Set(['index.html', 'under-the-hood/', ...menu!.map((e) => e.path)])
+    const more = nav.filter(([, path]) => !named.has(path))
     const ids = new Set(quest.proposals.map((p) => p.proposal.id))
     const newest = journal[0]
     const day = quest.summary.day
@@ -393,7 +406,8 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
         who,
         picture: frontPicture(),
         tipUrl: forkling.tipUrl ?? null,
-        links: { ledger: null, quest: null, proposals: ids.size > 0 ? 'proposals/' : null, proposal: (id) => (ids.has(id) ? `proposals/${id}/` : null), logbook: 'journal/', entry: (date) => `journal/${date}.html`, about: hasAbout(mergeAbout) ? 'about/' : 'why/' },
+        links: { ledger: 'quest/ledger/', quest: 'quest/', proposals: ids.size > 0 ? 'proposals/' : null, proposal: (id) => (ids.has(id) ? `proposals/${id}/` : null), logbook: 'journal/', entry: (date) => `journal/${date}.html`, about: hasAbout(mergeAbout) ? 'about/' : 'why/' },
+        more,
         notes: loadNotes(world),
         mailbox: mailbox0,
         viewerUrl: opts.viewer === false ? null : 'world/',
@@ -403,6 +417,8 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
       }),
     })
     renderProposals({ proposals: quest.proposals, unreadable: quest.unreadable, summary: quest.summary, name, owner, timezone: tz, dayOne: forkling.dayOne, add })
+    renderQuest({ quest, projects, name, owner, timezone: tz, dayOne: forkling.dayOne, tipUrl: forkling.tipUrl ?? null, nowMs: buildMs, add })
+    for (const key of MENU5_KEYS) extraFiles.set(`icons5/${key}.svg`, icon5Svg(key))
     extraFiles.set('v5.css', STYLE_V5)
     extraFiles.set('front5.js', FRONT_SCRIPT_V5)
     // Decided 15.13: the quest numbers at the site's root, for the 3D world when the server does not answer.

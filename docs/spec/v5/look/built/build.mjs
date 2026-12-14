@@ -4,13 +4,14 @@
 // browser at 390 px (2x) and 1280 px, and writes the PNGs beside itself. Nothing is drawn by hand: what is in a picture is what
 // `pnpm --filter @forkling/site build` writes for that world. It fails if a phone page is wider than 390 px.
 // No network: the server's now.json is answered from the sample's own now.json, and every other request off the disk is refused.
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+// The browser's clock stands at the sample's clock, so the taskbar and "Live from the server" say the same time as the page.
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { buildSite } from '../../../../../apps/site/src/build.ts'
-import { ProposalCheck } from '../../../../../packages/schema/src/index.ts'
+import { BudgetLedger, ProposalCheck } from '../../../../../packages/schema/src/index.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '../../../../..')
@@ -24,7 +25,7 @@ function site(name, change) {
   const out = mkdtempSync(join(tmpdir(), `built-${name}-site-`))
   const clock = JSON.parse(readFileSync(join(samples, name, 'sample.json'), 'utf8')).clock
   buildSite(world, out, { now: new Date(clock), gitLog: () => '', viewer: true, mindUrl: MIND, turnstileSiteKey: '1x00000000000000000000AA' })
-  return { out, now: readFileSync(join(samples, name, 'now.json'), 'utf8') }
+  return { out, now: readFileSync(join(samples, name, 'now.json'), 'utf8'), clock }
 }
 
 // A check with things left out and a waiting proposal with a long title: the two cases Roman asked to see (changes 3 and 7).
@@ -38,6 +39,19 @@ function longTitle(world) {
   writeFileSync(file, readFileSync(file, 'utf8').replace('title: "Sell tiny printable puzzles"', 'title: "Sell tiny printable puzzle sheets in a small shop every week"'))
 }
 
+// No sample has a budget file (the server writes it while it runs), so the ledger's cost window is shown with one in the engine's shape.
+function budget(world) {
+  mkdirSync(join(world, 'brain'), { recursive: true })
+  writeFileSync(join(world, 'brain/budget.json'), JSON.stringify(BudgetLedger.parse({ month: '2026-12', serverUsd: 8, capUsd: 15, spentUsd: 6.12 }), null, 2))
+}
+// The menu of eight needs Merge's own page about itself and a past life; no sample has either.
+function eight(world) {
+  mkdirSync(join(world, 'self'), { recursive: true })
+  writeFileSync(join(world, 'self/about.md'), '# About me\n\nI am Merge. I am an AI, and I am trying to pay my own rent.\n')
+  mkdirSync(join(world, 'archive/v1/journal'), { recursive: true })
+  writeFileSync(join(world, 'archive/v1/journal/2026-11-02.md'), '# An old day\n\nI watched the rock.\n')
+}
+
 const pages = [
   ['front-day1', site('day-1'), 'index.html'],
   ['front-day7', site('day-7'), 'index.html'],
@@ -46,6 +60,17 @@ const pages = [
   ['proposal-day20', site('day-20'), 'proposals/pocket-jam-entry/index.html'],
   ['proposal-day20-leftout', site('day-20', leftOut), 'proposals/tiny-prints/index.html'],
   ['proposal-day20-sentback', site('day-20'), 'proposals/pattern-mugs/index.html'],
+  ['quest-day1', site('day-1'), 'quest/index.html'],
+  ['quest-day7', site('day-7'), 'quest/index.html'],
+  ['quest-day20', site('day-20'), 'quest/index.html'],
+  ['ways-day20', site('day-20'), 'quest/ways/index.html'],
+  ['hints-day20', site('day-20'), 'quest/hints/index.html'],
+  ['ledger-day1', site('day-1'), 'quest/ledger/index.html'],
+  ['ledger-day20', site('day-20'), 'quest/ledger/index.html'],
+  ['ledger-day20-budget', site('day-20', budget), 'quest/ledger/index.html'],
+  // The start menu, opened: the picture is one screen, not the whole page.
+  ['menu-open-day20', site('day-20'), 'index.html', 'menu'],
+  ['menu-open-day20-eight', site('day-20', eight), 'index.html', 'menu'],
 ]
 
 const { chromium } = createRequire(join(root, 'apps/site/package.json'))('playwright')
@@ -60,7 +85,7 @@ for (const options of [{}, { channel: 'chrome' }, { channel: 'msedge' }]) {
 }
 if (!browser) throw new Error('no Chromium, Chrome or Edge could be started')
 let failed = false
-for (const [name, { out, now }, rel] of pages) {
+for (const [name, { out, now, clock }, rel, mode] of pages) {
   for (const [label, width, height, scale] of [['phone', 390, 844, 2], ['laptop', 1280, 800, 1]]) {
     const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, reducedMotion: 'reduce' })
     await context.route('**/*', (route) => {
@@ -70,6 +95,7 @@ for (const [name, { out, now }, rel] of pages) {
       return route.abort()
     })
     const page = await context.newPage()
+    await page.clock.setFixedTime(new Date(clock))
     await page.goto(pathToFileURL(join(out, rel)).href)
     await page.evaluate(() => document.fonts.ready)
     await page.waitForTimeout(400)
@@ -79,8 +105,12 @@ for (const [name, { out, now }, rel] of pages) {
       failed = true
     }
     // The taskbar is fixed to the bottom of the window: the window is made as tall as the page, so the picture shows it once, at the end.
-    const tall = await page.evaluate(() => document.documentElement.scrollHeight)
-    await page.setViewportSize({ width, height: Math.max(height, tall) })
+    if (mode === 'menu') {
+      await page.locator('.start-btn').click()
+    } else {
+      const tall = await page.evaluate(() => document.documentElement.scrollHeight)
+      await page.setViewportSize({ width, height: Math.max(height, tall) })
+    }
     await page.waitForTimeout(100)
     await page.screenshot({ path: join(here, `${name}-${label}.png`) })
     await context.close()

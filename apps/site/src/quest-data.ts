@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Credits, MindConfig, parseProposal, ProposalCheck, ProposalId, questSummary, RENT_USD, type Credit, type Goals, type Proposal, type QuestSummary } from '@forkling/schema'
+import type { z } from 'zod'
+import { BudgetLedger, Credits, Hints, MindConfig, parseProposal, Powers, ProposalCheck, ProposalId, questSummary, RENT_USD, WaysMap, type Credit, type Goals, type Proposal, type QuestSummary } from '@forkling/schema'
 
 /**
  * What the v5 pages read from a world repo (spec v5 7, decided 10): the switch, the money, the proposals and their checks. Files only: no
@@ -23,6 +24,23 @@ export interface SiteProposal {
   check: ProposalCheck | null
 }
 
+/**
+ * One file of the world as the pages need it: what it holds, or that it is not there, or that it is there and does not read. The three
+ * are never mixed up: a page says "not written yet" only for a file that is missing, and never shows a broken file as an empty one.
+ */
+export type FileRead<T> = { state: 'ok'; data: T } | { state: 'missing' } | { state: 'unreadable' }
+
+export function readFile<T>(world: string, rel: string, schema: z.ZodType<T>): FileRead<T> {
+  const file = join(world, rel)
+  if (!existsSync(file)) return { state: 'missing' }
+  try {
+    const parsed = schema.safeParse(JSON.parse(readFileSync(file, 'utf8')))
+    return parsed.success ? { state: 'ok', data: parsed.data } : { state: 'unreadable' }
+  } catch {
+    return { state: 'unreadable' }
+  }
+}
+
 export interface QuestData {
   /** The quest numbers, from the one function the server and the viewer also use (decided 10.1). */
   summary: QuestSummary
@@ -34,15 +52,16 @@ export interface QuestData {
   proposals: SiteProposal[]
   /** Proposal files that do not read (their names). They are never shown as a proposal and never counted. */
   unreadable: string[]
-}
-
-function readCredits(world: string): Credit[] | null {
-  try {
-    const parsed = Credits.safeParse(JSON.parse(readFileSync(join(world, 'brain/credits.json'), 'utf8')))
-    return parsed.success ? parsed.data.credits : null
-  } catch {
-    return null
-  }
+  /** `brain/credits.json`: every credit, for the ledger page. */
+  credits: FileRead<Credit[]>
+  /** `brain/budget.json`: what the month cost so far and the cap. */
+  budget: FileRead<BudgetLedger>
+  /** `quest/ways.json`: the map of ways. */
+  ways: FileRead<WaysMap>
+  /** `mind/hints.json`: the owner's hints and the answers. */
+  hints: FileRead<Hints>
+  /** `mind/powers.json`: the granted adapters. */
+  powers: FileRead<Powers>
 }
 
 function readCheck(world: string, id: string): ProposalCheck | null {
@@ -76,8 +95,20 @@ export function loadProposals(world: string): { proposals: SiteProposal[]; unrea
 }
 
 export function loadQuest(i: { world: string; forkling: { dayOne?: string | undefined; timezone: string }; goals: Pick<Goals, 'today' | 'now'>; projects: readonly { id: string; proposal?: string | null | undefined }[]; nowMs: number }): QuestData {
-  const credits = readCredits(i.world)
+  const file = readFile(i.world, 'brain/credits.json', Credits)
+  const credits: FileRead<Credit[]> = file.state === 'ok' ? { state: 'ok', data: file.data.credits } : file
   const { proposals, unreadable } = loadProposals(i.world)
-  const summary = questSummary({ forkling: i.forkling, credits: credits ?? [], proposals: proposals.map((p) => p.proposal), projects: i.projects, goals: i.goals }, { ms: i.nowMs })
-  return { summary, rentUsd: RENT_USD, moneyKnown: credits !== null, proposals, unreadable }
+  const summary = questSummary({ forkling: i.forkling, credits: credits.state === 'ok' ? credits.data : [], proposals: proposals.map((p) => p.proposal), projects: i.projects, goals: i.goals }, { ms: i.nowMs })
+  return {
+    summary,
+    rentUsd: RENT_USD,
+    moneyKnown: credits.state === 'ok',
+    proposals,
+    unreadable,
+    credits,
+    budget: readFile(i.world, 'brain/budget.json', BudgetLedger),
+    ways: readFile(i.world, 'quest/ways.json', WaysMap),
+    hints: readFile(i.world, 'mind/hints.json', Hints),
+    powers: readFile(i.world, 'mind/powers.json', Powers),
+  }
 }

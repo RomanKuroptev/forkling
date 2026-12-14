@@ -55,6 +55,9 @@ export function whoLines(i: { name: string; owner: string; rentUsd: number; day:
   ]
 }
 
+/** Before the links to the pages the menu does not name. */
+export const moreLine = (name: string): string => `More of ${name}'s pages:`
+
 export interface LogbookEntry {
   date: string
   /** The entry's own heading ("Day 19"), or its date when it has none. */
@@ -107,6 +110,8 @@ export interface FrontV5Input {
   tipUrl: string | null
   /** The pages that exist in this build. A link is drawn only to a page that is written, so nothing here is a dead link. */
   links: { ledger: string | null; quest: string | null; proposals: string | null; proposal: (id: string) => string | null; logbook: string; entry: (date: string) => string; about: string }
+  /** The pages of this build that the menu of eight does not name (decided 10.7: they stay, and are linked from here), as label and address. */
+  more?: readonly (readonly [string, string])[]
   notes: readonly Note[]
   mailbox: { endpoint: string; siteKey: string } | null
   viewerUrl: string | null
@@ -124,8 +129,19 @@ function meter(earned: number, rent: number): string {
   return `<div class="q-meter" role="img" aria-label="${esc(`${usd(earned)} of ${usd(rent)}`)}"><span class="q-fill" style="width:${pct(under)}"></span>${over > 0 ? `<span class="q-extra" style="left:${pct(under)};width:${pct(over)}"></span><i class="q-mark" style="left:${pct(under)}"></i>` : ''}</div>`
 }
 
+/** What the rent window reads: the quest numbers, and the pages that exist in this build (a link is drawn only to a page that is written). */
+export interface RentInput {
+  name: string
+  owner: string
+  quest: QuestSummary
+  rentUsd: number
+  moneyKnown: boolean
+  tipUrl: string | null
+  links: { ledger: string | null; proposal: (id: string) => string | null }
+}
+
 /** "Trying now" (decided 10.4): the running trials, else what waits for the owner, else the plain line, else scouting. */
-function trying(i: FrontV5Input): string {
+function trying(i: RentInput): string {
   const q = i.quest
   const linked = (id: string, title: string) => {
     const href = i.links.proposal(id)
@@ -136,14 +152,17 @@ function trying(i: FrontV5Input): string {
   return `<strong>${esc(q.trying)}</strong>`
 }
 
-export function frontBodyV5(i: FrontV5Input): string {
+/**
+ * rent.exe: the day, what was earned this month of the rent, the line under the bar and what it is trying now. One component for the
+ * front page and `/quest/`, so the two can never say different numbers. `extra` is what a page adds under it (already HTML).
+ */
+export function rentWindow(i: RentInput, extra = ''): string {
   const { name, owner, quest: q } = i
   const host = (u: string) => u.replace(/^https:\/\//, '').replace(/\/$/, '')
-
   const money = i.moneyKnown
     ? `<p class="q-amount"><strong>${usd(q.earnedUsd)}</strong> <span>of ${usd(i.rentUsd)} earned this month</span></p>${meter(q.earnedUsd, i.rentUsd)}`
     : `<p class="q-amount q-unknown"><strong>$?</strong> <span>of ${usd(i.rentUsd)} earned this month</span></p>`
-  const rent = win(
+  return win(
     'rent',
     'rent.exe',
     [
@@ -151,6 +170,7 @@ export function frontBodyV5(i: FrontV5Input): string {
       q.day === null ? `<p class="quiet">${esc(DAY_UNKNOWN)}</p>` : '',
       `<p class="q-rest">${esc(i.moneyKnown ? rentLine(q, i.rentUsd, owner) : MONEY_UNKNOWN)}</p>`,
       `<p class="q-try">Trying now: ${trying(i)}</p>`,
+      extra,
       i.links.ledger ? `<p class="quiet"><a href="${esc(i.links.ledger)}">The whole ledger</a></p>` : '',
       i.tipUrl ? `<p class="q-tip">Want to help? <a class="btn" href="${esc(i.tipUrl)}" rel="noopener noreferrer">TIP ${esc(name.toUpperCase())}</a> <span class="quiet">${esc(host(i.tipUrl))}</span></p>` : '',
     ]
@@ -158,6 +178,11 @@ export function frontBodyV5(i: FrontV5Input): string {
       .join('\n'),
     'q-rent q-big',
   )
+}
+
+export function frontBodyV5(i: FrontV5Input): string {
+  const { name, owner, quest: q } = i
+  const rent = rentWindow(i)
 
   const still = i.asleep
     ? `<div class="still asleep" role="img" aria-label="${esc(name)} is asleep: no signal"><span class="badge" id="live-badge">ASLEEP</span><span class="zface" aria-hidden="true"></span><strong class="nosig">NO SIGNAL</strong><span class="nosig-sub">${esc(name)} is asleep. zzz</span></div>`
@@ -229,6 +254,7 @@ export function frontBodyV5(i: FrontV5Input): string {
     '</div>',
     i.asleep ? sleepDialog(i) : '',
     '<p class="foot"><a href="under-the-hood/">Under the hood: the budget, the points and the numbers</a></p>',
+    i.more && i.more.length > 0 ? `<p class="foot q-more">${esc(moreLine(name))} ${i.more.map(([label, href]) => `<a href="${esc(href)}">${esc(label)}</a>`).join(' ')}</p>` : '',
     '<script src="front5.js" defer></script>',
   ]
     .filter(Boolean)
@@ -245,10 +271,44 @@ const V4_LINE = `    if (asleep || !now.step) {
 const V5_LINE = `    var plain = document.getElementById('live-plain')
     if (plain) plain.textContent = asleep ? 'asleep' : !now.step ? 'resting' : (typeof now.plain === 'string' && now.plain ? now.plain : '${PLAIN_MISSING}')
 `
-if (!FRONT_SCRIPT.includes(V4_LINE)) throw new Error('front.js changed: front5.js is made from it and no longer finds the line it replaces')
+/** What `front.js` says about the server's time: the characters of the ISO time, called UTC whatever its offset is. */
+const V4_STATUS = `    status.textContent = 'Live from the server' + (now.updatedAt ? ', updated ' + String(now.updatedAt).slice(11, 16) + ' UTC' : '') + '.'
+`
 
 /**
- * `front5.js`: `front.js` with one change. The live line is the plain line of the step in progress from the server's `now.json` (spec v5
- * 6.2), or "busy" when the step has none: never the raw step. The asleep window, the badge, the thought and the fallback are the same.
+ * THE ONE HELPER for a time of the server's on a v5 page: `HH:MM` of an ISO time in an IANA time zone, or '' when either does not read.
+ * It is browser code (plain ES5, as the rest of `front5.js`), kept as text so the page and its test run the same lines.
+ */
+export const CLOCK_IN_SOURCE = `function clockIn(iso, tz) {
+    try {
+      var at = new Date(iso)
+      if (!iso || isNaN(at.getTime())) return ''
+      return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at)
+    } catch (e) {
+      return ''
+    }
+  }`
+
+/**
+ * The status line under the live window, as text: "Live from the server, updated 14:00 Stockholm." The time is in the forkling's own
+ * time zone and named by its city, the same way as the clock in the taskbar. Also browser code kept as text.
+ */
+export const LIVE_STATUS_SOURCE = `function liveStatus(updatedAt, tz, city) {
+    var t = clockIn(updatedAt, tz)
+    return 'Live from the server' + (t ? ', updated ' + t + (city ? ' ' + city : '') : '') + '.'
+  }`
+
+const V5_STATUS = `    status.textContent = liveStatus(now.updatedAt, box.getAttribute('data-tz'), box.getAttribute('data-city'))
+`
+const V4_SHOW = `  function show(now) {
+`
+for (const line of [V4_LINE, V4_STATUS, V4_SHOW]) if (!FRONT_SCRIPT.includes(line)) throw new Error('front.js changed: front5.js is made from it and no longer finds a line it replaces')
+
+/**
+ * `front5.js`: `front.js` with two changes. The live line is the plain line of the step in progress from the server's `now.json` (spec v5
+ * 6.2), or "busy" when the step has none: never the raw step. And the time the server last answered is said in the forkling's time zone
+ * ("updated 14:00 Stockholm"), not as UTC. The asleep window, the badge, the thought and the fallback are the same.
  */
 export const FRONT_SCRIPT_V5 = FRONT_SCRIPT.replace(V4_LINE, V5_LINE)
+  .replace(V4_STATUS, V5_STATUS)
+  .replace(V4_SHOW, `  ${CLOCK_IN_SOURCE}\n  ${LIVE_STATUS_SOURCE}\n${V4_SHOW}`)

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { Credits, Forkling, Goals, MindConfig, parseProposal, ProposalCheck, QuestSummary, RENT_USD, type Credit } from '@forkling/schema'
 import { sampleNow, sampleWorldDir, SAMPLE_WORLDS } from '../../../test/fixtures/v5/samples.ts'
 import { FRONT_SCRIPT } from '../src/front.ts'
-import { DAY_UNKNOWN, frontBodyV5, frontPicture, FRONT_SCRIPT_V5, headline, LOGBOOK_EMPTY, logbookEntry, MONEY_UNKNOWN, rentLine, whoLines, type FrontV5Input } from '../src/front5.ts'
+import { CLOCK_IN_SOURCE, DAY_UNKNOWN, frontBodyV5, frontPicture, FRONT_SCRIPT_V5, headline, LIVE_STATUS_SOURCE, LOGBOOK_EMPTY, logbookEntry, MONEY_UNKNOWN, rentLine, whoLines, type FrontV5Input } from '../src/front5.ts'
 import { copyOfSample, page, put, readJsonFile, renderAt, windowOf } from './v5-helpers.ts'
 
 /**
@@ -90,7 +90,7 @@ describe('the v5 front page: day 7', () => {
     const strip = windowOf(html, 'proposals')
     expect(strip).toContain('<li><span class="stamp s-wait">WAITING FOR ROMAN</span><span class="q-ptitle"><a href="proposals/tiny-prints/">Sell tiny printable puzzles</a></span></li>')
     expect(strip).toContain('<span class="stamp s-trial">ON TRIAL</span>')
-    expect(strip).toContain('<a href="proposals/">All 2 proposals</a>')
+    expect(strip).toContain('<a href="quest/">All 2 proposals, the trials and the rent</a>')
   })
   it('no "who is Merge?" window after the first day', () => {
     expect(html).not.toContain('id="who"')
@@ -314,6 +314,8 @@ describe('the picture in the forkling’s window', () => {
     expect(windowOf(none, 'rent')).not.toContain('<a href')
     const both = frontBodyV5(input({ proposals: [{ id: 'a', title: 'A', state: 'checked' }], proposalCount: 1, links: { ledger: 'ledger/', quest: 'quest/', proposals: 'proposals/', proposal: (id) => `proposals/${id}/`, logbook: 'journal/', entry: (d) => `journal/${d}.html`, about: 'about/' } }))
     expect(both).toContain('<a href="ledger/">The whole ledger</a>')
+    expect(none).not.toContain('q-more')
+    expect(frontBodyV5(input({ more: [['Why? <b>', 'why/']] }))).toContain('<p class="foot q-more">More of Merge&#39;s pages: <a href="why/">Why? &lt;b&gt;</a></p>')
     expect(both).toContain('<a href="quest/">The proposal, the trials and the rent</a>')
   })
 })
@@ -328,6 +330,47 @@ describe('front5.js', () => {
     expect(FRONT_SCRIPT_V5).toContain('textContent')
     expect(FRONT_SCRIPT_V5).not.toContain('innerHTML')
     expect(() => new Function(FRONT_SCRIPT_V5)).not.toThrow()
+  })
+})
+
+describe('the time the server last answered is said in the forkling’s time zone, as the taskbar clock is', () => {
+  // The same lines the page runs: the two helpers are text, built here into functions.
+  const helpers = new Function(`${CLOCK_IN_SOURCE}\n${LIVE_STATUS_SOURCE}\nreturn { clockIn: clockIn, liveStatus: liveStatus }`)() as { clockIn: (iso: unknown, tz: string) => string; liveStatus: (iso: unknown, tz: string, city: string | null) => string }
+  const TZ = 'Europe/Stockholm'
+  /** The taskbar's clock, as `render.ts` writes it at build time. */
+  const taskbar = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso))
+
+  it('"updated 14:00 Stockholm", whatever offset the server wrote the time with', () => {
+    expect(helpers.liveStatus('2026-12-10T14:00:00+01:00', TZ, 'Stockholm')).toBe('Live from the server, updated 14:00 Stockholm.')
+    expect(helpers.liveStatus('2026-12-10T13:00:00.000Z', TZ, 'Stockholm')).toBe('Live from the server, updated 14:00 Stockholm.')
+    expect(helpers.liveStatus('2026-12-10T08:00:00-05:00', TZ, 'Stockholm')).toBe('Live from the server, updated 14:00 Stockholm.')
+  })
+  it('across the change to summer time and back', () => {
+    // 29 March 2026: 02:00 becomes 03:00 in Stockholm. 25 October 2026: 03:00 becomes 02:00.
+    expect(helpers.clockIn('2026-03-29T00:59:00Z', TZ)).toBe('01:59')
+    expect(helpers.clockIn('2026-03-29T01:00:00Z', TZ)).toBe('03:00')
+    expect(helpers.clockIn('2026-07-01T12:00:00Z', TZ)).toBe('14:00')
+    expect(helpers.clockIn('2026-10-25T00:59:00Z', TZ)).toBe('02:59')
+    expect(helpers.clockIn('2026-10-25T01:00:00Z', TZ)).toBe('02:00')
+    expect(helpers.clockIn('2026-12-31T23:30:00Z', TZ)).toBe('00:30')
+    for (const iso of ['2026-03-29T00:59:00Z', '2026-03-29T01:00:00Z', '2026-07-01T12:00:00Z', '2026-10-25T00:59:00Z', '2026-10-25T01:00:00Z']) expect(helpers.clockIn(iso, TZ)).toBe(taskbar(iso))
+  })
+  it('a time that does not read, or none: no time is said', () => {
+    for (const bad of [undefined, null, '', 'soon', 42n]) expect(helpers.liveStatus(bad, TZ, 'Stockholm')).toBe('Live from the server.')
+    expect(helpers.liveStatus('2026-12-10T13:00:00Z', 'Nowhere/Land', 'Land')).toBe('Live from the server.')
+    expect(helpers.liveStatus('2026-12-10T13:00:00Z', TZ, null)).toBe('Live from the server, updated 14:00.')
+  })
+  it('front5.js uses them, and never calls the server’s time UTC', () => {
+    expect(FRONT_SCRIPT).toContain("' UTC'")
+    expect(FRONT_SCRIPT_V5).not.toContain('UTC')
+    expect(FRONT_SCRIPT_V5).not.toContain('slice(11, 16)')
+    expect(FRONT_SCRIPT_V5).toContain(CLOCK_IN_SOURCE)
+    expect(FRONT_SCRIPT_V5).toContain("status.textContent = liveStatus(now.updatedAt, box.getAttribute('data-tz'), box.getAttribute('data-city'))")
+  })
+  it('the live window carries the zone and its city', () => {
+    const html = page(renderAt(copyOfSample('day-20'), 'day-20'), 'index.html')
+    expect(windowOf(html, 'live')).toContain('data-tz="Europe/Stockholm"')
+    expect(windowOf(html, 'live')).toContain('data-city="Stockholm"')
   })
 })
 

@@ -1,3 +1,5 @@
+import { MENU5_KEYS } from './menu5.ts'
+
 /**
  * `v5.css`: what the v5 pages add to the site's one stylesheet (the front page with the rent, and the proposal pages). It is a file of
  * its own, linked only from a v5 page of a world with `v5.on`, so `style.css` and every page of a v4 world stay byte for byte as they were.
@@ -79,6 +81,49 @@ export const STYLE_V5 = `/* The v5 front page: two big windows (the rent, the lo
 .q-sr, .q-data { margin: 4px 0; padding: 4px 10px; background: #f3ecff; border: 0; border-left: 6px solid var(--purple); font-size: 24px; line-height: 1.15; }
 .q-data { background: #fff7e6; border-left-color: var(--peach); }
 .q-srwho { color: var(--purple); }
+/* The quest pages: trials, the map of ways, hints, the ledger. */
+.q-trial { display: grid; gap: 4px; padding: 4px 0 10px; }
+.q-trial + .q-trial { border-top: 2px solid var(--ink); padding-top: 10px; }
+.q-trial .stamp { justify-self: start; }
+.q-trial p { margin: 0; }
+.q-trial .actions { margin-top: 6px; }
+.q-ttl { font-size: 28px; line-height: 1.1; }
+.q-kv a { color: var(--purple); }
+.q-wh { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 4px 10px; }
+.q-wh p { flex: 1 1 12em; min-width: 0; margin: 0; }
+.chip { flex: none; display: inline-block; padding: 0 8px; border: 2px solid var(--ink); background: var(--white); }
+.chip.on { background: var(--green); }
+.chip.off { background: #d9d3e8; color: var(--quiet); }
+.q-ai .mark { margin-right: 4px; }
+.q-who { margin: 6px 0 0; font-size: 22px; }
+.q-answer { color: var(--purple); }
+.q-amt { flex: none; min-width: 4.5em; font: 13px/1.4 var(--pixel); color: #0a8a43; }
+.q-ledger .q-amount { margin-bottom: 4px; }
+.q-ledger .q-props { margin: 8px 0; }
+.q-notyet p { margin: 0 0 4px; }
+.q-strip .q-props { margin: 6px 0; }
+code { overflow-wrap: anywhere; }
+.q-more { margin-top: 10px; color: var(--white); text-shadow: 2px 2px 0 var(--deep); }
+.q-more a { margin: 0 6px; white-space: nowrap; }
+/* The v5 menu (decided 10.7): eight icons in one column on a laptop, and the start menu of the mockup on any screen. */
+.m5-ic { display: block; flex: none; width: 40px; height: 40px; background: center / contain no-repeat; image-rendering: pixelated; }
+${MENU5_KEYS.map((k) => `.m5-${k} { background-image: url('icons5/${k}.svg'); }`).join('\n')}
+.icons.m5 .icon { padding: 6px 2px; font-size: 22px; }
+.icons.m5 .m5-ic { filter: drop-shadow(2px 2px 0 var(--ink)); }
+.icons.m5 .icon[aria-current] { background: rgb(140 30 255 / 55%); outline: 2px dotted var(--white); outline-offset: 0; }
+.menu.m5 { padding: 0; min-width: 0; width: min(260px, calc(100vw - 16px)); border: 2px solid; border-color: var(--white) #5a1a7a #5a1a7a var(--white); box-shadow: 4px 4px 0 rgb(26 11 59 / 55%); }
+.m5-bar { display: block; padding: 8px; color: var(--white); font: 10px/1.4 var(--pixel); font-weight: 400; background: linear-gradient(0deg, var(--purple), var(--hot)); }
+.menu.m5 a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 12px; font-size: 25px; line-height: 1.1; border-top: 2px dotted #c9a5d8; }
+.menu.m5 a:first-of-type { border-top: 0; }
+.menu.m5 .m5-ic { width: 28px; height: 28px; }
+.taskbar.m5 { gap: 6px; padding: 0 4px; }
+.taskbar.m5 .start-btn { color: var(--white); text-shadow: 1px 1px 0 #3a0a5e; background: linear-gradient(90deg, #ff6ad5, var(--cyan)); }
+.m5-page, .taskbar.m5 .tray { font-size: 19px; line-height: 1.2; padding: 3px 10px; color: var(--ink); white-space: nowrap; border: 2px solid; border-color: #5a1a7a var(--white) var(--white) #5a1a7a; }
+.m5-page { min-width: 0; overflow: hidden; text-overflow: ellipsis; background: #ffe9f8; }
+.taskbar.m5 .tray { flex: none; }
+@media (min-width: 900px) {
+  .icons.m5, .shell:has(> .bare) .icons.m5 { display: flex; flex-direction: column; gap: 8px; width: 96px; }
+}
 @media (min-width: 900px) {
   .q-headline { font-size: 19px; }
   .q-amount strong { font-size: 28px; }

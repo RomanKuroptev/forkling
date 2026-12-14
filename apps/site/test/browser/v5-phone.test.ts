@@ -3,8 +3,9 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import type { Browser, Page } from 'playwright'
+import { BudgetLedger } from '@forkling/schema'
 import { sampleClock, type SampleWorld } from '../../../../test/fixtures/v5/samples.ts'
 import { buildSite } from '../../src/build.ts'
 import { copyOfSample, put, readJsonFile } from '../v5-helpers.ts'
@@ -12,7 +13,11 @@ import { copyOfSample, put, readJsonFile } from '../v5-helpers.ts'
 /**
  * The v5 pages in a real browser (decided 14: no page is wider than a 390-pixel screen; Roman's change 3 of 14 December 2026: a long
  * stamp such as WAITING FOR ROMAN never sits on the title beside it). The bundled Chromium first, then Chrome or Edge.
- * `FORKLING_BROWSER=0` skips these; `FORKLING_BROWSER=1` makes a missing browser a failure. No network: only files are loaded.
+ * No network: only files are loaded, and the server's `now.json` is answered by the test where a test needs it.
+ *
+ * A browser that is missing never passes for a check that ran. `FORKLING_BROWSER=1` (the `browser` job of CI, which installs Chromium)
+ * makes a missing browser a failure of this file. Without it, on a machine with no browser, every test here is reported as SKIPPED.
+ * `FORKLING_BROWSER=0` skips them on purpose.
  */
 async function launch(): Promise<Browser | null> {
   if (process.env.FORKLING_BROWSER === '0') return null
@@ -45,17 +50,20 @@ const longCase = (owner?: string) =>
     if (owner) put(world, 'forkling.json', { ...readJsonFile(world, 'forkling.json'), ownerName: owner })
   })
 
-let browser: Browser | null = null
-beforeAll(async () => {
-  browser = await launch()
-}, 60_000)
+const browser: Browser | null = await launch()
 afterAll(async () => {
   await browser?.close()
 })
+const MIND = 'https://merge-mind.example.org'
 
-async function open(out: string, rel: string, width: number): Promise<Page> {
-  const context = await browser!.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' })
-  await context.route('**/*', (route) => (route.request().url().startsWith('file:') ? route.continue() : route.abort()))
+async function open(out: string, rel: string, width: number, o: { height?: number; now?: unknown } = {}): Promise<Page> {
+  const context = await browser!.newContext({ viewport: { width, height: o.height ?? 844 }, reducedMotion: 'reduce' })
+  await context.route('**/*', (route) => {
+    const url = route.request().url()
+    if (url.startsWith('file:')) return route.continue()
+    if (o.now !== undefined && url === `${MIND}/now.json`) return route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(o.now) })
+    return route.abort()
+  })
   const page = await context.newPage()
   await page.goto(pathToFileURL(join(out, rel)).href)
   await page.evaluate(() => document.fonts.ready)
@@ -78,7 +86,10 @@ const overlaps = (page: Page) =>
     return bad
   })
 
-describe('the v5 pages in a browser', () => {
+/** Day 20 with a budget file, so the ledger has every window it can have. */
+const withBudget = () => site('day-20', (world) => put(world, 'brain/budget.json', BudgetLedger.parse({ month: '2026-12', serverUsd: 8, capUsd: 15, spentUsd: 6.12, history: [{ month: '2026-11', spentUsd: 12.4, calls: 900 }] })))
+
+describe.skipIf(!browser)('the v5 pages in a browser', () => {
   const pages: [string, () => string, string][] = [
     ['front, day 1', () => site('day-1'), 'index.html'],
     ['front, day 7', () => site('day-7'), 'index.html'],
@@ -89,9 +100,18 @@ describe('the v5 pages in a browser', () => {
     ['a proposal, long title and owner', () => longCase(LONG_OWNER), 'proposals/tiny-prints/index.html'],
     ['a proposal on trial', () => site('day-20'), 'proposals/pocket-jam-entry/index.html'],
     ['a proposal sent back', () => site('day-20'), 'proposals/pattern-mugs/index.html'],
+    ['the quest, day 1', () => site('day-1'), 'quest/index.html'],
+    ['the quest, day 7', () => site('day-7'), 'quest/index.html'],
+    ['the quest, day 20', () => site('day-20'), 'quest/index.html'],
+    ['the quest, long title and owner', () => longCase(LONG_OWNER), 'quest/index.html'],
+    ['the map of ways', () => site('day-20'), 'quest/ways/index.html'],
+    ['hints and answers', () => site('day-20'), 'quest/hints/index.html'],
+    ['the ledger, day 1', () => site('day-1'), 'quest/ledger/index.html'],
+    ['the ledger, day 20 with a budget', withBudget, 'quest/ledger/index.html'],
+    ['the ledger, long owner', () => longCase(LONG_OWNER), 'quest/ledger/index.html'],
+    ['a v4 kind of page under the v5 menu: the logbook', () => site('day-20'), 'journal/index.html'],
   ]
   it.each(pages)('%s: fits a 390 px screen, and no stamp sits on its title at 390 or 1280 px', async (_, make, rel) => {
-    if (!browser) return
     const out = make()
     for (const width of [390, 1280]) {
       const page = await open(out, rel, width)
@@ -102,7 +122,6 @@ describe('the v5 pages in a browser', () => {
   }, 60_000)
 
   it('the long stamp is really there, and wraps onto its own line on a phone', async () => {
-    if (!browser) return
     const page = await open(longCase(), 'index.html', 390)
     const row = page.locator('.q-props li', { hasText: LONG_TITLE })
     expect(await row.locator('.stamp').textContent()).toBe('WAITING FOR ROMAN')
@@ -113,7 +132,6 @@ describe('the v5 pages in a browser', () => {
   }, 60_000)
 
   it('the rent window and the logbook are the two big windows (change 2)', async () => {
-    if (!browser) return
     const page = await open(site('day-20'), 'index.html', 1280)
     const size = (sel: string) => page.evaluate((s) => parseFloat(getComputedStyle(document.querySelector(s)!).fontSize), sel)
     const top = (sel: string) => page.evaluate((s) => document.querySelector(s)!.getBoundingClientRect().top, sel)
@@ -128,11 +146,87 @@ describe('the v5 pages in a browser', () => {
   }, 60_000)
 
   it('day 1 on a phone is not an empty page: who Merge is fills the screen under the logbook (change 6)', async () => {
-    if (!browser) return
     const page = await open(site('day-1'), 'index.html', 390)
     const who = (await page.locator('#who').boundingBox())!
     expect(who.height).toBeGreaterThan(300)
     expect(await page.locator('#who p').count()).toBe(3)
     await page.context().close()
+  }, 60_000)
+
+  it('the menu on a phone: all eight entries, each with its icon, inside the screen above the taskbar', async () => {
+    const out = site('day-20', (world) => {
+      put(world, 'self/about.md', '# About me\n\nI am Merge.\n')
+      put(world, 'archive/v1/journal/2026-11-02.md', '# An old day\n\nI watched the rock.\n')
+    })
+    // 390 by 667: the shortest phone the menu must fit.
+    const page = await open(out, 'index.html', 390, { height: 667 })
+    expect(await page.locator('.menu.m5').isVisible()).toBe(false)
+    await page.locator('.start-btn').click()
+    const menu = page.locator('.menu.m5')
+    expect(await menu.isVisible()).toBe(true)
+    expect(await menu.locator('a').allTextContents()).toEqual(['World', 'Quest', 'Logbook', 'Proposals', 'Workshop', 'Notes', 'Who am I', 'Past lives'])
+    const box = (await menu.boundingBox())!
+    const bar = (await page.locator('.taskbar').boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(390)
+    expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 6)
+    for (const a of await menu.locator('a').all()) {
+      const row = (await a.boundingBox())!
+      expect(row.height).toBeGreaterThanOrEqual(44)
+      const icon = await a.locator('.m5-ic').evaluate((el) => ({ w: el.getBoundingClientRect().width, image: getComputedStyle(el).backgroundImage }))
+      expect(icon.w).toBe(28)
+      expect(icon.image).toMatch(/icons5\/[a-z]+\.svg/)
+    }
+    // Every icon file is really there: the browser loaded each one.
+    const loaded = await page.evaluate(() => Promise.all(Array.from(document.querySelectorAll('.menu.m5 .m5-ic')).map((el) => new Promise<boolean>((done) => { const img = new Image(); img.onload = () => done(img.naturalWidth > 0); img.onerror = () => done(false); img.src = getComputedStyle(el).backgroundImage.slice(5, -2) }))))
+    expect(loaded).toEqual(Array(8).fill(true))
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    // On a phone the column of icons is not drawn: the menu is the way round.
+    expect(await page.locator('.icons.m5').isVisible()).toBe(false)
+    await page.context().close()
+  }, 60_000)
+
+  it('the menu on a laptop: one column of icons to the left of the page, the current page marked', async () => {
+    const page = await open(site('day-20'), 'quest/index.html', 1280)
+    const boxes = await page.locator('.icons.m5 .icon').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: r.y, bottom: r.bottom } }))
+    expect(boxes).toHaveLength(6)
+    expect(new Set(boxes.map((b) => b.x)).size).toBe(1)
+    for (let n = 1; n < boxes.length; n++) expect(boxes[n]!.y).toBeGreaterThanOrEqual(boxes[n - 1]!.bottom)
+    const main = (await page.locator('main.bare').boundingBox())!
+    expect(boxes[0]!.x).toBeLessThan(main.x)
+    expect(await page.locator('.icons.m5 .icon[aria-current]').textContent()).toBe('Quest')
+    expect(await page.locator('.m5-page').textContent()).toBe('Quest')
+    await page.context().close()
+  }, 60_000)
+
+  it('the taskbar on a phone: the start button, the page and the clock side by side, none on another', async () => {
+    const page = await open(site('day-20'), 'quest/ledger/index.html', 390)
+    const parts = await Promise.all(['.start-btn', '.m5-page', '.tray'].map(async (sel) => (await page.locator(`.taskbar ${sel}`).boundingBox())!))
+    for (let n = 1; n < parts.length; n++) expect(parts[n]!.x).toBeGreaterThanOrEqual(parts[n - 1]!.x + parts[n - 1]!.width - 0.5)
+    expect(parts[2]!.x + parts[2]!.width).toBeLessThanOrEqual(390)
+    expect(await page.locator('.taskbar .tray').textContent()).toMatch(/^\d\d:\d\d Stockholm$/)
+    await page.context().close()
+  }, 60_000)
+
+  it('the live line: the server’s time in Stockholm time, the plain line, and the thought of that day', async () => {
+    const world = (name: SampleWorld) => {
+      const w = copyOfSample(name)
+      const out = mkdtempSync(join(tmpdir(), `v5-browser-live-${name}-`))
+      buildSite(w, out, { now: new Date(sampleClock(name)), gitLog: () => '', viewer: false, mindUrl: MIND, turnstileSiteKey: '1x00000000000000000000AA' })
+      return out
+    }
+    const now = JSON.parse(readFileSync(new URL('../../../../test/fixtures/v5/day-1/now.json', import.meta.url), 'utf8')) as Record<string, unknown>
+    const page = await open(world('day-1'), 'index.html', 390, { now })
+    await page.waitForFunction(() => document.getElementById('live-badge')?.textContent === 'LIVE')
+    expect(await page.locator('#live-status').textContent()).toBe('Live from the server, updated 14:00 Stockholm.')
+    expect(await page.locator('#live-plain').textContent()).toBe('searching for ways to earn')
+    expect(await page.locator('#live-thought').textContent()).toBe('\u201cWho pays for something small that says an AI made it?\u201d')
+    await page.context().close()
+    // The same moment written by a server that keeps UTC, in summer: 12:30 UTC is 14:30 in Stockholm.
+    const summer = await open(world('day-1'), 'index.html', 390, { now: { ...now, updatedAt: '2026-07-01T12:30:00.000Z' } })
+    await summer.waitForFunction(() => document.getElementById('live-badge')?.textContent === 'LIVE')
+    expect(await summer.locator('#live-status').textContent()).toBe('Live from the server, updated 14:30 Stockholm.')
+    await summer.context().close()
   }, 60_000)
 })

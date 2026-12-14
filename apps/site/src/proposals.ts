@@ -21,6 +21,31 @@ export const NO_CHECK_LINE = 'No check is on file for this proposal yet, so noth
 export const NO_REVIEW_LINE = 'The check stopped before the second reader read it, so there is no second reading yet.'
 export const DRAFT_CHECK_LINE = 'Merge is still changing this proposal. The marks below are from its last check and may be of an earlier wording.'
 
+/**
+ * THE ONE SWITCH for the second reader's list of what a proposal leaves out (`omissions`) on the public site.
+ * OPEN QUESTION, asked of Roman on 14 December 2026 and not answered yet: are the omissions public? `decided.md` 10.9 says the second
+ * reader's remarks about tax and payment are not shown; his change 7 of the same day puts the list on the proposal's page. Until he
+ * answers, they are shown (`true`), without any line that `omissionIsPrivate` holds back. Set this to `false` and the page says only
+ * how many things there are. What the second reader says about the owner's own part (`romanPartMissing`) is never shown, either way.
+ */
+export const OMISSIONS_PUBLIC: boolean = true
+
+/** Said in place of the list when `OMISSIONS_PUBLIC` is off. */
+export const leftOutHiddenLine = (n: number, passed: boolean): string =>
+  `The second reader ${passed ? 'passed this, and ' : ''}says it leaves out ${n === 1 ? 'one thing' : `${n} things`}. What ${n === 1 ? 'it is' : 'they are'} is not shown here.`
+/** Said for the lines that are held back while the list is shown. */
+export const keptPrivateLine = (n: number, shown: number): string => (shown > 0 ? `and ${n} more, kept private` : `${n === 1 ? 'one thing' : `${n} things`}, kept private`)
+
+const PRIVATE_WORDS = /(?<!\p{L})(?:tax\p{L}*|passports?|identity\s+documents?|bank\s+account\s+numbers?)(?!\p{L})/iu
+/**
+ * A line of the second reader's that is never shown on the public site, whatever the switch says: one that names the owner, or speaks
+ * of tax, a passport, an identity document or a bank account number. It is counted, not shown.
+ */
+export function omissionIsPrivate(line: string, owner: string): boolean {
+  const name = owner.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return PRIVATE_WORDS.test(line) || new RegExp(`(?<!\\p{L})${name}(?!\\p{L})`, 'iu').test(line)
+}
+
 const shortDate = (tz: string, iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'short' }).format(new Date(iso))
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
 
@@ -57,6 +82,8 @@ export interface ProposalsInput {
   timezone: string
   dayOne: string | undefined
   add: (rel: string, input: { title: string; active: string; body: string; shell?: 'window' | 'bare'; css?: string }) => void
+  /** Whether the list of what a proposal leaves out is shown. Left out, it is `OMISSIONS_PUBLIC`; only a test passes it. */
+  showOmissions?: boolean
 }
 
 export function proposalBody(p: SiteProposal, i: Omit<ProposalsInput, 'add' | 'proposals' | 'unreadable'>): string {
@@ -85,10 +112,21 @@ export function proposalBody(p: SiteProposal, i: Omit<ProposalsInput, 'add' | 'p
   const review = check?.review ?? null
   const returned = [...pr.history].reverse().find((h) => h.state === 'returned' || h.state === 'failed')
   const sentBack = (pr.state === 'returned' || pr.state === 'failed') && returned
+  // What it leaves out: the list when it is public (without the lines that are held back, which are counted), else only how many.
+  const passed = review?.verdict === 'send'
+  const all = review?.omissions ?? []
+  const open = all.filter((o) => !omissionIsPrivate(o, owner))
+  const held = all.length - open.length
+  const leftOut =
+    all.length === 0
+      ? ''
+      : !(i.showOmissions ?? OMISSIONS_PUBLIC)
+        ? `<p>${esc(leftOutHiddenLine(all.length, passed))}</p>`
+        : `<p>${esc(passed ? LEFT_OUT_LINE : LEFT_OUT_LINE_RETURN)}</p><ul class="q-facts">${open.map((o) => `<li class="q-fact"><span class="mark out">LEFT OUT</span>${sr(o)}</li>`).join('')}${held > 0 ? `<li class="q-fact q-held"><span class="mark none">LEFT OUT</span><p class="quiet">${esc(keptPrivateLine(held, open.length))}</p></li>` : ''}</ul>`
   const second = [
     sentBack ? `<p>Why it was sent back, ${esc(when(returned.at))}:</p><ul class="q-facts"><li class="q-fact"><span class="mark bad">SENT BACK</span><blockquote class="q-data">${esc(returned.reason)}</blockquote></li></ul>` : '',
     review && review.contradicted.length > 0 ? `<p>${esc(CONTRADICTED_LINE)}</p><ul class="q-facts">${review.contradicted.map((c) => `<li class="q-fact"><span class="mark bad">CONTRADICTED</span>${sr(c)}</li>`).join('')}</ul>` : '',
-    review && review.omissions.length > 0 ? `<p>${esc(review.verdict === 'send' ? LEFT_OUT_LINE : LEFT_OUT_LINE_RETURN)}</p><ul class="q-facts">${review.omissions.map((o) => `<li class="q-fact"><span class="mark out">LEFT OUT</span>${sr(o)}</li>`).join('')}</ul>` : '',
+    leftOut,
   ].filter(Boolean)
   const secondWin = second.length > 0 ? win('second-reader', 'the second reader', `${second.join('\n')}\n<p class="quiet">The second reader is a separate check that reads the proposal and its pages. It is not ${esc(name)}, and its words are shown as it wrote them.</p>`, 'q-second') : ''
 
@@ -138,13 +176,17 @@ export function proposalBody(p: SiteProposal, i: Omit<ProposalsInput, 'add' | 'p
   return [`<h1 class="headline q-headline">${esc(pr.title)}</h1>`, '<div class="q-stack">', win('proposal', 'proposal.txt', head, 'q-proposal'), secondWin, factsWin, historyWin, '<p class="foot"><a href="../">All proposals</a></p>', '</div>'].filter(Boolean).join('\n')
 }
 
+/** One row per proposal: its stamp, its title as a link, the day it was written and how often it was checked. `to` is the address of a proposal's page from the page the rows stand on. */
+export function proposalRows(proposals: readonly SiteProposal[], o: { owner: string; timezone: string; dayOne: string | undefined; to: (id: string) => string }): string[] {
+  const dayOf = (iso: string) => (o.dayOne ? Math.max(1, dayNumber(o.dayOne, localDateIn(o.timezone, Date.parse(iso)))) : null)
+  return proposals.map(({ proposal: p }) => `<li>${stamp(p.state, o.owner)}<span class="q-ptitle${p.state === 'no' ? ' q-struck' : ''}"><a href="${esc(o.to(p.id))}">${esc(p.title)}</a></span><small class="quiet">${dayOf(p.createdAt) !== null ? `Day ${dayOf(p.createdAt)}. ` : ''}${p.checks === 0 ? 'Not checked yet.' : `Checked ${times(p.checks)}.`}</small></li>`)
+}
+
 /** Writes `/proposals/` and one page per proposal. Nothing is written for a world with no proposal file. */
 export function renderProposals(i: ProposalsInput): void {
   if (i.proposals.length === 0 && i.unreadable.length === 0) return
   const { owner } = i
-  const tz = i.timezone
-  const dayOf = (iso: string) => (i.dayOne ? Math.max(1, dayNumber(i.dayOne, localDateIn(tz, Date.parse(iso)))) : null)
-  const rows = i.proposals.map(({ proposal: p }) => `<li>${stamp(p.state, owner)}<span class="q-ptitle${p.state === 'no' ? ' q-struck' : ''}"><a href="${esc(p.id)}/">${esc(p.title)}</a></span><small class="quiet">${dayOf(p.createdAt) !== null ? `Day ${dayOf(p.createdAt)}. ` : ''}${p.checks === 0 ? 'Not checked yet.' : `Checked ${times(p.checks)}.`}</small></li>`)
+  const rows = proposalRows(i.proposals, { owner, timezone: i.timezone, dayOne: i.dayOne, to: (id) => `${id}/` })
   const n = i.unreadable.length
   i.add('proposals/index.html', {
     title: 'Proposals',

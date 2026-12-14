@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { PROPOSAL_LIMITS, ProposalCheck, type ProposalReview } from '@forkling/schema'
-import { CONTRADICTED_LINE, DRAFT_CHECK_LINE, LEFT_OUT_LINE, LEFT_OUT_LINE_RETURN, NO_CHECK_LINE, NO_REVIEW_LINE } from '../src/proposals.ts'
+import { CONTRADICTED_LINE, DRAFT_CHECK_LINE, keptPrivateLine, LEFT_OUT_LINE, LEFT_OUT_LINE_RETURN, leftOutHiddenLine, NO_CHECK_LINE, NO_REVIEW_LINE, omissionIsPrivate, OMISSIONS_PUBLIC, proposalBody } from '../src/proposals.ts'
+import { loadQuest } from '../src/quest-data.ts'
 import { copyOfSample, page, put, readJsonFile, renderAt, windowOf } from './v5-helpers.ts'
 
 /**
@@ -45,7 +46,7 @@ describe('a proposal page', () => {
     const index = page(out, 'proposals/index.html')
     expect(index.match(/<li><span class="stamp/g)).toHaveLength(5)
     expect(index).toContain('<a href="pocket-jam-entry/">Enter the Pocket Jam with one small toy</a>')
-    expect(index).toContain('<a href="../proposals/" aria-current="page">Proposals</a>')
+    expect(index).toContain('<a href="../proposals/" aria-current="page"><span class="m5-ic m5-props" aria-hidden="true"></span><span>Proposals</span></a>')
   })
 })
 
@@ -102,6 +103,81 @@ describe('change 7: what the second reader says it leaves out', () => {
     const world = copyOfSample('day-20')
     checkWith(world, 'tiny-prints', { omissions: Array.from({ length: PROPOSAL_LIMITS.omissions }, (_, n) => `Thing number ${n + 1} is left out.`) })
     expect(page(renderAt(world, 'day-20'), 'proposals/tiny-prints/index.html').match(/LEFT OUT<\/span>/g)).toHaveLength(PROPOSAL_LIMITS.omissions)
+  })
+})
+
+describe('the one switch for what a proposal leaves out, and the lines that are held back either way', () => {
+  const OPEN = ['The shop takes a card fee from every sale.', 'Payouts are sent once a month.']
+  const PRIVATE = [
+    'Roman would have to show his passport to the shop.',
+    'Sales tax must be registered first.',
+    'The shop asks for an identity document.',
+    'A bank account number is needed for payouts.',
+    'It is ROMAN who signs the form.',
+    'The seller owes taxes on every sale.',
+  ]
+  /** The proposal's page as the site would write it, with the switch as given (left out: as the code has it). */
+  function body(omissions: string[], o: { show?: boolean; owner?: string; verdict?: 'send' | 'return' } = {}): string {
+    const world = copyOfSample('day-20')
+    checkWith(world, 'tiny-prints', { omissions, verdict: o.verdict ?? 'send' })
+    const quest = loadQuest({ world, forkling: { dayOne: '2026-12-10', timezone: 'Europe/Stockholm' }, goals: {}, projects: [], nowMs: Date.parse('2026-12-29T14:00:00+01:00') })
+    const p = quest.proposals.find((x) => x.proposal.id === 'tiny-prints')!
+    return windowOf(proposalBody(p, { summary: quest.summary, name: 'Merge', owner: o.owner ?? 'Roman', timezone: 'Europe/Stockholm', dayOne: '2026-12-10', ...(o.show === undefined ? {} : { showOmissions: o.show }) }), 'second-reader')
+  }
+
+  it('the switch stands at shown until Roman answers', () => {
+    expect(OMISSIONS_PUBLIC).toBe(true)
+    expect(body(OPEN)).toBe(body(OPEN, { show: true }))
+  })
+  it('shown: a line that names the owner, or speaks of tax, a passport, an identity document or a bank account number, is counted and not shown', () => {
+    for (const line of PRIVATE) expect(omissionIsPrivate(line, 'Roman'), line).toBe(true)
+    for (const line of OPEN) expect(omissionIsPrivate(line, 'Roman'), line).toBe(false)
+    // A check holds at most six things: two that may be shown, and four of the kinds that may not.
+    const s = body([OPEN[0]!, ...PRIVATE.slice(0, 4), OPEN[1]!], { show: true })
+    expect(s.match(/<span class="mark out">LEFT OUT<\/span>/g)).toHaveLength(2)
+    for (const line of OPEN) expect(s).toContain(line)
+    for (const word of ['passport', 'tax', 'identity', 'bank account', 'Roman']) expect(s.includes(word), word).toBe(false)
+    expect(s).toContain(`<p>${LEFT_OUT_LINE}</p>`)
+    expect(s).toContain('<li class="q-fact q-held"><span class="mark none">LEFT OUT</span><p class="quiet">and 4 more, kept private</p></li>')
+  })
+  it('shown: one held back beside one shown says "and 1 more, kept private"', () => {
+    expect(body([OPEN[0]!, PRIVATE[1]!], { show: true })).toContain('<p class="quiet">and 1 more, kept private</p>')
+    expect(keptPrivateLine(1, 1)).toBe('and 1 more, kept private')
+  })
+  it('shown: when every line is held back the page still says how many there are, and none of their words', () => {
+    const s = body([PRIVATE[0]!, PRIVATE[3]!], { show: true })
+    expect(s).toContain(`<p>${LEFT_OUT_LINE}</p>`)
+    expect(s).toContain('<p class="quiet">2 things, kept private</p>')
+    expect(s).not.toContain('mark out')
+    expect(s).not.toContain('passport')
+    expect(keptPrivateLine(1, 0)).toBe('one thing, kept private')
+  })
+  it('the owner’s name is the one of the setting, as a whole word', () => {
+    expect(body(['Anna must sign once.', 'Romans built roads.'], { show: true, owner: 'Anna' })).toContain('and 1 more, kept private')
+    expect(omissionIsPrivate('Annabel must sign.', 'Anna')).toBe(false)
+    expect(omissionIsPrivate('It is anna’s account.', 'Anna')).toBe(true)
+    expect(omissionIsPrivate('A romantic shop.', 'Roman')).toBe(false)
+    expect(omissionIsPrivate('Syntax errors are likely.', 'Roman')).toBe(false)
+    expect(omissionIsPrivate('It may be taxable.', 'Roman')).toBe(true)
+    expect(omissionIsPrivate('Needs a bank  account\nnumber.', 'Roman')).toBe(true)
+    expect(omissionIsPrivate('Payouts go to a bank account, once a month.', 'Roman')).toBe(false)
+  })
+  it('hidden: only how many, in code’s words, and not one word of the second reader’s', () => {
+    const s = body([...OPEN, PRIVATE[0]!], { show: false })
+    expect(s).toContain(`<p>${leftOutHiddenLine(3, true)}</p>`)
+    expect(leftOutHiddenLine(3, true)).toBe('The second reader passed this, and says it leaves out 3 things. What they are is not shown here.')
+    expect(leftOutHiddenLine(1, false)).toBe('The second reader says it leaves out one thing. What it is is not shown here.')
+    expect(s).not.toContain('LEFT OUT')
+    expect(s).not.toContain('kept private')
+    for (const line of OPEN) expect(s).not.toContain(line)
+    expect(s).not.toContain('passport')
+    expect(body(OPEN, { show: false, verdict: 'return' })).toContain(leftOutHiddenLine(2, false))
+  })
+  it('hidden or shown: with nothing left out the page says nothing about it', () => {
+    for (const show of [true, false]) {
+      const s = body([], { show })
+      expect(s).not.toContain('leaves out')
+    }
   })
 })
 

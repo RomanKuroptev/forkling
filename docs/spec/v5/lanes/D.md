@@ -7,17 +7,17 @@ Roman approved the mockups on 14 December 2026 with eight changes ([the decision
 | # | Slice | Pages | Reads | Its test |
 |---|---|---|---|---|
 | 0 | Mockups (done, #510) | `docs/spec/v5/look/mockups/` | the sample worlds | Roman's yes |
-| 1 | **Front page (done, this PR)** | `/` | `forkling.json` (name, `dayOne`, `tipUrl`, `ownerName`, the plain line, asleep), `mind/config.json`, `brain/credits.json`, `proposals/*.md`, `journal/*.md`, `mind/goals.json`, `projects/*/project.json`, `self/about.md` or `self/page.md`, `notes/` | `v5-front.test.ts`: the three days word for word, `quest.json` equal to the sample's `now.json`, every missing file, escaping, no dead link. `v5-off.test.ts`. `browser/v5-phone.test.ts` |
-| 2 | **Proposal pages (done, this PR)** | `/proposals/`, `/proposals/<id>/` | `proposals/<id>.md`, `proposals/<id>.check.json` | `v5-proposals.test.ts`: marks per fact, left out, contradicted, sent back, what is never shown, no check, a mark never borrowed |
-| 3 | Quest page, short | `/quest/` | credits, proposals, projects, `mind/powers.json` | The numbers equal `questSummary`; trials show title, measure, day N of 30 and project; PLAY only after the work check; links to slices 4 and 5; the front page's links turn on |
-| 4 | The map of ways; hints and answers | `/quest/ways/`, `/quest/hints/` | `quest/ways.json`, `mind/hints.json` | Every row with its verdict, dropped ways included; "page not read"; an unanswered hint says so; all of it escaped |
-| 5 | The ledger | `/quest/ledger/` | `brain/credits.json`, `brain/budget.json` | Earned amounts and where from; gifts as one monthly total; no free notes; months in Stockholm time; no file, no number |
+| 1 | **Front page (done, #598)** | `/` | `forkling.json` (name, `dayOne`, `tipUrl`, `ownerName`, the plain line, asleep), `mind/config.json`, `brain/credits.json`, `proposals/*.md`, `journal/*.md`, `mind/goals.json`, `projects/*/project.json`, `self/about.md` or `self/page.md`, `notes/` | `v5-front.test.ts`: the three days word for word, `quest.json` equal to the sample's `now.json`, every missing file, escaping, no dead link. `v5-off.test.ts`. `browser/v5-phone.test.ts` |
+| 2 | **Proposal pages (done, #598)** | `/proposals/`, `/proposals/<id>/` | `proposals/<id>.md`, `proposals/<id>.check.json` | `v5-proposals.test.ts`: marks per fact, left out, contradicted, sent back, what is never shown, no check, a mark never borrowed |
+| 3 | **Quest page, short (done, #598)** | `/quest/` | credits, proposals, projects, `mind/powers.json` | The numbers equal `questSummary`; trials show title, measure, day N of 30 and project; PLAY only after the work check; links to slices 4 and 5; the front page's links turn on |
+| 4 | **The map of ways; hints and answers (done, #598)** | `/quest/ways/`, `/quest/hints/` | `quest/ways.json`, `mind/hints.json` | Every row with its verdict, dropped ways included; "page not read"; an unanswered hint says so; all of it escaped |
+| 5 | **The ledger (done, #598)** | `/quest/ledger/` | `brain/credits.json`, `brain/budget.json` | Earned amounts and where from; gifts as one monthly total; no free notes; months in Stockholm time; no file, no number |
 | 6 | Field notes; the small rows on the front page | `/fieldnotes/`, `/fieldnotes/<id>/`, `/` | `fieldnotes/*.md`, `mind/goals.json` (`long.project`), projects | Only published notes; sources as "<host> says" quotes; the trial, big work and newest note rows are one line each and hidden when empty |
 | 7 | The logbook in words; the share picture | `/journal/` (addresses unchanged), `og/` | `journal/*.md` | "Logbook" and "Day N" in titles; the picture's caption has the day and the rent; the today.txt cards are gone under v5 |
-| 8 | The menu of eight; phone repairs; past lives; the stamps | every page | `archive/v1`, `archive/v2` | Eight entries that fit a phone; a caption ends at a sentence; a toy fits the screen; one tile per project; eleven stamps |
+| 8 | The menu of eight (**done, #598**); phone repairs; past lives; the stamps | every page | `archive/v1`, `archive/v2` | Eight entries that fit a phone (`v5-menu.test.ts`, `browser/v5-phone.test.ts`); a caption ends at a sentence; a toy fits the screen; one tile per project; eleven stamps |
 | 9 | The 390 px check on every page; the world still | all | the built site | No page of the three samples is wider than 390 px, in CI; `frontPicture` returns a still when a build step makes one |
 
-Order: 3, 4 and 5 next (the front page's links wait for them), then 6, 7, 8, 9.
+Order: 6, 7, the rest of 8, 9.
 
 ## What slices 1 and 2 chose
 
@@ -25,13 +25,27 @@ Order: 3, 4 and 5 next (the front page's links wait for them), then 6, 7, 8, 9.
 - **The v5 styles are a file of their own** (`v5.css`, from `apps/site/src/style5.ts`), linked only from v5 pages, so `style.css` does not change.
 - **`front5.js`** is `front.js` with one change: the live line is the plain line from `now.json`, or "busy".
 - **The site writes `quest.json`** at its root (decided 15.13).
-- **A link is drawn only to a page the build wrote** (`links` in `FrontV5Input`), so "The whole ledger" and the quest link appear with their slices.
+- **A link is drawn only to a page the build wrote** (`links` in `FrontV5Input`). "The whole ledger" and the quest link are on since slices 3 to 5.
 - **Stamps:** `checking` shows DRAFT and `review` shows ON TRIAL, as in the mockups: eleven stamps for thirteen states.
 - **A fact's mark** is shown only when the check was of the same page address; a proposal in `draft` or `checking` says its marks may be of an earlier wording. The site does not compare the check's hash with the text (the hash function is lane B's, in `apps/mind`).
 
+## What slices 3 to 5 and the menu chose
+
+- **The rent window is one component** (`rentWindow` in `front5.ts`) for the front page and `/quest/`; a test holds the two equal but for their links and the quest page's gifts line.
+- **`/quest/` draws no empty window.** What is not there yet (no trial, no proposal, no map, no powers, no hint) is one line each in one window, "not here yet". `/quest/ways/` and `/quest/hints/` are written only when their file has something or does not read; `/quest/ledger/` always.
+- **Missing and unreadable are two states** (`FileRead` in `quest-data.ts`): a file that does not read is never shown as an empty one.
+- **PLAY** is for a project that is `done` and whose page carries the policy (`runnable`, the rule the project's own page runs it by); every other project gets OPEN.
+- **A power** is shown by its adapter id ("the “fake” adapter"), its state (ON TRIAL, KEPT, TAKEN BACK), the day it was granted and its proposal. No file gives an adapter a name in words.
+- **The ledger** reads `brain/credits.json` (earned rows with `source`, the day and the proposal; gifts and spent as one total a month; `note` never) and `brain/budget.json` (`spentUsd`, `capUsd`, `serverUsd`, `history`). The cap shown is decided 6.5: `capUsd` plus the month's gifts plus `capRaiseUsd`. A budget file of another month is said to be of that month. No sample world has a budget file; the picture with one is made through the schema.
+- **The menu.** World is the front page (as in the mockup). Who am I is `/about/`, else `/page/`; Past lives is `/v1/`, else `/archive/`; an entry without its page is not drawn. Workshop is also the current entry on `/gallery/` and `/projects/` (one page for the three is slice 8). The pages the eight do not name are linked from the front page ("More of Merge's pages:"). Every page of a v5 world links `v5.css`, which holds the menu's styles; the icons are `icons5/<key>.svg`.
+- **The time of the server's last answer** is said by `clockIn` and `liveStatus` in `front5.js` (kept as text in `front5.ts`, so the page and the test run the same lines).
+- **`OMISSIONS_PUBLIC`** (`proposals.ts`) is the one switch for the open question of whether the second reader's omissions are public. Shown until Roman answers; a line that names the owner or speaks of tax, a passport, an identity document or a bank account number is counted and not shown, whatever the switch says.
+
 ## Needs from other lanes
 
-- **Coordinator, `ci.yml`:** the `browser` job needs one more line, `pnpm vitest run apps/site/test/browser`, with `FORKLING_BROWSER=1`. Until then the `check` job runs these tests with whatever Chrome the runner has and they pass without checking when there is none.
+- **Coordinator, `ci.yml` (done in #598, on the coordinator's word):** the `browser` job runs `pnpm vitest run apps/site/test/browser` with `FORKLING_BROWSER=1`; a missing browser fails there. In the `check` job the tests run with whatever Chrome the runner has, and are reported as skipped when it has none.
+- **Lane S, done in #598 on the coordinator's word:** the thought line in the day 1 and day 20 sample `now.json` (all three said the day 7 thought). `apps/site/test/v5-samples-now.test.ts` holds each sample's `now.json` to its own world.
+- **Roman, open:** are the second reader's omissions public? (`OMISSIONS_PUBLIC`.)
 - **Lane B, for information:** the site holds a copy of `LEFT_OUT_LINE` and `LEFT_OUT_LINE_RETURN`; a test reads `apps/mind/src/proposals/queue.ts` and fails if they drift.
 - **Lane S, for information:** `questSummary` writes "waiting for Roman" into `trying`. The site builds that line itself from the owner setting; the viewer's board and `now.json` still say "Roman".
 - **A build step for a still of the world** (Merge's own workflows): not started, nobody's yet.

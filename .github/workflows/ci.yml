@@ -44,3 +44,7 @@ jobs:
       - run: pnpm vitest run apps/mind/test/browser
         env:
           FORKLING_BROWSER: '1'
+      # The v5 site's pages at phone width (lane D). The site and the mind pin the same Playwright, so they share the Chromium installed above.
+      - run: pnpm vitest run apps/site/test/browser
+        env:
+          FORKLING_BROWSER: '1'
