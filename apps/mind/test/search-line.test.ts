@@ -35,6 +35,9 @@ describe('the wander line where Merge can search (v5)', () => {
     expect(line).toContain(`set query to the words to look for (at most ${SEARCH_QUERY_MAX} characters)`)
     expect(line).toContain(`At most ${SEARCHES_PER_DAY} searches a day`)
     expect(line).toMatch(/the trip starts from a page the search found/)
+    // Roman's cut, 14 December 2026: the sentence ends at "find out".
+    expect(line).toContain(' characters). The target is then what you want to find out. The step searches first, and the trip starts from a page the search found.')
+    expect(line.slice(wanderOf(v4).length)).not.toMatch(/in your own words|matched with titles/)
     expect(line).toMatch(/joins the pages you have been shown/)
     expect(line).toMatch(/any public site that is not blocked/)
     expect(SEARCH_QUERY_MAX).toBe(200)

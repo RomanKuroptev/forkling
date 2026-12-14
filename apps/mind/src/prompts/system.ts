@@ -30,7 +30,7 @@ export interface SystemInput {
  * What the wander line adds where Merge can search (decided 7.9, 7.10). Roman reviews this text. It names no site, no topic and no way
  * to earn; the numbers are the ones the code enforces.
  */
-export const WANDER_SEARCH = ` You can also search the web: set query to the words to look for (at most ${SEARCH_QUERY_MAX} characters). The target is then what you want to find out, in your own words, and it is not matched with titles. The step searches first, and the trip starts from a page the search found. Every result joins the pages you have been shown, so a later wander may name one by its title or its address. At most ${SEARCHES_PER_DAY} searches a day; you are told when they are used, and when a search finds nothing. The public web is open to you to read: any public site that is not blocked. You still cannot read an address you were never shown.`
+export const WANDER_SEARCH = ` You can also search the web: set query to the words to look for (at most ${SEARCH_QUERY_MAX} characters). The target is then what you want to find out. The step searches first, and the trip starts from a page the search found. Every result joins the pages you have been shown, so a later wander may name one by its title or its address. At most ${SEARCHES_PER_DAY} searches a day; you are told when they are used, and when a search finds nothing. The public web is open to you to read: any public site that is not blocked. You still cannot read an address you were never shown.`
 
 /** One block of the cached prompt: `## title`, then its lines. Nothing in it may change from tick to tick. */
 export interface SystemBlock {
