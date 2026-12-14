@@ -97,6 +97,8 @@ const fakeReview = (user: string) => {
     moreThanOneSetup: false,
     mainClaimChecked: true,
     romanPartMissing: '',
+    omissions: [],
+    contradicted: [],
     measurable: true,
     verdict: 'send',
   }

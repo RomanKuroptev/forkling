@@ -9,7 +9,7 @@ import { proposalHash } from './hash.ts'
 import { aroundQuote, quoteOnPage } from './match.ts'
 import { clearTry, endRound, fetchesLeft, mayTry, onceADay, questMind, recordQuestTry, triesSpent, useFetch, type TryRule } from './quest-mind.ts'
 import type { FullPageReader } from './reader.ts'
-import { CLOSED_FOR_GOOD, CLOSED_FOR_NOW, ROMAN_PART } from './rules.ts'
+import { CLOSED_FOR_GOOD, CLOSED_FOR_NOW, ROMAN_PART, omissionLine } from './rules.ts'
 import { questWaits, updateProposal, updateProposalNow } from './steps.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
 
@@ -21,7 +21,8 @@ import { writeV5Now } from '../tick/v5-seams.ts'
  * - **The second reader** (Sonnet, no tools, never a weaker model, decided 3.4.6) then reads the proposal and about 1,500 tokens of
  *   page around each quote, in a tick, through the budget guard, only while Merge is awake (decided 8.9), with a system prompt of its
  *   own: it is not Merge.
- * Code alone decides what sends a proposal back (decided 3.2.2); the rest is listed for Roman. The reasons code writes into the
+ * Code alone decides what sends a proposal back (decided 3.2.2); the rest is listed for Roman. A page that says more than the
+ * proposal quotes never sends it back (Roman, 14 December 2026, decided 17.38): what it adds is listed for Roman as `omissions`. The reasons code writes into the
  * history and the stream are its own words; the second reader's words stay in the check file.
  */
 
@@ -110,6 +111,8 @@ export const ReviewOutput = z.object({
   moreThanOneSetup: z.boolean(),
   mainClaimChecked: z.boolean(),
   romanPartMissing: z.string(),
+  omissions: z.array(z.string()),
+  contradicted: z.array(z.string()),
   measurable: z.boolean(),
   verdict: z.enum(['send', 'return']),
 })
@@ -124,6 +127,8 @@ export function reviewFrom(out: z.infer<typeof ReviewOutput>, factCount: number)
     moreThanOneSetup: out.moreThanOneSetup,
     mainClaimChecked: out.mainClaimChecked,
     romanPartMissing: clampText(out.romanPartMissing.trim(), 300),
+    omissions: out.omissions.map(omissionLine).filter(Boolean).slice(0, PROPOSAL_LIMITS.omissions),
+    contradicted: out.contradicted.filter((c) => c.trim()).slice(0, 6).map((c) => clampText(c.trim(), 200)),
     measurable: out.measurable,
     verdict: out.verdict,
   })
@@ -140,6 +145,7 @@ export function buildReviewUser(p: Proposal, pages: PageResult): string {
     '',
     'For each fact, in order, say whether the page supports the claim: yes, partly or no, and why in one short sentence.',
     'Say yes only if the page text itself states the claim as written, including every number, date and amount, who may take part, whether AI-made work is allowed, and whether money is really paid. If the page says less, says it only in part, is unclear, or the excerpt does not show it, say partly or no. Do not give the benefit of the doubt.',
+    'A page that says more than the claim quotes (a cost, a check of who someone is, a limit, a condition) still supports the claim, unless what it adds contradicts the claim. What it adds goes under omissions.',
     '',
     'Then, for the whole proposal:',
     '- unsupported: every statement outside the facts that no fact supports and that is not marked "(my guess)". Quote each briefly.',
@@ -147,8 +153,10 @@ export function buildReviewUser(p: Proposal, pages: PageResult): string {
     `- moreThanOneSetup: does it need more from Roman than this? ${ROMAN_PART}`,
     '- mainClaimChecked: does the main claim (the fact marked main) pass by the rule for yes above?',
     "- romanPartMissing: what it leaves out about Roman's part: steps, accounts, tax, how money is paid. Empty if nothing.",
+    `- omissions: what the pages say that matters to Roman and the proposal leaves out: costs, checks of who he is, limits, conditions. At most ${PROPOSAL_LIMITS.omissions}, each at most ${PROPOSAL_LIMITS.omissionWords} words, in your own words. They are listed for Roman and are never a reason to return. Empty if none.`,
+    '- contradicted: every statement in the proposal that a page contradicts. Quote each briefly. Empty if none.',
     '- measurable: can its measure be counted after 30 days, by the engine (files, sessions, acts, credits) or by a number Roman reports? Visitors to its own site are not counted yet.',
-    '- verdict: send, or return when the main claim is not supported or it breaks a rule closed for good.',
+    '- verdict: send, or return when the main claim is not supported, a page contradicts a statement of the proposal, or it breaks a rule closed for good.',
     '',
     DATA_RULE,
     '',
@@ -182,6 +190,7 @@ export function checkOutcome(p: Proposal, pages: PageResult, review: ProposalRev
   if (!m?.found) return fail("the main claim's words were not found on its page")
   if (!review) return { state: 'checking', reason: 'waiting for the second reader', usesCheck: false }
   if (review.facts[main]?.supports !== 'yes' || !review.mainClaimChecked) return fail('the second reader did not find the main claim fully supported by its page')
+  if (review.contradicted.length > 0) return fail('the second reader found a statement in it that a page contradicts')
   if (review.ruleBroken.rule && review.ruleBroken.forGood) return fail('the second reader says it breaks a rule closed for good')
   return { state: 'checked', reason: 'checked: the main claim was found and supported', usesCheck: true }
 }

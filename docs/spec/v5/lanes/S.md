@@ -51,7 +51,7 @@ This section matches the merged code. Every name below is exported from the plac
   - `blocklist: string[]` (lowercase host names)
   - `actsWithoutAsking: string[]` (adapter ids)
   - `builderModel` (`'claude-haiku-5-5' | 'claude-sonnet-5-5'`, default Haiku)
-  - `plannerModel` (the same two, default Haiku): the model of the `morning` call under v5, through `modelFor('morning', ledger, money, { plannerModel })`
+  - `plannerModel` (the same two, default Sonnet from 14 December: decided 9.5): the model of the `morning` call under v5, through `modelFor('morning', ledger, money, { plannerModel })`
 - `MindConfig` is a strict object. No other lane adds a key without the coordinator.
 
 **Credits** (`credits.ts`):

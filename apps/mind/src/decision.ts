@@ -65,9 +65,12 @@ export const clampText = (text: string, max: number) => {
   return `${text.slice(0, end).trimEnd()}…`
 }
 
-/** A model step as a plan step, with lengths and ranges forced into what the schema allows. Null if it has no content. */
-export function planStepFrom(step: LlmStep & Partial<Pick<LlmStepV5, 'plain' | 'proposal' | 'kind' | 'query'>>): PlanStep | null {
-  const reason = step.reason.trim()
+/**
+ * A model step as a plan step, with lengths and ranges forced into what the schema allows. Null if it has no content. With `oneLine`
+ * (v5 only) the reason is put on one line: step prompts print it outside a data block, where a line break would start a new line.
+ */
+export function planStepFrom(step: LlmStep & Partial<Pick<LlmStepV5, 'plain' | 'proposal' | 'kind' | 'query'>>, opts: { oneLine?: boolean } = {}): PlanStep | null {
+  const reason = opts.oneLine ? step.reason.replace(/\s+/g, ' ').trim() : step.reason.trim()
   const verb = step.verb.trim()
   if (!verb || !reason) return null
   const target = step.target?.trim()

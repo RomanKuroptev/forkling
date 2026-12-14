@@ -135,7 +135,7 @@ function v5Context(t: Tick): Pick<MindPlanContext, 'proposals' | 'fieldnotes' | 
  * back with their minutes clamped to the verb's range.
  */
 export function checkPlan(t: Tick, plan: (LlmStep | LlmStepV5)[]) {
-  const steps = plan.map((s) => planStepFrom(s))
+  const steps = plan.map((s) => planStepFrom(s, { oneLine: t.config.v5.on }))
   const made = steps.filter((s): s is PlanStep => s !== null)
   if (made.length !== steps.length) return { usable: made, droppedStarts: [] as string[], check: { ok: false, reasons: ['a step was missing its verb or its reason'] } as const }
   const rail = dropRepeatedStarts(made, t.trips.date === t.today ? t.trips.starts : [])

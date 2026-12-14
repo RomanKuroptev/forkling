@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { proposalClockStep, questFilesStep } from '../proposals/steps.ts'
 import { closedBlock, powersBlock } from '../proposals/purpose.ts'
 import { questDayBlock, reviewNoteBlock } from '../proposals/quest-day.ts'
-import { returnedProposalBlock, returnedReasonsBlock } from '../proposals/returned.ts'
+import { returnedProposalBlock, returnedReasonsBlock, sentLeftOutBlock } from '../proposals/returned.ts'
 import { proposeStep } from '../proposals/propose.ts'
 import { checkStep } from '../proposals/check.ts'
 import { ledgerStep } from '../proposals/ledger-step.ts'
@@ -83,6 +83,8 @@ export const V5_USER_BLOCKS: ((t: Tick) => UserBlock | null)[] = [
   // second reader's main reasons as data, cut short.
   returnedProposalBlock,
   returnedReasonsBlock,
+  // Lane B: a proposal sent to Roman with things the second reader said it leaves out: one line of code's, its words as data.
+  sentLeftOutBlock,
   reviewNoteBlock,
 ]
 

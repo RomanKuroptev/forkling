@@ -1,6 +1,6 @@
 import { MAX_WAYS, PROPOSAL_LIMITS, type Proposal, type WaysMap } from '@forkling/schema'
 import { clampText } from '../decision.ts'
-import { defang } from '../prompts/shared.ts'
+import { defang, reasonLine } from '../prompts/shared.ts'
 import { CLOSED_FOR_GOOD, CLOSED_FOR_NOW_FOR_MERGE, ROMAN_PART } from './rules.ts'
 import type { QuestSource } from './sources.ts'
 
@@ -58,7 +58,7 @@ export function buildProposeUser(i: ProposeInput): string {
   const r = i.revising
   return [
     r ? `You are revising your proposal to Roman, "${titleLine(r.proposal.title)}".` : `You are writing a proposal to Roman. The title you gave it: "${titleLine(i.title)}".`,
-    `Why you chose to: ${clampText(i.reason, 200)}`,
+    `Why you chose to: ${reasonLine(i.reason)}`,
     '',
     'A proposal asks Roman to let you try one way to pay some of your rent, for 30 days. He answers yes, no or later. Before he sees it, code checks every fact on its page and a second reader checks the whole proposal.',
     '',
@@ -149,7 +149,7 @@ export function buildScoutUser(i: ScoutInput): string {
   return [
     'You are writing your map of ways to earn: a table of the kinds of ways you have looked at, each with a real place you read and what you concluded.',
     ...(i.due === 'first' ? ['It is your first map.'] : i.due === 'trial-ended' ? ['A trial ended since you last wrote it.'] : []),
-    `Why you chose to now: ${clampText(i.reason, 200)}`,
+    `Why you chose to now: ${reasonLine(i.reason)}`,
     '',
     '## Each row',
     '- kind: the kind of way, in your words (at most 60 characters).',

@@ -76,7 +76,7 @@ function planLimits(t: Tick): PlanLimits {
 export async function think(t: Tick): Promise<void> {
   const { thinkKind, tz, nowMs, notes, window } = t
   if (!thinkKind) return
-  // Haiku, as ever. Under v5 the morning plan (never a decide call) runs on `config.plannerModel`, Haiku by default (`modelFor`).
+  // Haiku, as ever. Under v5 the morning plan (never a decide call) runs on `config.plannerModel`, Sonnet by default (`modelFor`).
   const model: ModelId = v5On(t) && thinkKind === 'morning' ? modelFor('morning', t.budget, t.credits, { plannerModel: t.config.plannerModel }) : 'claude-haiku-5-5'
   const user = buildUser({
     kind: thinkKind,

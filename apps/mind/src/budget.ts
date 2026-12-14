@@ -157,9 +157,9 @@ const CHECK_KINDS: ReadonlySet<V5CallKind> = new Set(['factcheck', 'notecheck', 
  * - factcheck, notecheck, actcheck: Sonnet always. A check never falls back; when Sonnet cannot be afforded `canSpend` says no and it waits.
  * - fieldnote: Sonnet, and Haiku near the cap.
  * - search: Haiku. (The answer to a hint is a `reply` on Haiku, decided 4.3; its caller names Haiku.)
- * - morning (the day's plan; Roman's test, 14 December 2026): Haiku, or `config.plannerModel` when the caller passes it (only under
- *   v5), and then Sonnet falls back to Haiku near the cap, the same rule as a field note and the creative calls. A `decide` call is
- *   not placed here: it stays on Haiku.
+ * - morning (the day's plan; Roman, 14 December 2026): `config.plannerModel` when the caller passes it (only under v5; Sonnet by
+ *   default in the config), and then Sonnet falls back to Haiku near the cap, the same rule as a field note and the creative calls.
+ *   Without it, Haiku. A `decide` call is not placed here: it stays on Haiku.
  */
 export function modelFor(
   kind: V5CallKind | 'morning',

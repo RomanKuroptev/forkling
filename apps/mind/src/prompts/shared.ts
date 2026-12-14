@@ -1,5 +1,6 @@
 import type { Belief, Interests } from '@forkling/schema'
 import { interestFamilies } from '@forkling/sim'
+import { clampText } from '../decision.ts'
 
 export type ThinkKind = 'morning' | 'decide'
 
@@ -7,6 +8,12 @@ export const json = (value: unknown) => JSON.stringify(value)
 
 /** Text inside a `<data>` block cannot close it early. */
 export const defang = (text: string) => text.replace(/<\s*\/\s*data/gi, '<\\/data')
+
+/**
+ * A reason of Merge's as a v5 prompt prints it outside a data block: on one line (a line break in it would start a line of the
+ * prompt), at most 200 characters. Only v5 prompts use it; the v4 prompts print a reason as they always did.
+ */
+export const reasonLine = (reason: string): string => clampText(reason.replace(/\s+/g, ' ').trim(), 200)
 
 /** What it is into right now: its strongest topics and any obsession, as lines for a prompt. */
 export function describeInterests(interests: Interests): string[] {

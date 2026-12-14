@@ -168,6 +168,7 @@ Also: `ledgerStep` (`proposals/ledger-step.ts`, in `V5_INTAKE`) is `syncLedger`'
   - The second reader runs with its own system prompt (`Ask`'s `system` option), not as Merge.
   - Its try is booked in `MindState.quest.tries` before the call. An unusable answer (refused, cut off, unparsed, a verdict missing for a fact) is tried once more an hour later. After that the proposal comes back without using a check.
   - The main fact passes only on `yes` with `mainClaimChecked`.
+  - From 14 December (decided 17.38 to 17.41): a page that says more than the proposal quotes still supports the claim; what it adds is `omissions`, listed first for Roman and told to Merge as data. A non-empty `contradicted` sends the proposal back.
   - A match must stand on its own (no letter or digit next to it) and is at least 3 words. The excerpt always holds the quote. A page that ends on another host fails its fact.
   - The day's fetches are booked when a job starts. When too few are left the check waits for the next day; that is not a read error. The retry of an unreadable page is a try in `MindState.quest`, not a phrase in the history.
   - History and stream reasons are code's own words. The check file carries `hash`.

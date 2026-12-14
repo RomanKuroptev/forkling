@@ -22,6 +22,10 @@ export const PROPOSAL_LIMITS = {
   /** The four parts together. */
   words: 250,
   facts: 8,
+  /** What the second reader may list as left out: at most this many things, each at most this many words and characters. */
+  omissions: 6,
+  omissionWords: 25,
+  omissionChars: 200,
 } as const
 
 export const ProposalId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/, 'lowercase words with dashes')
@@ -133,6 +137,14 @@ export const ProposalReview = z
     mainClaimChecked: z.boolean(),
     /** What the proposal leaves out about Roman's part, or empty. */
     romanPartMissing: z.string().max(300),
+    /**
+     * What the pages say that matters to Roman and the proposal leaves out (a cost, a check of who he is, a limit, a condition), in
+     * the second reader's words. Listed for Roman at the top of the issue; never a reason to send a proposal back (Roman, 14 December
+     * 2026). Missing in a check written before that day: none.
+     */
+    omissions: z.array(z.string().min(1).max(PROPOSAL_LIMITS.omissionChars)).max(PROPOSAL_LIMITS.omissions).default([]),
+    /** Statements of the proposal that a page contradicts, as the second reader quoted them. One sends the proposal back. */
+    contradicted: z.array(z.string().min(1).max(200)).max(6).default([]),
     measurable: z.boolean(),
     verdict: z.enum(['send', 'return']),
   })

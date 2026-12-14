@@ -146,6 +146,8 @@ describe('the third review of #548', () => {
       moreThanOneSetup: false,
       mainClaimChecked: true,
       romanPartMissing: '',
+      omissions: [],
+      contradicted: [],
       measurable: true,
       verdict: 'send',
     })

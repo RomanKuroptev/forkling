@@ -217,9 +217,11 @@ export function whyReturned(t: Pick<Tick, 'dir'>, p: Proposal): string[] {
         const f = r.facts[i]
         if (f && f.supports !== 'yes') lines.push(`${fact(i)}: the second reader says the page supports it ${f.supports === 'no' ? 'not at all' : 'only partly'}: ${f.why}`)
       }
+      for (const c of r.contradicted) lines.push(`a page contradicts this statement of yours: ${c}`)
       if (r.ruleBroken.rule) lines.push(`it breaks a rule${r.ruleBroken.forGood ? ' that is closed for good' : ' that is closed for now'}: ${r.ruleBroken.rule}`)
       // One line, so it is never lost behind a long list of unsupported statements.
       if (r.romanPartMissing) lines.push(`it leaves out about Roman's part: ${r.romanPartMissing}`)
+      for (const o of r.omissions) lines.push(`the second reader says it leaves out: ${o}`)
       if (!r.measurable) lines.push('the measure cannot be counted')
       for (const u of r.unsupported) lines.push(`not supported by a page and not marked as your guess: ${u}`)
     }

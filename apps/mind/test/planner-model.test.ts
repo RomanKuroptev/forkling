@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -14,8 +14,9 @@ import { noBatch } from './noBatch.ts'
 import { sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
 
 /**
- * Roman's test (14 December 2026): under v5, `plannerModel: 'claude-sonnet-5-5'` in `mind/config.json` runs the morning plan, and
- * only the morning plan, on Sonnet 5.5. Off by default; v5 off, or v5 on with the default, sends the request it always sent.
+ * Roman's decision (14 December 2026, after the test of that day): under v5 the morning plan, and only the morning plan, runs on
+ * Sonnet 5.5, which is `plannerModel`'s default; `'claude-haiku-5-5'` in `mind/config.json` switches it back. With v5 off the
+ * request is the one it always was, on Haiku, whatever the key says.
  */
 const cat = loadSpecies('cat')
 const USAGE = { input: 3000, cacheRead: 4000, cacheWrite: 0, output: 2000 }
@@ -92,29 +93,42 @@ describe('the planner model (v5, mind/config.json plannerModel)', () => {
     expect((await thinkAs('decide')).request.model).toBe('claude-haiku-5-5')
   })
 
-  it('does nothing while v5 is off: the same request as without the switch', async () => {
+  it('does nothing while v5 is off: the Haiku request it always sent, whatever the key says or with no config at all', async () => {
     config({ v5: { on: false } })
     const plain = slim((await thinkAs('morning')).request)
-    seen = []
-    config({ v5: { on: false }, plannerModel: 'claude-sonnet-5-5' })
-    const switched = slim((await thinkAs('morning')).request)
+    for (const c of [{}, { v5: { on: false }, plannerModel: 'claude-sonnet-5-5' }, { plannerModel: 'claude-sonnet-5-5' }, { plannerModel: 'claude-haiku-5-5' }]) {
+      seen = []
+      config(c)
+      expect(JSON.stringify(slim((await thinkAs('morning')).request))).toBe(JSON.stringify(plain))
+    }
     expect(plain.model).toBe('claude-haiku-5-5')
-    expect(JSON.stringify(switched)).toBe(JSON.stringify(plain))
+    seen = []
+    if (existsSync(join(dir, 'mind/config.json'))) rmSync(join(dir, 'mind/config.json'))
+    expect(JSON.stringify(slim((await thinkAs('morning')).request))).toBe(JSON.stringify(plain))
   })
 
-  it('v5 on with the default sends the same request as before, and the switch changes only the model', async () => {
+  it('v5 on with nothing said runs the morning plan on Sonnet (the default), and Haiku by the switch changes only the model', async () => {
     config({ v5: { on: true } })
     const plain = slim((await thinkAs('morning')).request)
     seen = []
-    config({ v5: { on: true }, plannerModel: 'claude-haiku-5-5' })
+    config({ v5: { on: true }, plannerModel: 'claude-sonnet-5-5' })
     const named = slim((await thinkAs('morning')).request)
     seen = []
-    config({ v5: { on: true }, plannerModel: 'claude-sonnet-5-5' })
-    const sonnet = slim((await thinkAs('morning')).request)
-    expect(plain.model).toBe('claude-haiku-5-5')
+    config({ v5: { on: true }, plannerModel: 'claude-haiku-5-5' })
+    const haiku = slim((await thinkAs('morning')).request)
+    expect(plain.model).toBe('claude-sonnet-5-5')
     expect(JSON.stringify(named)).toBe(JSON.stringify(plain))
+    expect(haiku.model).toBe('claude-haiku-5-5')
     // The prompt text is the same on either model.
-    expect(JSON.stringify({ ...sonnet, model: 'claude-haiku-5-5' })).toBe(JSON.stringify(plain))
+    expect(JSON.stringify({ ...haiku, model: 'claude-sonnet-5-5' })).toBe(JSON.stringify(plain))
+  })
+
+  it('leaves a decide call on Haiku under the default too, and falls back to Haiku near the cap', async () => {
+    config({ v5: { on: true } })
+    expect((await thinkAs('decide')).request.model).toBe('claude-haiku-5-5')
+    seen = []
+    leave(CREATIVE_FALLBACK_USD)
+    expect((await thinkAs('morning')).request.model).toBe('claude-haiku-5-5')
   })
 })
 
@@ -122,7 +136,7 @@ describe('the tick log says what the prompt cache did (v5 only)', () => {
   it('records cache reads and writes on a call under v5', async () => {
     config({ v5: { on: true } })
     const { t } = await thinkAs('morning')
-    expect(t.attempts.at(-1)).toEqual({ kind: 'morning', model: 'claude-haiku-5-5', usd: costUsd('claude-haiku-5-5', USAGE), ok: true, cacheRead: 4000, cacheWrite: 0 })
+    expect(t.attempts.at(-1)).toEqual({ kind: 'morning', model: 'claude-sonnet-5-5', usd: costUsd('claude-sonnet-5-5', USAGE), ok: true, cacheRead: 4000, cacheWrite: 0 })
     expect(TickLine.shape.calls.element.parse(t.attempts.at(-1))).toEqual(t.attempts.at(-1))
   })
 
