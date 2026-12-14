@@ -56,7 +56,11 @@ export interface FetcherOptions {
    * and this is not used, unless `unpinnedForTests` is set.
    */
   fetchImpl?: FetchImpl
-  /** Tests only: on the open web, call `fetchImpl` after the address check instead of the pinned connection. Never set in a run. */
+  /**
+   * On the open web, call `fetchImpl` after the address check instead of the pinned connection. Only for a web that is not the real
+   * one: a test's fake fetch, and the fast-forward on a recorded web (`recordedOpenWeb`), whose checked address is a fake one too.
+   * Never set where the real web is read: the server's fetcher is always pinned.
+   */
   unpinnedForTests?: true
   now?: () => number
   sleep?: (ms: number) => Promise<void>
@@ -385,7 +389,7 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
       while (lastAt.size > MAX_GAP_HOSTS) lastAt.delete(lastAt.keys().next().value!)
 
       // Pinned to the checked address, always: any fetchImpl (a wrapper around real fetch too) is not used on the open web.
-      // Only a test that says so (`unpinnedForTests`) gets its fake fetch here, called after the check passed.
+      // Only a fake or recorded web that says so (`unpinnedForTests`) gets its own fetch here, called after the check passed.
       const pinned = pin && options.unpinnedForTests !== true ? pinnedFetch(pin) : null
       try {
         return await oneHop(url, host, accept, pinned ? pinned.fetch : fetchImpl)

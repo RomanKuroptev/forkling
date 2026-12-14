@@ -59,6 +59,15 @@ function engineCommit(): string {
   }
 }
 
+/** The host the model client calls: Anthropic's API, or the one `ANTHROPIC_BASE_URL` names. */
+function modelHost(): string {
+  try {
+    return new URL(process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').hostname
+  } catch {
+    return 'api.anthropic.com'
+  }
+}
+
 async function main(): Promise<number> {
   const { values } = parseArgs({
     options: {
@@ -132,8 +141,9 @@ async function main(): Promise<number> {
     llm: dryRun ? fakeModel({ build: values.sessions, v5 }) : anthropicClient(),
     ...(values.sessions ? { sessions: dryRun ? { model: fakeSessionModel(), sandbox: fakeSandbox() } : { model: anthropicSessionModel(new Anthropic()), sandbox: createSandbox() } } : {}),
     fetchImpl: recorded ? recordedFetch(recorded) : snapshot ? snapshotFetch(snapshot) : dryRun ? fakeFetch : (url, init) => fetch(url, init),
-    // Only the real web waits out real gaps between requests.
-    ...(snapshot || recorded || dryRun ? { realSleep: async () => undefined } : {}),
+    // Only the real web waits out real gaps between requests. On any other web nothing real can be reached but the model's API in a
+    // run with real model calls: the network guard refuses the rest, and a refusal is a broken rail.
+    ...(snapshot || recorded || dryRun ? { realSleep: async () => undefined, ...(dryRun ? {} : { networkAllow: [modelHost()] }) } : { realWeb: true as const }),
     ...(recorded ? { v5Web: { search: recordedSearch(recorded), pageReader: recordedPageReader(recorded), resolver: fakeResolver(recorded) } } : {}),
     workCheck: createBrowserChecker(),
     pack: species.pack,

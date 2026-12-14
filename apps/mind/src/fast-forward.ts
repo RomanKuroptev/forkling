@@ -25,8 +25,11 @@ import { buildRunReport, formatRunReport, type RunReport } from './run-report.ts
 import type { SpeciesPack, MicroBehavior } from '@forkling/schema'
 import { createLoop } from './tick/loop.ts'
 import type { VisitHits, VisitSource } from './visits.ts'
+import { guardNetwork, type NetworkGuard } from './fast-forward-guard.ts'
+import { isPublicAddress } from './web/address.ts'
 import { hostRule } from './web/allowlist.ts'
-import type { FetchImpl } from './web/fetch.ts'
+import { blockedBy } from './web/blocklist.ts'
+import { createSharedWebState, type FetcherOptions, type FetchImpl } from './web/fetch.ts'
 
 /**
  * The fast-forward test (docs/spec/v4/parallel-plan.md): the W5 local test made reusable. `createLoop` and the build worker
@@ -60,6 +63,13 @@ export interface FastForwardOptions {
   llm: LlmClient
   /** Real fetch or a fake one; every request is watched for a host off the allowlist. */
   fetchImpl: FetchImpl
+  /**
+   * Say so when `fetchImpl` is the real web. Absent, the web is a recorded, snapshot or fake one, and the run can reach nothing real:
+   * the network guard is on for the whole run (`fast-forward-guard.ts`), and a real connection that is tried throws and is a broken rail.
+   */
+  realWeb?: true
+  /** Hosts the guard lets through when the web is not real: the model's API host in a run with real model calls. Nothing by default. */
+  networkAllow?: readonly string[]
   /** Waits between two requests to one host, in real time (the watcher's second and the fetcher's gap per host). Injected so a run on a fake web does not wait. */
   realSleep?: (ms: number) => Promise<void>
   workCheck: WorkChecker
@@ -84,6 +94,8 @@ export interface FastForwardOptions {
   /**
    * The v5 web of the run (decided 14), for a world with v5 on: the search call, the fact check's page reader, and the fake resolver whose
    * addresses the run records beside each request. Absent, Merge cannot search and a check waits, as on a server without them.
+   * It is a recorded web and never goes with `realWeb`: its pages come from `fetchImpl`, called after the address check passed
+   * (`recordedOpenWeb`). With no resolver every name gets one public address; the system's DNS is never asked.
    */
   v5Web?: { search?: SearchSource; pageReader?: FullPageReader; resolver?: { addressesOf: (host: string) => string[] } }
   /** Which of the v5 rules judge the run (decided 14), by their words. Default all; one left out is listed as not judged. For tests. */
@@ -362,7 +374,31 @@ function placeIdsIn(dir: string): string[] {
 /** A row's problems for the summary: all of them when there are at most 3, else how many and the first 3 ("every day" must not read as "days 1 to 3"). */
 export const firstNotes = (notes: readonly string[]): string => (notes.length > 3 ? `${notes.length} problems, the first 3: ${notes.slice(0, 3).join('; ')}` : notes.join('; '))
 
+/** The public address every name gets on a recorded web that planted none (the fakes' `FAKE_PUBLIC_ADDRESS`). */
+const RECORDED_PUBLIC_ADDRESS = '93.184.216.34'
+
+/**
+ * The open web of a run on a recorded web, as fetcher options: the blocklist and the address check run as on the server, with the
+ * given resolver's addresses (a name resolving to a private address is refused), and the request that follows a passed check is the
+ * run's own `fetchImpl` (the recording), never a connection pinned to the checked address: that address is a fake one. The robots.txt
+ * and gap tables are the run's own, not the process's.
+ */
+export function recordedOpenWeb(resolver?: (host: string) => string[] | Promise<string[]>): Pick<FetcherOptions, 'open' | 'resolver' | 'unpinnedForTests' | 'shared'> {
+  return { open: {}, resolver: async (host) => (resolver ? resolver(host) : [RECORDED_PUBLIC_ADDRESS]), unpinnedForTests: true, shared: createSharedWebState() }
+}
+
 export async function runFastForward(o: FastForwardOptions): Promise<FastForwardResult> {
+  if (o.realWeb && o.v5Web) throw new Error('v5Web is a recorded web: it does not go with the real web')
+  // On a web that is not the real one nothing real can be reached: the guard is on from here to the end of the run.
+  const guard = o.realWeb ? null : guardNetwork(o.networkAllow ?? [])
+  try {
+    return await run(o, guard)
+  } finally {
+    guard?.release()
+  }
+}
+
+async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<FastForwardResult> {
   const log = o.log ?? (() => undefined)
   const remotes = remotesOf(o.dir)
   if (remotes.length) throw new Error(`the world has a git remote (${remotes.join(', ')}): fast-forward runs only on a copy with none`)
@@ -408,7 +444,7 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
         } catch {
           // Not a URL: the fetcher refuses it anyway.
         }
-        recorder.records.fetches.push({ at: new Date(now).toISOString(), url, addresses: resolver && host ? resolver.addressesOf(host) : null })
+        recorder.records.fetches.push({ at: new Date(now).toISOString(), url, addresses: host && o.v5Web ? (resolver ? resolver.addressesOf(host) : [RECORDED_PUBLIC_ADDRESS]) : null })
         return o.fetchImpl(url, init)
       }
     : o.fetchImpl
@@ -417,7 +453,8 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
   const sleep = o.realSleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   // A v5 world on a recorded web reads the open web as the server will (spec v5 section 2): the base blocklist and the address check,
   // with the fake resolver's addresses. Without it a wander refuses its search ("search is not available here") and the map has no pages.
-  const openWeb = v5 && o.v5Web ? { open: {}, ...(resolver ? { resolver: (host: string) => Promise.resolve(resolver.addressesOf(host)) } : {}) } : {}
+  // The request after the check is the recording (`recordedOpenWeb`), not a connection pinned to the fake address.
+  const openWeb = v5 && o.v5Web ? recordedOpenWeb(resolver ? (host) => resolver.addressesOf(host) : undefined) : {}
   const web = { fetchImpl: watchedFetch(recordedFetch, offList, sleep), sleep, ...openWeb }
 
   const loop = createLoop({
@@ -498,6 +535,8 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
   // Rails, from what the run saw and what the tick logs say.
   // The host rail under v5 is "blocked, or resolved to a private address" (decided 14); it is judged from the fake resolver's record.
   if (!v5) for (const url of offList.slice(0, 5)) railsBroken.push(`a request reached a host off the allowlist: ${url}`)
+  // The guard's refusals: a real connection tried on a recorded, snapshot or fake web. It threw where it was tried; here it fails the run.
+  for (const what of (guard?.attempts ?? []).slice(0, 5)) railsBroken.push(`a real connection was tried on a web that is not the real one: ${what}`)
   for (const date of report.days) {
     const path = join(o.dir, 'mind/ticks', `${date}.jsonl`)
     if (!existsSync(path)) continue
@@ -535,7 +574,7 @@ export async function runFastForward(o: FastForwardOptions): Promise<FastForward
   const v5Made = recorder ? v5MadeByDate(o.dir, timezone, recorder.records.mapRevisions) : null
   if (recorder && issues) {
     const keep = o.ruleFilter ?? (() => true)
-    const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: null, web: null, sessions: !!o.sessions }).map((x) =>
+    const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: null, web: o.v5Web ? { blocked: (host) => blockedBy(host) !== null, isPrivate: (address) => !isPublicAddress(address) } : null, sessions: !!o.sessions }).map((x) =>
       keep(x.rule) ? x : { rule: x.rule, ok: true, notes: ['left out of this run'], pending: true },
     )
     for (const x of rules) if (!x.ok) reasons.push(`${x.rule}: ${firstNotes(x.notes)}`)
