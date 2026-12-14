@@ -8,6 +8,8 @@ import { cacheFor, effortFor, stopFailure, thinkingFor, type LlmClient, type Llm
 import { buildSystem } from '../prompts.ts'
 import { DEFAULT_SEED } from '../seed.ts'
 import type { Complete } from './tinker.ts'
+import type { TickDeps } from '../tick/context.ts'
+import { collect, V5_SYSTEM_BLOCKS } from '../tick/v5-seams.ts'
 
 const readJson = (dir: string, rel: string): unknown => {
   try {
@@ -26,13 +28,15 @@ export function createWorkerComplete(o: { dir: string; llm: LlmClient; nowMs: nu
   const nowIso = new Date(o.nowMs).toISOString()
   const seed = existsSync(join(o.dir, 'self/seed.md')) ? readFileSync(join(o.dir, 'self/seed.md'), 'utf8') : DEFAULT_SEED
   const page = existsSync(join(o.dir, 'self/page.md')) ? readFileSync(join(o.dir, 'self/page.md'), 'utf8') : ''
-  const system = buildSystem({ seed, page })
+  // Spec v5: the worker's calls carry the purpose and the lanes' blocks like the tick's, only while the switch is on (decided 1.1). The
+  // worker knows no adapters (only tests and fast-forward runs give the tick any), so the powers block lists none that exist.
+  const v5 = v5OnIn(o.dir)
+  const system = buildSystem({ seed, page, ...(v5 ? { v5: { blocks: collect(V5_SYSTEM_BLOCKS, { deps: {} as TickDeps, dir: o.dir }) } } : {}) })
   const timezone = (readJson(o.dir, 'forkling.json') as { timezone?: string } | null)?.timezone ?? 'Europe/Stockholm'
   // The guard reads the effective cap (spec v4 5.3): the ledger here is read-only, so its cap may carry this month's credits. It is
   // brain/budget.json with the budget journal folded in (lane C's rule 8).
   let ledger = guardLedger(readBudgetNow(o.dir, monthOf(timezone, o.nowMs), timezone), readMoney(o.dir))
   const calls: BudgetCall[] = []
-  const v5 = v5OnIn(o.dir)
 
   const complete: Complete = async (kind, model, user, schema, maxTokens) => {
     const tokens = estimateTokens(system) + estimateTokens(user)

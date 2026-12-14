@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildSystem } from '../src/prompts.ts'
-import { PURPOSE_LINES } from '../src/prompts/system.ts'
+import { PURPOSE_LINES, WANDER_SEARCH } from '../src/prompts/system.ts'
 import { closedBlock, CLOSED_LINES, powerLine, powersBlock } from '../src/proposals/purpose.ts'
 import { CLOSED_FOR_NOW_FOR_MERGE } from '../src/proposals/rules.ts'
 import { DEFAULT_SEED } from '../src/seed.ts'
@@ -146,6 +146,9 @@ describe('no v5 prompt names a way to earn (one word list, ways-to-earn.ts)', ()
       return [`a returned proposal (${thinkKind})`, describeV5Blocks([returnedProposalBlock(t)!, returnedReasonsBlock(t)!]).join('\n'), []]
     }),
     ['a returned proposal, pinned', readFileSync(join(__dirname, 'golden/v5-returned.txt'), 'utf8'), []],
+    // The wander line where Merge can search (decided 7.10), alone and in the whole v5 system prompt with every block.
+    ['the search line', WANDER_SEARCH, []],
+    ['the v5 system prompt with the search line', buildSystem({ seed: DEFAULT_SEED, build: true, search: true, v5: { blocks: [closedBlock(), powersBlock({ deps: deps(['fake']), dir: sampleWorldDir('day-20') })] } }), [CLOSED_RULE_2]],
     ['hints block', describeV5Blocks([hintsBlock({ quest: { hints: [hint] }, thinkKind: 'decide', tz: 'Europe/Stockholm', mind: {} } as never)!]).join('\n'), []],
   ]
   for (const [name, text, allowed] of prompts) it(name, () => expect(waysToEarnIn(text, allowed)).toEqual([]))

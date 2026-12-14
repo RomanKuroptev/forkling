@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Decision, DecisionV5, planStepFrom } from '../src/decision.ts'
 import { outputFormat, type LlmClient, type LlmRequest } from '../src/llm.ts'
 import { buildSystem } from '../src/prompts.ts'
+import { WANDER_SEARCH } from '../src/prompts/system.ts'
 import { DEFAULT_SEED } from '../src/seed.ts'
 import { loadSpecies } from '../src/species.ts'
 import { runTick } from '../src/tick.ts'
@@ -20,15 +21,19 @@ import { waysToEarnIn } from './ways-to-earn.ts'
 
 const wanderOf = (system: string) => system.split('\n').find((l) => l.startsWith('- wander:'))!
 const v4 = buildSystem({ seed: DEFAULT_SEED })
+// The v5 system prompt where no search can run: the purpose lines and the propose verb are there (they are pinned in purpose.test.ts).
+const v5 = buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [] } })
 const searching = buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [] }, search: true })
 
 describe('the wander line where Merge can search (v5)', () => {
   it('is pinned word for word', async () => {
     await expect(wanderOf(searching)).toMatchFileSnapshot('golden/v5-wander-search.txt')
   })
-  it('adds to the v4 line and changes nothing else in the system prompt', () => {
-    expect(wanderOf(searching).startsWith(wanderOf(v4))).toBe(true)
-    expect(searching.replace(wanderOf(searching), wanderOf(v4))).toBe(v4)
+  it('adds only its own text to the v4 line and changes nothing else in the v5 system prompt', () => {
+    expect(wanderOf(v5)).toBe(wanderOf(v4))
+    expect(wanderOf(searching)).toBe(wanderOf(v4) + WANDER_SEARCH)
+    expect(searching.replace(wanderOf(searching), wanderOf(v5))).toBe(v5)
+    expect(searching.length).toBe(v5.length + WANDER_SEARCH.length)
   })
   it('says what the query is, what happens, the limits from the code, and that the public web is open', () => {
     const line = wanderOf(searching)
@@ -50,10 +55,13 @@ describe('the wander line where Merge can search (v5)', () => {
     expect(added).not.toMatch(/rent|money|earn|pay|\$/i)
     expect(added).not.toMatch(/such as|for example|like\b|e\.g\./i)
   })
-  it('is the v4 prompt byte for byte with v5 off, and with v5 on where no search can run', () => {
-    expect(buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [] } })).toBe(v4)
-    expect(buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [] }, search: false })).toBe(v4)
+  it('is the v4 prompt byte for byte with v5 off, and the v5 prompt byte for byte with v5 on where no search can run', () => {
+    expect(buildSystem({ seed: DEFAULT_SEED, search: false })).toBe(v4)
+    expect(buildSystem({ seed: DEFAULT_SEED, search: undefined })).toBe(v4)
+    expect(buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [] }, search: false })).toBe(v5)
+    expect(buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [] }, search: undefined })).toBe(v5)
     expect(v4).not.toMatch(/search the web/)
+    expect(v5).not.toMatch(/search the web/)
   })
 })
 
@@ -78,14 +86,15 @@ const NOW = '2026-11-03T09:00:00Z'
 
 let dir: string
 const file = (rel: string) => join(dir, rel)
-beforeEach(() => {
+const fresh = () => {
   dir = mkdtempSync(join(tmpdir(), 'search-line-'))
   copyFileSync(join(merge, 'forkling.json'), file('forkling.json'))
   mkdirSync(file('places'))
   mkdirSync(file('mind'))
   copyFileSync(join(world, 'places/home.json'), file('places/home.json'))
   copyFileSync(join(world, 'places/workshop.json'), file('places/workshop.json'))
-})
+}
+beforeEach(fresh)
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
@@ -117,5 +126,13 @@ describe('the tick tells Merge it can search only where it can', () => {
   })
   it('not with v5 off, whatever the tick was given', async () => {
     for (const system of await systemsOf({ v5: false, search: true })) expect(wanderOf(system)).toBe(wanderOf(v4))
+  })
+  it('with v5 off the whole system prompt is byte for byte the same with a search source and without one', async () => {
+    const withSource = await systemsOf({ v5: false, search: true })
+    rmSync(dir, { recursive: true, force: true })
+    fresh()
+    const without = await systemsOf({ v5: false, search: false })
+    expect(withSource).toEqual(without)
+    for (const system of withSource) expect(system).not.toMatch(/search the web|## Your purpose/)
   })
 })
