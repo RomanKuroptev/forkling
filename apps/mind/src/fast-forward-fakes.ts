@@ -77,6 +77,15 @@ const fakeProposal = (user: string) =>
       }
     : null
 
+/**
+ * The read call's answer: it follows the first link it is shown (the first search result when choosing, a page's first link after),
+ * keeps nothing and says little. So a dry run's wander reads recorded pages through the fetcher, robots.txt and all.
+ */
+const fakeRead = (user: string) => {
+  const links = user.slice(user.lastIndexOf('Links you could follow:'))
+  return { reaction: 'A plain page that says what it is for.', topics: [], interest: 3, souvenir: null, next: /\n1\. /.test(links) ? 1 : null, look: null }
+}
+
 /** The second reader's answer: one verdict per fact it was shown. */
 const fakeReview = (user: string) => {
   const facts = [...user.matchAll(/<data source="fact-\d+">/g)].length
@@ -162,6 +171,7 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
         parsed = fakeProposal(req.user)
         if (parsed) proposed = true
       } else if (opts.v5 && req.kind === 'factcheck') parsed = fakeReview(req.user)
+      else if (opts.v5 && req.kind === 'read') parsed = fakeRead(req.user)
       else if (opts.v5 && req.kind === 'sleeplate') parsed = fakeRewrite(req.user)
       else if (opts.v5 && req.kind === 'goalreview') parsed = { action: 'continue', text: null, reason: 'It is still what I want.', moved: 'Little moved: one small thing a day.', project: null }
       else if (opts.v5 && req.kind === 'weekly') parsed = { about: null, aboutChanges: [], longGoal: { action: 'continue', text: null, reason: 'It is still what I want.' }, renames: [], request: null, requestKind: null, requestTitle: null }
