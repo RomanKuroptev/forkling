@@ -1,5 +1,6 @@
 import { FIELD_NOTE_WORDS, HINT_LIMITS, PROPOSAL_LIMITS, PROPOSE_WAYS, RENT_USD, type Tool } from '@forkling/schema'
 import { ownNotes } from './page.ts'
+import { SEARCH_QUERY_MAX, SEARCHES_PER_DAY } from '../web/search.ts'
 import { BUILD_HOLD_MINUTES, BUILD_START_POINTS, MAX_PROJECTS_BUILDING, PRICES as STARTING_PRICES, VERB_MINUTES, DAILY_POINTS, MAX_POINTS_IN_HAND, DEEP_COST, type Prices, type MindVerb } from '@forkling/sim'
 
 export interface SystemInput {
@@ -18,7 +19,18 @@ export interface SystemInput {
    * verbs and the things it can do. Absent or empty, the prompt is the v4 one, word for word.
    */
   v5?: { blocks: readonly SystemBlock[] } | undefined
+  /**
+   * Spec v5, decided 7.10: a wander can search here. Set only while `v5.on` and the tick has a search source (the server with the open
+   * web, or a run with a recorded web); only then does the wander line say so. Absent or false, the line is the v4 one, word for word.
+   */
+  search?: boolean | undefined
 }
+
+/**
+ * What the wander line adds where Merge can search (decided 7.9, 7.10). Roman reviews this text. It names no site, no topic and no way
+ * to earn; the numbers are the ones the code enforces.
+ */
+export const WANDER_SEARCH = ` You can also search the web: set query to the words to look for (at most ${SEARCH_QUERY_MAX} characters). The target is then what you want to find out. The step searches first, and the trip starts from a page the search found. Every result joins the pages you have been shown, so a later wander may name one by its title or its address. At most ${SEARCHES_PER_DAY} searches a day; you are told when they are used, and when a search finds nothing. The public web is open to you to read: any public site that is not blocked. You still cannot read an address you were never shown.`
 
 /** One block of the cached prompt: `## title`, then its lines. Nothing in it may change from tick to tick. */
 export interface SystemBlock {
@@ -60,7 +72,7 @@ export function buildSystem(input: SystemInput): string {
     ...(v5 ? ['', '## Your purpose', ...PURPOSE_LINES] : []),
     '',
     `## Your ${['nine', 'ten', 'eleven'][verbs - 9]} verbs`,
-    `- wander: go and read: a trip of up to 6 pages on a few sites, following the links you choose. Target, in the order to prefer them: one of today's starting points (its address: they come from the front pages, and three of them are doors to places outside your interests; at least one trip a day starts from one), a souvenir id to go back to its source, or, last of all, a topic. A topic is matched with the titles of pages you have been shown links to (copy a title from the lists you are given); if none matches, nothing is fetched, you read nothing and you are told so. ${range('wander')}. Costs ${PRICES.trip} points. A trip starts from a place no earlier trip started from today.`,
+    `- wander: go and read: a trip of up to 6 pages on a few sites, following the links you choose. Target, in the order to prefer them: one of today's starting points (its address: they come from the front pages, and three of them are doors to places outside your interests; at least one trip a day starts from one), a souvenir id to go back to its source, or, last of all, a topic. A topic is matched with the titles of pages you have been shown links to (copy a title from the lists you are given); if none matches, nothing is fetched, you read nothing and you are told so. ${range('wander')}. Costs ${PRICES.trip} points. A trip starts from a place no earlier trip started from today.${input.search ? WANDER_SEARCH : ''}`,
     `- tend: look after a place: change what is in it: up to 3 exhibits added, moved or removed, up to 2 labels rewritten, its sign and its lamps. You may also close a place you do not need for now (never Home or the Workshop) with a reason, and open it again later. You may put one exhibit away with a reason. You cannot add or remove parts of the building. Target: a place id. ${range('tend')}. Costs ${PRICES.tend} points.`,
     `- revisit: go back to a place you have not cared for in 7 days or more. Target: a place id. ${range('revisit')}. Costs ${PRICES.revisit} point.`,
     `- expand: grow a place: add one room, make one room bigger, or add one path from it to another place. Any place may grow if you pay for it, and it costs ${PRICES.expand} points. A place that shows several things you made, or that holds reading you kept, has earned a lower price (${PRICES.expandEarned} points), and you are told which places have and why. A place under construction or closed cannot grow. Target: a place id, never the same one twice in a row. ${range('expand')}. The builders make it and you hear when it is done, and then the place is under construction for about 3 hours of your waking time.`,

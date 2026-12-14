@@ -1,0 +1,121 @@
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Decision, DecisionV5, planStepFrom } from '../src/decision.ts'
+import { outputFormat, type LlmClient, type LlmRequest } from '../src/llm.ts'
+import { buildSystem } from '../src/prompts.ts'
+import { DEFAULT_SEED } from '../src/seed.ts'
+import { loadSpecies } from '../src/species.ts'
+import { runTick } from '../src/tick.ts'
+import { SEARCH_QUERY_MAX, SEARCHES_PER_DAY, type SearchSource } from '../src/web/search.ts'
+import { noBatch } from './noBatch.ts'
+import { waysToEarnIn } from './ways-to-earn.ts'
+
+/**
+ * The wander line tells Merge it can search, only where it can (v5 on and a search source in the tick). The first run with real models
+ * never searched: the plan schema had `query`, and no prompt said what it was.
+ */
+
+const wanderOf = (system: string) => system.split('\n').find((l) => l.startsWith('- wander:'))!
+const v4 = buildSystem({ seed: DEFAULT_SEED })
+const searching = buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [] }, search: true })
+
+describe('the wander line where Merge can search (v5)', () => {
+  it('is pinned word for word', async () => {
+    await expect(wanderOf(searching)).toMatchFileSnapshot('golden/v5-wander-search.txt')
+  })
+  it('adds to the v4 line and changes nothing else in the system prompt', () => {
+    expect(wanderOf(searching).startsWith(wanderOf(v4))).toBe(true)
+    expect(searching.replace(wanderOf(searching), wanderOf(v4))).toBe(v4)
+  })
+  it('says what the query is, what happens, the limits from the code, and that the public web is open', () => {
+    const line = wanderOf(searching)
+    expect(line).toContain(`set query to the words to look for (at most ${SEARCH_QUERY_MAX} characters)`)
+    expect(line).toContain(`At most ${SEARCHES_PER_DAY} searches a day`)
+    expect(line).toMatch(/the trip starts from a page the search found/)
+    // Roman's cut, 14 December 2026: the sentence ends at "find out".
+    expect(line).toContain(' characters). The target is then what you want to find out. The step searches first, and the trip starts from a page the search found.')
+    expect(line.slice(wanderOf(v4).length)).not.toMatch(/in your own words|matched with titles/)
+    expect(line).toMatch(/joins the pages you have been shown/)
+    expect(line).toMatch(/any public site that is not blocked/)
+    expect(SEARCH_QUERY_MAX).toBe(200)
+    expect(SEARCHES_PER_DAY).toBe(20)
+  })
+  it('names no way to earn, no site and no topic', () => {
+    const added = wanderOf(searching).slice(wanderOf(v4).length)
+    expect(waysToEarnIn(added)).toEqual([])
+    expect(added).not.toMatch(/https?:|www\.|\.(com|org|net|io)\b/i)
+    expect(added).not.toMatch(/rent|money|earn|pay|\$/i)
+    expect(added).not.toMatch(/such as|for example|like\b|e\.g\./i)
+  })
+  it('is the v4 prompt byte for byte with v5 off, and with v5 on where no search can run', () => {
+    expect(buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [] } })).toBe(v4)
+    expect(buildSystem({ seed: DEFAULT_SEED, v5: { blocks: [] }, search: false })).toBe(v4)
+    expect(v4).not.toMatch(/search the web/)
+  })
+})
+
+describe('the query field of a v5 plan step', () => {
+  const stepSchema = (schema: unknown) => JSON.stringify(schema)
+  it('carries a description the model sees, only in the v5 answer', () => {
+    const v5 = stepSchema(outputFormat(DecisionV5).schema)
+    expect(v5).toContain(`A wander's web search: the words to look for, at most ${SEARCH_QUERY_MAX} characters. Null when the step does not search.`)
+    expect(stepSchema(outputFormat(Decision).schema)).not.toContain('query')
+  })
+  it('a real-shaped answer becomes a plan step with its query (the plan rule is tested in packages/sim: mind-plan-v5.test.ts)', () => {
+    const answer = { verb: 'wander', target: 'what small web toys people share', reason: 'I want to see what is out there.', minutes: 30, wantId: null, deep: null, size: null, plain: 'searching the web', proposal: null, kind: null, query: ' small web toys people share ' }
+    const step = planStepFrom(answer)
+    expect(step).toMatchObject({ verb: 'wander', targetId: 'what small web toys people share', query: 'small web toys people share' })
+  })
+})
+
+const merge = fileURLToPath(new URL('../../../templates/merge', import.meta.url))
+const world = fileURLToPath(new URL('../../../templates/forkling-world', import.meta.url))
+const cat = loadSpecies('cat')
+const NOW = '2026-11-03T09:00:00Z'
+
+let dir: string
+const file = (rel: string) => join(dir, rel)
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'search-line-'))
+  copyFileSync(join(merge, 'forkling.json'), file('forkling.json'))
+  mkdirSync(file('places'))
+  mkdirSync(file('mind'))
+  copyFileSync(join(world, 'places/home.json'), file('places/home.json'))
+  copyFileSync(join(world, 'places/workshop.json'), file('places/workshop.json'))
+})
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true })
+})
+
+const rest = { thought: 'Quiet.', longGoal: null, dropLongGoal: false, plan: [{ verb: 'rest', target: null, reason: 'Rest.', minutes: 30, wantId: null, deep: null, size: null }], planReason: 'A rest.', stayUpLate: null }
+const noSearch: SearchSource = async () => ({ results: [], searches: 0, usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } })
+
+async function systemsOf(options: { v5: boolean; search: boolean }): Promise<string[]> {
+  if (options.v5) writeFileSync(file('mind/config.json'), JSON.stringify({ v5: { on: true } }))
+  const seen: string[] = []
+  const llm: LlmClient = {
+    ...noBatch,
+    async complete<T>(req: LlmRequest<T>) {
+      seen.push(req.system)
+      return { parsed: rest as T, stopReason: 'end_turn', usage: { input: 800, cacheRead: 0, cacheWrite: 0, output: 200 } }
+    },
+  }
+  await runTick(dir, { now: new Date(NOW), llm, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona, ...(options.search ? { search: noSearch } : {}) })
+  expect(seen.length).toBeGreaterThan(0)
+  return seen
+}
+
+describe('the tick tells Merge it can search only where it can', () => {
+  it('with v5 on and a search source', async () => {
+    for (const system of await systemsOf({ v5: true, search: true })) expect(wanderOf(system)).toBe(wanderOf(searching))
+  })
+  it('not with v5 on and no search source', async () => {
+    for (const system of await systemsOf({ v5: true, search: false })) expect(wanderOf(system)).toBe(wanderOf(v4))
+  })
+  it('not with v5 off, whatever the tick was given', async () => {
+    for (const system of await systemsOf({ v5: false, search: true })) expect(wanderOf(system)).toBe(wanderOf(v4))
+  })
+})
