@@ -240,6 +240,8 @@ export async function tripStep(t: Tick): Promise<void> {
       // A failed read is said plainly on the open web: "could not read: 403" (spec v5 2.1 item 5b).
       // The narrow news rule on titles (decided 7.7), and the results read only to choose the first page (decided 7.10).
       ...(open ? { describeFailure: plainFailure, newsWord: narrowNewsWord } : {}),
+      // Under v5 a read page keeps a few of its own lines in its trail, for the map of ways and a proposal to quote.
+      ...(t.config.v5.on ? { keepLines: true } : {}),
       ...(first
         ? {
             choose: (item: Item) =>

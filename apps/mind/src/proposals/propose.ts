@@ -8,7 +8,7 @@ import { readProposalCheck } from '../world.ts'
 import { quoteInHeldLine, quoteOnPage } from './match.ts'
 import { buildProposeUser, buildScoutUser } from './prompts.ts'
 import { knownAddress, questSources, type QuestSource } from './sources.ts'
-import { mapDue, latestTrialEnd, romanCommented } from './state.ts'
+import { mapDue, mapDueWhy, romanCommented } from './state.ts'
 import { questWaits, updateProposal, updateProposalNow } from './steps.ts'
 import { writeV5Now } from '../tick/v5-seams.ts'
 import { clearQuestTry, mayTry, recordQuestTry, useFetch, type TryRule } from './quest-mind.ts'
@@ -283,7 +283,7 @@ async function propose(t: Tick, step: PlanStep, index: number, known: Proposal |
 async function scout(t: Tick, step: PlanStep, index: number): Promise<void> {
   const quest = t.quest!
   const sources = questSources(t)
-  const due = !quest.ways ? 'first' : latestTrialEnd(quest.proposals) !== null && mapDue(quest.ways, quest.proposals) ? 'trial-ended' : null
+  const due = mapDueWhy(quest.ways, quest.proposals)
   const user = buildScoutUser({ reason: step.reason, due, sources, map: quest.ways })
   if (!mayTry(t, 'scout', OPUS_TRIES)) return tell(t, 'I did not redraw my map: my last tries gave nothing usable, so I wait a while before the next.')
   recordQuestTry(t, 'scout', OPUS_TRIES)

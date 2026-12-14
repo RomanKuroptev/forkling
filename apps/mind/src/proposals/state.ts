@@ -25,12 +25,19 @@ export function latestTrialEnd(proposals: readonly Proposal[]): number | null {
   return latest
 }
 
-/** The map is due (decided 4.1.1, 4.1.2): it is missing, or older than the latest trial end. */
-export function mapDue(ways: WaysMap | null, proposals: readonly Proposal[]): boolean {
-  if (!ways) return true
+/**
+ * Why the map is due (decided 4.1.1, 4.1.2), or null when it is not: `first` when it is missing, `trial-ended` when it is older than
+ * the latest trial end. There is no other rule: a map never falls due by its age alone. The one rule behind the plan check's refusal,
+ * the propose step's, the scout call's first line and what Merge is told in its decide and morning calls.
+ */
+export function mapDueWhy(ways: WaysMap | null, proposals: readonly Proposal[]): 'first' | 'trial-ended' | null {
+  if (!ways) return 'first'
   const end = latestTrialEnd(proposals)
-  return end !== null && Date.parse(ways.writtenAt) < end
+  return end !== null && Date.parse(ways.writtenAt) < end ? 'trial-ended' : null
 }
+
+/** The map is due (decided 4.1.1, 4.1.2): it is missing, or older than the latest trial end. */
+export const mapDue = (ways: WaysMap | null, proposals: readonly Proposal[]): boolean => mapDueWhy(ways, proposals) !== null
 
 /**
  * Roman commented on a waiting proposal since it was sent (decided 3.2.4): only then may it be revised. Read from the comments the

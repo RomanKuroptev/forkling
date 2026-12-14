@@ -3,6 +3,7 @@ import { similarity } from '@forkling/sim'
 import { WebError } from './fetch.ts'
 import { isMemeTemplate, type Item, type ItemLink } from './item.ts'
 import type { SeenPage } from './lookup.ts'
+import { pageLines } from './page-lines.ts'
 import { chosenLink, clampInterest, clampReaction, cleanTopics } from './read.ts'
 import type { LookOutcome } from './look.ts'
 import type { Kept } from './read.ts'
@@ -56,6 +57,8 @@ export interface TripDeps {
    * used. Its answer's `next` is the only thing taken from it: no page, no souvenir, no look and no topic, and no read is counted.
    */
   choose?(item: Item): Promise<ReadOutcome>
+  /** Under v5: each page that was read keeps a few of its own lines in the trail (`pageLines`), for the scout and propose calls to quote. */
+  keepLines?: boolean
 }
 
 export interface TripInput {
@@ -245,6 +248,11 @@ export async function runTrip(deps: TripDeps, input: TripInput): Promise<TripRes
     const interest = clampInterest(answer.interest)
     if (interest <= BORING) stat(host).boring++
     const page: TrailPage = { url: item.url.slice(0, 500), title: item.title.slice(0, 200), fetchedAt: deps.now(), reaction: clampReaction(answer.reaction), topics, interest, ...guessMark(item.url) }
+
+    if (deps.keepLines) {
+      const lines = pageLines(item.text)
+      if (lines.length > 0) page.lines = lines
+    }
 
     for (const topic of topics) feeds.push({ topic, event: 'page', url: item.url, title: item.title })
 

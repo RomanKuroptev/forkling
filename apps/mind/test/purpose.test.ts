@@ -11,6 +11,7 @@ import { buildReviewUser } from '../src/proposals/check.ts'
 import { buildTrialReviewUser } from '../src/proposals/trials.ts'
 import { buildFieldNoteUser, buildNoteCheckUser } from '../src/proposals/fieldnotes.ts'
 import { buildHintReplyUser, hintsBlock } from '../src/proposals/hints.ts'
+import { MAP_DUE_LINES, questDayBlock } from '../src/proposals/quest-day.ts'
 import { ACTCHECK_SYSTEM, buildActCheckUser, shownFiles } from '../src/proposals/actcheck.ts'
 import { actOfferLine } from '../src/proposals/actdraft.ts'
 import type { TickDeps } from '../src/tick/context.ts'
@@ -130,6 +131,11 @@ describe('no v5 prompt names a way to earn (one word list, ways-to-earn.ts)', ()
       actOfferLine({ proposal: 'p', adapters: asks.map((a, i) => ({ id: `x${i}` as never, describe: 'd', asks: a })) }),
       [],
     ]),
+    // The lines that say the map comes first (decided 4.1.1), and the calls with a read page's lines (the note code adds).
+    ...(['first', 'trial-ended'] as const).map((why): [string, string, string[]] => [`quest day, map ${why}`, describeV5Blocks([{ tag: 'quest-day', lines: ['It is day 1.', MAP_DUE_LINES[why]] }]).join('\n'), []]),
+    ['quest day, from a tick with no map', describeV5Blocks([questDayBlock({ forkling: { dayOne: '2026-12-10' }, today: '2026-12-10', goals: {}, dir: '.', thinkKind: 'morning', quest: { proposals: [], ways: null, fieldNotes: [], hints: [] } } as never)!]).join('\n'), []],
+    ['scout, a read page', buildScoutUser({ reason: 'r', due: 'trial-ended', sources: [{ url: 'https://a.example/page', title: 'A page', lines: ['a thing the page says'], from: 'read' }], map: null }), [CLOSED_RULE_2]],
+    ['propose, a read page', buildProposeUser({ title: 'One idea', reason: 'r', revising: null, sources: [{ url: 'https://a.example/page', title: 'A page', lines: ['a thing the page says'], from: 'read' }], map: null, powers: [] }), [CLOSED_RULE_2]],
     ['hints block', describeV5Blocks([hintsBlock({ quest: { hints: [hint] }, thinkKind: 'decide', tz: 'Europe/Stockholm', mind: {} } as never)!]).join('\n'), []],
   ]
   for (const [name, text, allowed] of prompts) it(name, () => expect(waysToEarnIn(text, allowed)).toEqual([]))

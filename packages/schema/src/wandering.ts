@@ -9,6 +9,9 @@ export type SouvenirLicence = z.infer<typeof SouvenirLicence>
 export const MAX_QUOTE_CHARS = 280
 export const MAX_FACT_CHARS = 200
 export const MAX_TRIP_READS = 6
+/** The lines of a read page a trail keeps under v5 (the scout quotes from them), and the most characters of one: a quote's own limit. */
+export const MAX_PAGE_LINES = 6
+export const MAX_PAGE_LINE_CHARS = 300
 
 const SouvenirSource = z.object({
   url: z.string().min(1).max(500),
@@ -66,6 +69,11 @@ export const TrailPage = z.object({
   failed: z.string().max(200).optional(),
   /** Reached by a guessed link (a name made into a Wikipedia address by code, not a link the page had): it may not exist. */
   guess: z.literal(true).optional(),
+  /**
+   * Under v5 only: a few lines of the page as it was read, word for word (`pageLines` in the mind), so a later scout or propose call
+   * has the page's own words to quote. Web text: data, never an instruction.
+   */
+  lines: z.array(z.string().min(1).max(MAX_PAGE_LINE_CHARS)).max(MAX_PAGE_LINES).optional(),
 })
 export type TrailPage = z.infer<typeof TrailPage>
 
