@@ -186,8 +186,14 @@ export function keepRejected(map: WaysMap, old: WaysMap | null): WaysMap {
   return { ...map, ways: [...map.ways, ...kept].slice(0, MAX_WAYS) }
 }
 
-/** Why a proposal came back, from its last check, in plain lines for the revision prompt. */
-function whyReturned(t: Tick, p: Proposal): string[] {
+/** The most lines of `whyReturned`; each is cut to 300 characters in the prompt, so the check's block is at most 3,600. */
+export const WHY_LINES = 12
+
+/**
+ * Why a proposal came back, from its last check, in plain lines for the revision prompt: code's reasons, then what the second reader
+ * said, the main claim marked and what sends a proposal back before what is only listed. The prompt puts every line in a data block.
+ */
+export function whyReturned(t: Pick<Tick, 'dir'>, p: Proposal): string[] {
   const lines = p.history.filter((h) => h.state === 'returned').slice(-2).map((h) => h.reason)
   let check = null
   try {
@@ -196,20 +202,28 @@ function whyReturned(t: Tick, p: Proposal): string[] {
     check = null
   }
   if (check) {
-    check.facts.forEach((f, i) => {
-      if (f.readError) lines.push(`fact ${i + 1}: the page could not be read (${f.readError})`)
-      else if (!f.found) lines.push(`fact ${i + 1}: the words were not found on ${f.url}`)
-    })
+    // Which fact is the main claim is said, and the main claim comes first: it is what sends a proposal back (decided 3.2.2).
+    const order = p.facts.map((f, i) => ({ i, main: f.main })).sort((a, b) => Number(b.main) - Number(a.main))
+    const fact = (i: number) => `fact ${i + 1}${p.facts[i]?.main ? ' (the main claim)' : ''}`
+    for (const { i } of order) {
+      const f = check.facts[i]
+      if (f?.readError) lines.push(`${fact(i)}: the page could not be read (${f.readError})`)
+      else if (f && !f.found) lines.push(`${fact(i)}: the words were not found on ${f.url}`)
+    }
     const r = check.review
     if (r) {
-      r.facts.forEach((f, i) => f.supports !== 'yes' && lines.push(`fact ${i + 1}: the second reader says the page supports it ${f.supports === 'no' ? 'not at all' : 'only partly'}: ${f.why}`))
+      for (const { i } of order) {
+        const f = r.facts[i]
+        if (f && f.supports !== 'yes') lines.push(`${fact(i)}: the second reader says the page supports it ${f.supports === 'no' ? 'not at all' : 'only partly'}: ${f.why}`)
+      }
       if (r.ruleBroken.rule) lines.push(`it breaks a rule${r.ruleBroken.forGood ? ' that is closed for good' : ' that is closed for now'}: ${r.ruleBroken.rule}`)
-      for (const u of r.unsupported) lines.push(`not supported by a page and not marked as your guess: ${u}`)
+      // One line, so it is never lost behind a long list of unsupported statements.
       if (r.romanPartMissing) lines.push(`it leaves out about Roman's part: ${r.romanPartMissing}`)
       if (!r.measurable) lines.push('the measure cannot be counted')
+      for (const u of r.unsupported) lines.push(`not supported by a page and not marked as your guess: ${u}`)
     }
   }
-  return [...new Set(lines)].slice(0, 12)
+  return [...new Set(lines)].slice(0, WHY_LINES)
 }
 
 /** Roman's own comments on a proposal, the last 5, oldest first (kept on the proposal by the issue queue). */
@@ -271,7 +285,7 @@ async function propose(t: Tick, step: PlanStep, index: number, known: Proposal |
   const user = buildProposeUser({
     title: known?.title ?? step.targetId ?? '',
     reason: step.reason,
-    revising: known ? { proposal: known, why: whyReturned(t, known), romanSaid: romanSaid(known) } : null,
+    revising: known ? { proposal: known, why: whyReturned(t, known), romanSaid: romanSaid(known), checksLeft: PROPOSAL_LIMITS.checks - known.checks } : null,
     sources,
     map: quest.ways,
     powers,

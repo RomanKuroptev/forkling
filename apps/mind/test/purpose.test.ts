@@ -12,6 +12,8 @@ import { buildTrialReviewUser } from '../src/proposals/trials.ts'
 import { buildFieldNoteUser, buildNoteCheckUser } from '../src/proposals/fieldnotes.ts'
 import { buildHintReplyUser, hintsBlock } from '../src/proposals/hints.ts'
 import { MAP_DUE_LINES, questDayBlock } from '../src/proposals/quest-day.ts'
+import { returnedProposalBlock, returnedReasonsBlock } from '../src/proposals/returned.ts'
+import { MindState } from '@forkling/schema'
 import { ACTCHECK_SYSTEM, buildActCheckUser, shownFiles } from '../src/proposals/actcheck.ts'
 import { actOfferLine } from '../src/proposals/actdraft.ts'
 import type { TickDeps } from '../src/tick/context.ts'
@@ -118,7 +120,7 @@ describe('no v5 prompt names a way to earn (one word list, ways-to-earn.ts)', ()
   const CLOSED_RULE_2 = 'real-money prediction markets'
   const prompts: [string, string, string[]][] = [
     ['propose, new', buildProposeUser({ title: 'One idea', reason: 'r', revising: null, sources: [], map: null, powers: [] }), [CLOSED_RULE_2]],
-    ['propose, revision', buildProposeUser({ title: 'one-idea', reason: 'r', revising: { proposal: neutral, why: ['w'], romanSaid: ['s'] }, sources: [], map: null, powers: [] }), [CLOSED_RULE_2]],
+    ['propose, revision', buildProposeUser({ title: 'one-idea', reason: 'r', revising: { proposal: neutral, why: ['w'], romanSaid: ['s'], checksLeft: 2 }, sources: [], map: null, powers: [] }), [CLOSED_RULE_2]],
     ['propose, the shorter try', buildProposeFitUser({ title: 'One idea', parts: { want: neutral.want, need: neutral.need, risk: neutral.risk, measure: neutral.measure }, words: 269 }), []],
     ['scout', buildScoutUser({ reason: 'r', due: 'first', sources: [], map: null }), [CLOSED_RULE_2]],
     ['fact check (second reader)', buildReviewUser(neutral, { facts: [{ url: 'https://a.example/page', found: true, readError: null }], excerpts: ['a thing the page says'] }), [SECOND_READER_LIMIT_1, CLOSED_RULE_2]],
@@ -137,6 +139,13 @@ describe('no v5 prompt names a way to earn (one word list, ways-to-earn.ts)', ()
     ['quest day, from a tick with no map', describeV5Blocks([questDayBlock({ forkling: { dayOne: '2026-12-10' }, today: '2026-12-10', goals: {}, dir: '.', thinkKind: 'morning', quest: { proposals: [], ways: null, fieldNotes: [], hints: [] } } as never)!]).join('\n'), []],
     ['scout, a read page', buildScoutUser({ reason: 'r', due: 'trial-ended', sources: [{ url: 'https://a.example/page', title: 'A page', lines: ['a thing the page says'], from: 'read' }], map: null }), [CLOSED_RULE_2]],
     ['propose, a read page', buildProposeUser({ title: 'One idea', reason: 'r', revising: null, sources: [{ url: 'https://a.example/page', title: 'A page', lines: ['a thing the page says'], from: 'read' }], map: null, powers: [] }), [CLOSED_RULE_2]],
+    // A proposal that came back: what code says of it and the frame of the second reader's words (a missing check file: no words of its own).
+    ...(['decide', 'morning'] as const).map((thinkKind): [string, string, string[]] => {
+      const back = { ...neutral, state: 'returned' as const, checks: 1, history: [...neutral.history, { at: '2026-12-11T12:00:00.000Z', state: 'returned' as const, reason: 'the second reader did not find the main claim fully supported by its page' }] }
+      const t = { thinkKind, quest: { proposals: [back, { ...back, id: 'two-idea' }, { ...back, id: 'three-idea' }], ways: null, fieldNotes: [], hints: [] }, dir: join(tmpdir(), 'no-such-world'), mind: MindState.parse({}), tz: 'Europe/Stockholm' } as never
+      return [`a returned proposal (${thinkKind})`, describeV5Blocks([returnedProposalBlock(t)!, returnedReasonsBlock(t)!]).join('\n'), []]
+    }),
+    ['a returned proposal, pinned', readFileSync(join(__dirname, 'golden/v5-returned.txt'), 'utf8'), []],
     ['hints block', describeV5Blocks([hintsBlock({ quest: { hints: [hint] }, thinkKind: 'decide', tz: 'Europe/Stockholm', mind: {} } as never)!]).join('\n'), []],
   ]
   for (const [name, text, allowed] of prompts) it(name, () => expect(waysToEarnIn(text, allowed)).toEqual([]))

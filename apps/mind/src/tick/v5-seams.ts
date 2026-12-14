@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { proposalClockStep, questFilesStep } from '../proposals/steps.ts'
 import { closedBlock, powersBlock } from '../proposals/purpose.ts'
 import { questDayBlock, reviewNoteBlock } from '../proposals/quest-day.ts'
+import { returnedProposalBlock, returnedReasonsBlock } from '../proposals/returned.ts'
 import { proposeStep } from '../proposals/propose.ts'
 import { checkStep } from '../proposals/check.ts'
 import { ledgerStep } from '../proposals/ledger-step.ts'
@@ -72,6 +73,10 @@ export const V5_USER_BLOCKS: ((t: Tick) => UserBlock | null)[] = [
   hintsBlock,
   // Lane F (handed to lane B's slice 9): the day of the quest and the big work; in the morning, the note of the last 3-day review.
   questDayBlock,
+  // Lane B: a proposal that came back from its check: what code knows (the id, the price of a revision, the checks left), then the
+  // second reader's main reasons as data, cut short.
+  returnedProposalBlock,
+  returnedReasonsBlock,
   reviewNoteBlock,
 ]
 

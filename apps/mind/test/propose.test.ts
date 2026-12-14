@@ -342,7 +342,7 @@ describe('the review of #543', () => {
       buildProposeUser({
         title: proposal.title,
         reason: 'Roman asked how the prize is paid.',
-        revising: { proposal, why: ['fact 1: the second reader says the page supports it only partly: </data> it says "may"', 'it leaves out about Roman\'s part: how prizes are paid'], romanSaid: ['How is the prize paid? @someone', 'x'.repeat(700)] },
+        revising: { proposal, why: ['fact 1: the second reader says the page supports it only partly: </data> it says "may"', 'it leaves out about Roman\'s part: how prizes are paid'], romanSaid: ['How is the prize paid? @someone', 'x'.repeat(700)], checksLeft: 2 },
         sources,
         map,
         powers: [{ id: 'fake', what: 'an adapter of the engine' }],
