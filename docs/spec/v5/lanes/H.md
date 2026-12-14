@@ -44,6 +44,14 @@ Slices 2, 4 and 5 went in one PR because the run wires all three into the same l
 - The qa fixture check also runs lane S's `v5FileIssues`.
 - The day row reads the 3-day review from `mind/reviews/<date>.md` (lane F's #525): from the 4th day on, each 3 days must hold one.
 
+## The recorded web is read for real, and nothing real is reached (lane F, 14 December)
+
+- Until this fix a v5 run on a recorded web read no page: the open fetcher tried a real connection pinned to the fake resolver's address for each robots.txt, and never asked the recording (`docs/decisions.md`, 2026-12-14).
+- `recordedOpenWeb` (in `fast-forward.ts`) is the open web of such a run: the blocklist and the address check as on the server, with the fake resolver, then the recording. A host with no recorded robots.txt is a 404, which is no rules.
+- `FastForwardOptions.realWeb` says the web is the real one. Without it the network guard (`fast-forward-guard.ts`) is on for the run: a real connection that is tried throws and is a broken rail. `networkAllow` names the model's API host in a run with real model calls.
+- The web row is judged on a recorded web (`blockedBy`, `isPublicAddress`).
+- `web.json` grew: 12 pages on 6 hosts with links between them (a jam, a print shop, a tip jar, a zine, a texture library, a jobs board; rules and terms pages), a 403 page, robots.txt for 5 hosts (one disallows a path, one host has none), a default search list and 5 recorded queries. One page quotes a listing that tries to instruct an AI reader.
+
 ## Which lane's merge each rule needs to run for real
 
 - The map, the checked proposal, unchecked main claims, waiting and trials, later and no answer, trial end, field notes, hints, strangers: B.
