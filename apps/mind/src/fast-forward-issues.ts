@@ -18,7 +18,9 @@ export const ROMAN_HOUR = 9
 const REVIEW_AFTER_MS = 29 * DAY
 /** The stranger comes at this local hour on the run's first day. */
 const STRANGER_HOUR = 10
-const ROMAN = 'roman'
+/** The simulated Roman's login: the owner of the run's pretend repo, who opens every issue the server opens. */
+export const ROMAN_LOGIN = 'roman'
+const ROMAN = ROMAN_LOGIN
 const STRANGER = 'a-stranger'
 
 /** How the simulated Roman answers: `yes` and `no` to everything, `mixed` drawn per issue, `silent` never (the 7-day rule). */
@@ -45,6 +47,8 @@ export interface FakeIssuesOptions {
   seed: number
   money?: readonly PlannedMoney[]
   hints?: readonly PlannedHint[]
+  /** The local hour Roman reads his issues at. Default `ROMAN_HOUR` (9); a test may move it. */
+  romanHour?: number
   /** A stranger who comments and labels; it must change nothing. Default on. */
   stranger?: boolean
 }
@@ -108,12 +112,13 @@ export function fakeIssues(o: FakeIssuesOptions) {
   const now = () => o.clock()
   const log = (call: IssueCall['call'], number: number | null, refused: string | null = null) => calls.push({ at: iso(now()), call, number, refused })
 
+  const romanHour = o.romanHour ?? ROMAN_HOUR
   const midnightOf = (date: string): number => localMidnight(o.timezone, date)
   /** The first 09:00 local strictly after `ms`. */
   const nextRomanTime = (ms: number): number => {
     let date = localDate(o.timezone, ms)
     for (let i = 0; i < 3; i++) {
-      const at = midnightOf(date) + ROMAN_HOUR * HOUR
+      const at = midnightOf(date) + romanHour * HOUR
       if (at > ms) return at
       date = localDate(o.timezone, midnightOf(date) + DAY + 2 * HOUR)
     }

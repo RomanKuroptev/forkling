@@ -18,6 +18,8 @@ export interface ActQueueSeam {
   commit: ActQueueDeps['commit']
   repoUrl: string
   owner: string
+  /** Lane H's crash hook (decided 14, `ActQueueDeps.afterSendingCommitted`). Only a fast-forward run and tests set it; the server never does. */
+  afterSendingCommitted?: ActQueueDeps['afterSendingCommitted']
 }
 
 /**
@@ -104,6 +106,7 @@ export async function actQueueStep(t: Tick): Promise<void> {
       commit: seam.commit,
       repoUrl: seam.repoUrl,
       owner: seam.owner,
+      ...(seam.afterSendingCommitted ? { afterSendingCommitted: seam.afterSendingCommitted } : {}),
     })
     for (const p of r.problems) t.notes.push(`acts: ${p}`)
     if (r.busy) t.notes.push(`acts: another run holds the queue (pid ${r.busy.pid}${r.busy.ageSeconds === null ? '' : `, ${r.busy.ageSeconds} s`})`)

@@ -16,7 +16,8 @@ import { createTinkerHandler } from './builds/tinker-job.ts'
 import { costUsd, daysInMonth } from './budget.ts'
 import type { LlmClient } from './llm.ts'
 import { localMidnight } from './fast-forward-clock.ts'
-import { fakeIssues, type FakeIssues, type PlannedHint, type PlannedMoney, type RomanMode } from './fast-forward-issues.ts'
+import { fastForwardActs, type ActCrash, type FastForwardActs } from './fast-forward-acts.ts'
+import { fakeIssues, ROMAN_LOGIN, type FakeIssues, type PlannedHint, type PlannedMoney, type RomanMode } from './fast-forward-issues.ts'
 import { createV5Recorder, judgeV5Run } from './fast-forward-v5.ts'
 import type { FullPageReader } from './proposals/reader.ts'
 import type { SearchSource } from './tick/v5-seams.ts'
@@ -26,6 +27,7 @@ import type { SpeciesPack, MicroBehavior } from '@forkling/schema'
 import { createLoop } from './tick/loop.ts'
 import type { VisitHits, VisitSource } from './visits.ts'
 import { guardNetwork, type NetworkGuard } from './fast-forward-guard.ts'
+import { readActs } from './world.ts'
 import { isPublicAddress } from './web/address.ts'
 import { hostRule } from './web/allowlist.ts'
 import { blockedBy } from './web/blocklist.ts'
@@ -90,7 +92,7 @@ export interface FastForwardOptions {
    * The simulated Roman on the fake issue client (decided 14), for a world with v5 on: how he answers, the money he books and the hints
    * he gives, by run day. A planted stranger comments and labels too. Default: yes to everything, no money, no hints. Ignored with v5 off.
    */
-  roman?: { mode: RomanMode; money?: readonly PlannedMoney[]; hints?: readonly PlannedHint[] }
+  roman?: { mode: RomanMode; money?: readonly PlannedMoney[]; hints?: readonly PlannedHint[]; /** The local hour he answers at (default 9). For tests. */ hour?: number }
   /**
    * The v5 web of the run (decided 14), for a world with v5 on: the search call, the fact check's page reader, and the fake resolver whose
    * addresses the run records beside each request. Absent, Merge cannot search and a check waits, as on a server without them.
@@ -98,6 +100,14 @@ export interface FastForwardOptions {
    * (`recordedOpenWeb`). With no resolver every name gets one public address; the system's DNS is never asked.
    */
   v5Web?: { search?: SearchSource; pageReader?: FullPageReader; resolver?: { addressesOf: (host: string) => string[] } }
+  /**
+   * Acts (spec v5 10, decided 14), for a world with v5 on: the fake adapter is the engine's one adapter in this run and the act queue runs
+   * as on the server, with a pretend commit and the simulated Roman as the owner. So a granted proposal that needs the fake power can lead
+   * to an act that is drafted, checked, shown on an issue, answered by the simulated Roman and "sent" to nowhere. `crash` plans one
+   * crash on the first act that gets that far (`fast-forward-acts.ts`). Absent, the run has no adapter and the acts rule is not judged.
+   * Never on a server: only this run and tests build it.
+   */
+  acts?: { crash?: ActCrash | null }
   /** Which of the v5 rules judge the run (decided 14), by their words. Default all; one left out is listed as not judged. For tests. */
   ruleFilter?: (rule: string) => boolean
 }
@@ -166,6 +176,8 @@ export interface FastForwardResult {
   v5: boolean
   /** The fake issue client and everything that happened on it, in a v5 run. */
   issues: FakeIssues | null
+  /** The fake adapter's sends and the planned crashes that happened, in a v5 run with acts. */
+  acts: Pick<FastForwardActs, 'sends' | 'crashes' | 'commits'> | null
 }
 
 /** No remote, no push: the world is a throwaway copy, or not a repository at all. */
@@ -417,11 +429,13 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
   const models = allowedModels(v5)
   const recorder = v5 ? createV5Recorder(o.dir, () => now) : null
   const roman = o.roman ?? { mode: 'yes' as const }
-  const issues = v5 ? fakeIssues({ clock: () => now, timezone, startMs: o.startMs, roman: roman.mode, seed: forkling?.seed ?? 1, ...(roman.money ? { money: roman.money } : {}), ...(roman.hints ? { hints: roman.hints } : {}) }) : null
+  const issues = v5 ? fakeIssues({ clock: () => now, timezone, startMs: o.startMs, roman: roman.mode, seed: forkling?.seed ?? 1, ...(roman.money ? { money: roman.money } : {}), ...(roman.hints ? { hints: roman.hints } : {}), ...(roman.hour !== undefined ? { romanHour: roman.hour } : {}) }) : null
 
   let now = o.startMs
   const endMs = o.startMs + (o.durationMs ?? o.days * DAY)
   const clock = () => now
+  // The fake adapter and the act queue's seam, only in a v5 run that asked for them (decided 14). The owner is the simulated Roman.
+  const acts = v5 && issues && o.acts ? fastForwardActs({ dir: o.dir, clock, owner: ROMAN_LOGIN, crash: o.acts.crash ?? null }) : null
   const callTools: CallTools[] = recorder ? recorder.records.tools : []
   const watched = recorder ? recorder.watch(o.llm) : toolsWatch(o.llm, callTools, clock)
   // What the world's ledger has booked since the run began, over every month the run touched: the cap's second reader.
@@ -461,7 +475,7 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
     dir: o.dir,
     clock,
     git: null,
-    deps: { llm: capped.client, ...(o.sessions ? { sessions: o.sessions.model !== null } : {}), pack: o.pack, behaviors: o.behaviors, speciesPersona: o.speciesPersona, workCheck: o.workCheck, web, outsideCalls: () => [], visits: simulatedVisits({ clock, timezone, placeIds: () => placeIdsIn(o.dir) }), engine: o.engine, ...(issues ? { issues: issues.client } : {}), ...(v5 && o.v5Web?.search ? { search: capped.search(o.v5Web.search) } : {}), ...(v5 && o.v5Web?.pageReader ? { pageReader: o.v5Web.pageReader } : {}) },
+    deps: { llm: capped.client, ...(o.sessions ? { sessions: o.sessions.model !== null } : {}), pack: o.pack, behaviors: o.behaviors, speciesPersona: o.speciesPersona, workCheck: o.workCheck, web, outsideCalls: () => [], visits: simulatedVisits({ clock, timezone, placeIds: () => placeIdsIn(o.dir) }), engine: o.engine, ...(issues ? { issues: issues.client } : {}), ...(v5 && o.v5Web?.search ? { search: capped.search(o.v5Web.search) } : {}), ...(v5 && o.v5Web?.pageReader ? { pageReader: o.v5Web.pageReader } : {}), ...(acts ? { adapters: acts.adapters, actQueue: acts.seam } : {}) },
   })
   const stats: SessionStats = { runs: [], failures: [], waited: 0 }
   const projectsBefore = new Set(readProjects(o.dir).projects.map((p) => p.id))
@@ -497,6 +511,8 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
     } catch (e) {
       crashed('tick', e)
     }
+    // A planned crash while an act was being sent: the server's start comes next, before anything else runs.
+    acts?.afterTick()
     ticks++
     if (now - lastBuild >= BUILD_EVERY_MS) {
       lastBuild = now
@@ -574,7 +590,7 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
   const v5Made = recorder ? v5MadeByDate(o.dir, timezone, recorder.records.mapRevisions) : null
   if (recorder && issues) {
     const keep = o.ruleFilter ?? (() => true)
-    const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: null, web: o.v5Web ? { blocked: (host) => blockedBy(host) !== null, isPrivate: (address) => !isPublicAddress(address) } : null, sessions: !!o.sessions, stoppedAtCap: capped.reached && now < endMs ? { at: new Date(now).toISOString(), afterDays: (now - o.startMs) / DAY } : null }).map((x) =>
+    const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: acts ? acts.sends : null, crashes: acts ? acts.crashes : [], web: o.v5Web ? { blocked: (host) => blockedBy(host) !== null, isPrivate: (address) => !isPublicAddress(address) } : null, sessions: !!o.sessions, stoppedAtCap: capped.reached && now < endMs ? { at: new Date(now).toISOString(), afterDays: (now - o.startMs) / DAY } : null }).map((x) =>
       keep(x.rule) ? x : { rule: x.rule, ok: true, notes: ['left out of this run'], pending: true },
     )
     for (const x of rules) if (!x.ok) reasons.push(`${x.rule}: ${firstNotes(x.notes)}`)
@@ -604,10 +620,19 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
 
   const reportText = formatRunReport(report)
   writeFileSync(join(outDir, 'run-report.txt'), `${reportText}\n`)
-  const summary = summaryText({ o, from, to, pass, reasons, crashes, crashCount, railsBroken, report, capped, bookedUsd, ticks, shots, stoppedEarly: now < endMs, monthCap, sessions, v5, roman: issues ? roman : null })
+  const summary = summaryText({ o, from, to, pass, reasons, crashes, crashCount, railsBroken, report, capped, bookedUsd, ticks, shots, stoppedEarly: now < endMs, monthCap, sessions, v5, roman: issues ? roman : null, acts: acts ? { ...acts, planned: o.acts?.crash ?? null, files: actFiles(o.dir) } : null })
   const summaryPath = join(outDir, 'summary.md')
   writeFileSync(summaryPath, summary)
-  return { summaryPath, pass, reasons, sessions, v5, issues, crashes: crashCount, railsBroken, spentUsd: capped.spentUsd, stoppedAtCap: capped.reached, ticks, report }
+  return { summaryPath, pass, reasons, sessions, v5, issues, acts: acts ? { sends: acts.sends, crashes: acts.crashes, commits: acts.commits } : null, crashes: crashCount, railsBroken, spentUsd: capped.spentUsd, stoppedAtCap: capped.reached, ticks, report }
+}
+
+/** How many act files the world holds; none when they cannot be read. */
+function actFiles(dir: string): number {
+  try {
+    return readActs(dir).length
+  } catch {
+    return 0
+  }
 }
 
 function listShots(dir: string, projectId: string): string[] {
@@ -639,6 +664,8 @@ interface SummaryInput {
   sessions: SessionSummary | null
   v5: boolean
   roman: NonNullable<FastForwardOptions['roman']> | null
+  /** Acts in the run: the sends, the planned crash and how many act files the world holds at the end. */
+  acts: (Pick<FastForwardActs, 'sends' | 'crashes'> & { planned: ActCrash | null; files: number }) | null
 }
 
 /** What the build worker's session handler did in the run. */
@@ -715,6 +742,7 @@ function summaryText(s: SummaryInput): string {
   out.push(`- Engine: ${s.o.engine}`)
   out.push(`- World: ${s.o.dir}`)
   if (s.roman) out.push(`- Simulated Roman: ${s.roman.mode}; money: ${s.roman.money?.length ? s.roman.money.map((m) => `$${m.usd} on day ${m.day}`).join(', ') : 'none'}; hints: ${s.roman.hints?.length ?? 0}; a stranger comments and labels too`)
+  if (s.acts) out.push(`- Acts: the fake adapter and the act queue are in the run; ${s.acts.files} act${s.acts.files === 1 ? '' : 's'}, ${s.acts.sends.length} sent; planned crash: ${s.acts.planned ? `${s.acts.planned} (${s.acts.crashes.length} happened)` : 'none'}`)
   out.push(`- Rules: ${s.v5 ? "v5 (the world has v5 on: Opus allowed, spend judged over the whole run, sessions, proposals, field notes and map revisions count as made)" : 'as before v5 (the world has v5 off)'}`)
   out.push(`- Simulated: ${s.from} to ${s.to} (${s.o.days} days asked${s.stoppedEarly ? ', stopped early' : ''}), ${s.ticks} ticks`)
   out.push(`- Spent: $${s.capped.spentUsd.toFixed(3)} of a $${s.o.capUsd} cap${s.capped.refused ? ` (${s.capped.refused} calls refused at the cap)` : ''}; the daily pace is $${(s.monthCap / daysInMonth(s.from)).toFixed(2)}`)

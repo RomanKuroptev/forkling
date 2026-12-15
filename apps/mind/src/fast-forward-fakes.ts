@@ -47,6 +47,10 @@ export type FakeAnswers = Partial<Record<CallKind, FakeAnswer>>
 export const FAKE_V5_QUERY = 'small web pages'
 /** The one proposal the fake writes, once the map is there. */
 export const FAKE_V5_PROPOSAL = 'Pocket Jam entry'
+/** Its id: the title as a file name. */
+export const FAKE_V5_PROPOSAL_ID = 'pocket-jam-entry'
+/** The most acts the fake drafts in one run: enough for one to crash, one to be refused and one to go out. */
+export const FAKE_V5_ACTS = 3
 
 const JAM = 'https://jams.example.org/rules'
 const JAM_ALLOWS = 'AI-assisted entries are welcome if they are labelled as such on the entry page.'
@@ -59,20 +63,23 @@ const fakeWays = (user: string) =>
     { kind: 'print shop', place: 'Sell your prints', url: PRINTS, allowsAi: 'Work made with AI tools must be marked in the listing.', pay: 'unknown', evidenceUrl: null, romanPart: 'an account and payouts', needs: 'none', verdict: 'not-now' as const, reason: 'It needs more from Roman than one small setup.' },
   ].filter((w) => user.includes(w.url))
 
-/** The proposal: its main fact quotes the jam's rules word for word. Null when the prompt did not show that page. */
-const fakeProposal = (user: string) =>
+/**
+ * The proposal: its main fact quotes the jam's rules word for word. Null when the prompt did not show that page. With `acts` it asks
+ * for the fake power (the run has the fake adapter), so Roman's yes grants it.
+ */
+const fakeProposal = (user: string, acts = false) =>
   user.includes(JAM)
     ? {
         title: FAKE_V5_PROPOSAL,
         want: 'I want to enter one small labelled piece in the Pocket Jam and see what comes of it.',
-        need: 'Nothing beyond what I have: I make the piece here, and Roman submits it.',
+        need: acts ? 'The fake power, to send the entry in; Roman says yes or no to each send.' : 'Nothing beyond what I have: I make the piece here, and Roman submits it.',
         risk: 'It may go unnoticed; nobody is harmed if it does.',
         measure: 'Whether the entry is in by the end of the trial: one file in my works, counted by the engine.',
         facts: [
           { claim: 'Pocket Jam welcomes AI-assisted entries that are labelled as such.', url: JAM, quote: JAM_ALLOWS, main: true },
           { claim: 'Anyone may enter the Pocket Jam.', url: JAM, quote: 'Anyone may enter.', main: false },
         ],
-        needs: [],
+        needs: acts ? ['fake'] : [],
         opens: null,
       }
     : null
@@ -126,8 +133,13 @@ const fakeRewrite = (user: string) => {
  * as null. On day 1 it searches and writes its map of ways; the next morning it writes one proposal; it answers the scout, propose,
  * second-reader, trial-review, sleep-rewrite, 3-day and weekly review calls (fixture data, above). Without it the answers are word for word those of a world
  * before v5.
+ *
+ * `acts` (with `v5`, in a run that has the fake adapter): the proposal asks for the fake power; once it has proposed, its sketch step
+ * says it serves that proposal; and when a sketch's prompt offers an act (`actOfferLine`), the answer drafts one that says an AI made
+ * it, at most `FAKE_V5_ACTS` in a run. It answers the act's second reader with "send". `trial`: the world already has that proposal
+ * as a running trial, so there is no map and no proposal to write first.
  */
-export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: boolean } = {}): LlmClient & { calls: LlmRequest[] } {
+export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: boolean; acts?: boolean; trial?: boolean } = {}): LlmClient & { calls: LlmRequest[] } {
   const calls: LlmRequest[] = []
   const v5Fields = (plain: string, over: { proposal?: string; query?: string } = {}) => (opts.v5 ? { plain, proposal: over.proposal ?? null, kind: null, query: over.query ?? null } : {})
   const perKind = new Map<CallKind, number>()
@@ -135,8 +147,10 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
   const batches = new Map<string, string>()
   let sketches = 0
   let thoughts = 0
-  let mapped = false
-  let proposed = false
+  let mapped = !!opts.trial
+  let proposed = !!opts.trial
+  let actsDrafted = 0
+  const acts = !!opts.v5 && !!opts.acts
   return {
     calls,
     async complete<T>(req: LlmRequest<T>) {
@@ -147,7 +161,7 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
       const scripted = opts.answers?.[req.kind]
       if (scripted) parsed = scripted(req as LlmRequest, n)
       else if (req.kind === 'morning') {
-        const sketch = step('tinker', `a colour field ${sketches + 1}`, 45, 'I want to make a small thing to look at.', { size: 'sketch', ...v5Fields('making a colour field') })
+        const sketch = step('tinker', `a colour field ${sketches + 1}`, 45, 'I want to make a small thing to look at.', { size: 'sketch', ...v5Fields('making a colour field', acts && proposed ? { proposal: FAKE_V5_PROPOSAL_ID } : {}) })
         const rest = [step('rest', null, 30, 'Rest after.', v5Fields('resting')), step('rest', null, 30, 'Rest some more.', v5Fields('resting a bit more'))]
         // Under v5: the map first (a search, then the map), the proposal on a later morning, then the plain days as before.
         const quest =
@@ -170,9 +184,11 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
         parsed = { ways: fakeWays(req.user) }
         mapped = true
       } else if (opts.v5 && req.kind === 'propose') {
-        parsed = fakeProposal(req.user)
+        parsed = fakeProposal(req.user, acts)
         if (parsed) proposed = true
       } else if (opts.v5 && req.kind === 'factcheck') parsed = fakeReview(req.user)
+      // The act's second reader (decided 9.3): the fake's act is plain and says an AI made it.
+      else if (opts.v5 && req.kind === 'actcheck') parsed = { verdict: 'send', why: 'It matches the trial and says plainly that an AI made it.', unreadable: [] }
       else if (opts.v5 && req.kind === 'read') parsed = fakeRead(req.user)
       else if (opts.v5 && req.kind === 'sleeplate') parsed = fakeRewrite(req.user)
       else if (opts.v5 && req.kind === 'goalreview') parsed = { action: 'continue', text: null, reason: 'It is still what I want.', moved: 'Little moved: one small thing a day.', project: null }
@@ -183,6 +199,13 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
       else if (req.kind === 'sketch') {
         sketches++
         parsed = { meta: { title: `Colour field ${sketches}`, kind: 'art', about: 'A field of colour that turns slowly.', interest: null, sources: [] }, html: HTML(sketches) }
+        // The step offered an act (a running trial with a granted adapter): draft a plain one, a few times in a run.
+        const offered = acts ? /This step serves the trial \S+\. If something you already made should go out as part of that trial, add `act`: the adapter \(([a-z0-9-]+):/.exec(req.user) : null
+        if (offered) {
+          const draft = actsDrafted < FAKE_V5_ACTS
+          if (draft) actsDrafted++
+          parsed = { ...(parsed as object), act: draft ? { adapter: offered[1]!, targets: [{ place: 'Pocket Jam', text: `Colour field ${sketches}, a small piece made by an AI called Merge.` }], files: [], link: null } : null }
+        }
       } else if (req.kind === 'thought') {
         thoughts++
         const ids = [...req.user.matchAll(/(\d{4}-\d{2}-\d{2}#\d+) \|/g)].map((m) => m[1]!)

@@ -12,6 +12,7 @@ import { createSandbox } from './builds/sandbox-run.ts'
 import { anthropicSessionModel } from './builds/session.ts'
 import { hasCredentials } from './credentials.ts'
 import { fakeFetch, fakeModel, fakeResolver, fakeSandbox, fakeSessionModel, loadRecordedWeb, recordedFetch, recordedPageReader, recordedSearch } from './fast-forward-fakes.ts'
+import { ACT_CRASHES, type ActCrash } from './fast-forward-acts.ts'
 import { v5On } from './fast-forward-rules.ts'
 import { localMidnight, remotesOf, runFastForward } from './fast-forward.ts'
 import { parseHints, parseMoney, ROMAN_MODES, type RomanMode } from './fast-forward-issues.ts'
@@ -19,7 +20,7 @@ import { anthropicClient } from './llm.ts'
 import { loadSpecies } from './species.ts'
 import { snapshotFetch } from './web/snapshot.ts'
 
-const USAGE = `usage: pnpm --filter @forkling/mind fast-forward (--world <copy> | --clone-from <url> [--world <new dir>]) [--days 7] [--cap 3] [--start <YYYY-MM-DD>] [--out <dir>] [--sessions] [--capture-prompts] [--web-snapshot <dir>] [--roman yes|no|mixed|silent] [--money "<day>:<usd> ..."] [--hints <file>] [--dry-run]
+const USAGE = `usage: pnpm --filter @forkling/mind fast-forward (--world <copy> | --clone-from <url> [--world <new dir>]) [--days 7] [--cap 3] [--start <YYYY-MM-DD>] [--out <dir>] [--sessions] [--capture-prompts] [--web-snapshot <dir>] [--roman yes|no|mixed|silent] [--money "<day>:<usd> ..."] [--hints <file>] [--act-crash before-send|after-send] [--dry-run]
 
 The fast-forward test: createLoop and the build worker on a fake clock over a throwaway copy of a world, real Haiku and
 Sonnet calls through the budget guard with a hard cap for the run, the real web allowlist and fetcher (read-only). At the
@@ -42,6 +43,9 @@ end it writes the run report and a short summary (path printed). Exit code 0 on 
   --hints       a world with v5 on: a JSON file of Roman's hints, [{"day": 2, "text": "..."}], posted at 09:00 on their day
   --web-recorded  a world with v5 on: read pages, searches and names from a recorded web file (default for a v5 dry run:
                 apps/mind/test/fixtures/ff-v5/web.json); any host, nothing real is reached
+  --act-crash   a v5 dry run (it has the fake adapter and the act queue, so an act can be drafted, checked, answered by the simulated
+                Roman and "sent" to nowhere): plan one crash on the first act that gets there, before the adapter is called
+                (before-send) or after it sent and before the result is recorded (after-send). The act must never be sent again
   --dry-run     a smoke run with a fake model and a fake web: no key needed, nothing spent
 
 The model key comes from ANTHROPIC_API_KEY; without it only --dry-run runs.`
@@ -88,6 +92,7 @@ async function main(): Promise<number> {
       money: { type: 'string' },
       hints: { type: 'string' },
       'web-recorded': { type: 'string' },
+      'act-crash': { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   })
@@ -104,6 +109,9 @@ async function main(): Promise<number> {
   if (!Number.isFinite(cap) || cap <= 0 || cap > TOTAL_CAP_USD) throw new Error(`--cap is dollars, more than 0 and at most ${TOTAL_CAP_USD}\n\n${USAGE}`)
   const mode = values.roman as RomanMode
   if (!ROMAN_MODES.includes(mode)) throw new Error(`--roman is one of ${ROMAN_MODES.join(', ')}\n\n${USAGE}`)
+  const actCrash = values['act-crash'] as ActCrash | undefined
+  if (actCrash !== undefined && !ACT_CRASHES.includes(actCrash)) throw new Error(`--act-crash is one of ${ACT_CRASHES.join(', ')}\n\n${USAGE}`)
+  if (actCrash !== undefined && !dryRun) throw new Error('--act-crash goes with --dry-run: only a dry run has the fake adapter')
   const money = values.money ? parseMoney(values.money) : undefined
   const hints = values.hints ? parseHints(JSON.parse(readFileSync(resolve(process.env.INIT_CWD ?? process.cwd(), values.hints), 'utf8'))) : undefined
   const snapshot = values['web-snapshot'] ? resolve(process.env.INIT_CWD ?? process.cwd(), values['web-snapshot']) : null
@@ -143,7 +151,9 @@ async function main(): Promise<number> {
     days,
     capUsd: cap,
     startMs: localMidnight(timezone, startDate),
-    llm: dryRun ? fakeModel({ build: values.sessions, v5 }) : anthropicClient(),
+    // A v5 dry run has the fake adapter and the act queue (decided 14); a real run has no adapter, as the server has none.
+    llm: dryRun ? fakeModel({ build: values.sessions, v5, acts: v5 }) : anthropicClient(),
+    ...(v5 && dryRun ? { acts: { crash: actCrash ?? null } } : {}),
     ...(values.sessions ? { sessions: dryRun ? { model: fakeSessionModel(), sandbox: fakeSandbox() } : { model: anthropicSessionModel(new Anthropic()), sandbox: createSandbox() } } : {}),
     fetchImpl: recorded ? recordedFetch(recorded) : snapshot ? snapshotFetch(snapshot) : dryRun ? fakeFetch : (url, init) => fetch(url, init),
     // Only the real web waits out real gaps between requests. On any other web nothing real can be reached but the model's API in a
