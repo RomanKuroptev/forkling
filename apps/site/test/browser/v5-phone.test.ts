@@ -190,6 +190,29 @@ describe.skipIf(!browser)('the v5 pages in a browser', () => {
     await quest.context().close()
   }, 60_000)
 
+  it('a source’s link starts on the line its quote ends on, on a phone and on a laptop', async () => {
+    const out = site('day-20')
+    for (const rel of ['proposals/pocket-jam-entry/index.html', 'proposals/pattern-mugs/index.html', 'fieldnotes/jams-say-yes/index.html']) {
+      for (const width of [390, 1280]) {
+        const page = await open(out, rel, width)
+        const apart = await page.evaluate(() =>
+          Array.from(document.querySelectorAll('.q-quote a')).filter((a) => {
+            const before = a.previousSibling
+            if (!before) return true
+            const range = document.createRange()
+            range.selectNodeContents(before)
+            const lines = Array.from(range.getClientRects())
+            // The link's first box starts above the bottom of the quote's last line: the same line.
+            return a.getClientRects()[0]!.top >= lines[lines.length - 1]!.bottom - 1
+          }).length,
+        )
+        expect(await page.locator('.q-quote a').count(), rel).toBeGreaterThan(0)
+        expect(apart, `${rel} at ${width} px`).toBe(0)
+        await page.context().close()
+      }
+    }
+  }, 60_000)
+
   it('day 1 on a phone is not an empty page: who Merge is fills the screen under the logbook (change 6)', async () => {
     const page = await open(site('day-1'), 'index.html', 390)
     const who = (await page.locator('#who').boundingBox())!

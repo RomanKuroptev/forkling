@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { PROPOSAL_LIMITS, ProposalCheck, type ProposalReview } from '@forkling/schema'
-import { CONTRADICTED_LINE, DRAFT_CHECK_LINE, keptPrivateLine, LEFT_OUT_LINE, LEFT_OUT_LINE_RETURN, leftOutHiddenLine, NO_CHECK_LINE, NO_REVIEW_LINE, omissionIsPrivate, OMISSIONS_PUBLIC, proposalBody } from '../src/proposals.ts'
+import { CONTRADICTED_LINE, DRAFT_CHECK_LINE, keptPrivateLine, LEFT_OUT_LINE, LEFT_OUT_LINE_RETURN, leftOutHiddenLine, NO_CHECK_LINE, NO_REVIEW_LINE, omissionIsPrivate, OMISSIONS_PUBLIC, proposalBody, reasonAdds } from '../src/proposals.ts'
 import { loadQuest } from '../src/quest-data.ts'
 import { copyOfSample, page, put, readJsonFile, renderAt, windowOf } from './v5-helpers.ts'
 
@@ -93,6 +93,42 @@ describe('change 7: what the second reader says it leaves out', () => {
     const html = page(renderAt(copyOfSample('day-20'), 'day-20'), 'proposals/pattern-mugs/index.html')
     expect(windowOf(html, 'second-reader')).toContain('the second reader: the page does not say who pays postage')
     expect(windowOf(html, 'happened')).toContain('sent back to Merge<blockquote class="q-data">the second reader: the page does not say who pays postage</blockquote>')
+    // The reason stands once in "what happened" and once in the second reader's window, and nowhere else on the page.
+    const reason = 'the page does not say who pays postage'
+    expect(windowOf(html, 'happened').split(reason)).toHaveLength(2)
+    expect(windowOf(html, 'second-reader').split(reason)).toHaveLength(2)
+    expect(html.split(reason)).toHaveLength(3)
+  })
+  it('what happened: an event’s box is drawn only when its reason says more than its line', () => {
+    expect(reasonAdds('checked, sent to Roman', 'checked, and sent to Roman')).toBe(false)
+    expect(reasonAdds('Roman said yes', 'Roman said yes, and the trial started')).toBe(false)
+    expect(reasonAdds('Roman said yes: the trial starts', 'Roman said yes, and the trial started')).toBe(true)
+    expect(reasonAdds('Roman said no', 'Roman said no')).toBe(false)
+    expect(reasonAdds('written', 'written')).toBe(false)
+    expect(reasonAdds('', 'checked')).toBe(false)
+    expect(reasonAdds('no answer in 7 days', 'put off until later')).toBe(true)
+    expect(reasonAdds('the main quote was not on the page', 'sent back to Merge')).toBe(true)
+    const out = renderAt(copyOfSample('day-20'), 'day-20')
+    // A trial: two events, each said once, with no box.
+    const trial = windowOf(page(out, 'proposals/pocket-jam-entry/index.html'), 'happened')
+    expect(trial).toContain('<li><span class="quiet">11 Dec, day 2</span> checked, and sent to Roman</li><li><span class="quiet">13 Dec, day 4</span> Roman said yes, and the trial started</li>')
+    expect(trial).not.toContain('<blockquote')
+    // A reason that says why keeps its box.
+    expect(windowOf(page(out, 'proposals/puzzle-letter/index.html'), 'happened')).toContain('put off until later<blockquote class="q-data">no answer in 7 days</blockquote>')
+    expect(windowOf(page(out, 'proposals/ads-on-my-site/index.html'), 'happened')).toContain('Roman said no</li>')
+  })
+  it('a draft that was written again says "revised", once', () => {
+    const world = copyOfSample('day-20')
+    const file = join(world, 'proposals/pattern-mugs.md')
+    put(world, 'proposals/pattern-mugs.md', readFileSync(file, 'utf8').replace('history: [', 'history: [{"at":"2026-12-28T10:00:00+01:00","state":"draft","reason":"written"},{"at":"2026-12-28T12:00:00+01:00","state":"draft","reason":"revised"},'))
+    const h = windowOf(page(renderAt(world, 'day-20'), 'proposals/pattern-mugs/index.html'), 'happened')
+    expect(h).toContain('</span> written</li><li><span class="quiet">28 Dec, day 19</span> revised</li>')
+  })
+  it('the facts: a source’s link stands after its quote, in the quote’s own line', () => {
+    const out = renderAt(copyOfSample('day-20'), 'day-20')
+    const f = windowOf(page(out, 'proposals/pocket-jam-entry/index.html'), 'facts')
+    expect(f.match(/<p class="q-quote">“[^<]+” <a href="https:\/\/jam\.example\.org\/rules" rel="noopener noreferrer">jam\.example\.org\/rules<\/a><\/p>/g)).toHaveLength(2)
+    expect(page(out, 'v5.css')).toContain('.q-quote a { word-break: break-all; }')
   })
   it('says the same two lines the owner reads on the issue', () => {
     const queue = readFileSync(fileURLToPath(new URL('../../mind/src/proposals/queue.ts', import.meta.url)), 'utf8')

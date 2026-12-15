@@ -78,6 +78,8 @@ export const STYLE_V5 = `/* The v5 front page: two big windows (the rent, the lo
 .mark.out { background: var(--sun); }
 .mark.none { background: #d9d3e8; color: var(--quiet); border-style: dashed; }
 .q-quote { color: var(--ink); }
+/* One rule for a source: its link follows the quote on the same line, and breaks where the line ends. It never drops to a line of its own. */
+.q-quote a { word-break: break-all; }
 .q-sr, .q-data { margin: 4px 0; padding: 4px 10px; background: #f3ecff; border: 0; border-left: 6px solid var(--purple); font-size: 24px; line-height: 1.15; }
 .q-data { background: #fff7e6; border-left-color: var(--peach); }
 .q-srwho { color: var(--purple); }
