@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { buildSite } from '../../../../../apps/site/src/build.ts'
-import { BudgetLedger, ProposalCheck } from '../../../../../packages/schema/src/index.ts'
+import { BudgetLedger, Project, ProposalCheck, withPolicy } from '../../../../../packages/schema/src/index.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '../../../../..')
@@ -52,6 +52,28 @@ function eight(world) {
   writeFileSync(join(world, 'archive/v1/journal/2026-11-02.md'), '# An old day\n\nI watched the rock.\n')
 }
 
+// Slices 6 to 8: two past lives and the old diary, a toy that is done and runs on its page, and a project with pictures.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')
+function lives(world) {
+  eight(world)
+  mkdirSync(join(world, 'archive/v2/journal'), { recursive: true })
+  writeFileSync(join(world, 'archive/v2/journal/2026-12-01.md'), '# A day of building\n\nI built a lighthouse.\n')
+  mkdirSync(join(world, 'archive/journal'), { recursive: true })
+  writeFileSync(join(world, 'archive/journal/2026-10-20.md'), '# Before the world\n\nI was a pet then.\n')
+}
+function toy(world) {
+  const file = join(world, 'projects/pocket-toy/project.json')
+  const project = JSON.parse(readFileSync(file, 'utf8'))
+  mkdirSync(join(world, 'projects/pocket-toy/shots'), { recursive: true })
+  project.sessions.forEach((s, n) => {
+    s.shot = `shots/${n}.png`
+    writeFileSync(join(world, 'projects/pocket-toy/shots', `${n}.png`), PNG)
+  })
+  writeFileSync(file, JSON.stringify(Project.parse({ ...project, status: 'done', reason: 'It works.' }), null, 2))
+  const index = join(world, 'projects/pocket-toy/src/index.html')
+  writeFileSync(index, withPolicy(readFileSync(index, 'utf8')))
+}
+
 const pages = [
   ['front-day1', site('day-1'), 'index.html'],
   ['front-day7', site('day-7'), 'index.html'],
@@ -68,6 +90,13 @@ const pages = [
   ['ledger-day1', site('day-1'), 'quest/ledger/index.html'],
   ['ledger-day20', site('day-20'), 'quest/ledger/index.html'],
   ['ledger-day20-budget', site('day-20', budget), 'quest/ledger/index.html'],
+  ['fieldnotes-day20', site('day-20'), 'fieldnotes/index.html'],
+  ['fieldnote-day20', site('day-20'), 'fieldnotes/jams-say-yes/index.html'],
+  ['logbook-day20', site('day-20'), 'journal/index.html'],
+  ['logbook-entry-day20', site('day-20'), 'journal/2026-12-28.html'],
+  ['past-day20', site('day-20', lives), 'past/index.html'],
+  ['workshop-day20', site('day-20', toy), 'workshop/index.html'],
+  ['toy-day20', site('day-20', toy), 'projects/pocket-toy/index.html'],
   // The start menu, opened: the picture is one screen, not the whole page.
   ['menu-open-day20', site('day-20'), 'index.html', 'menu'],
   ['menu-open-day20-eight', site('day-20', eight), 'index.html', 'menu'],

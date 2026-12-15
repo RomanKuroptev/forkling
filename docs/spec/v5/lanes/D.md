@@ -12,12 +12,12 @@ Roman approved the mockups on 14 December 2026 with eight changes ([the decision
 | 3 | **Quest page, short (done, #598)** | `/quest/` | credits, proposals, projects, `mind/powers.json` | The numbers equal `questSummary`; trials show title, measure, day N of 30 and project; PLAY only after the work check; links to slices 4 and 5; the front page's links turn on |
 | 4 | **The map of ways; hints and answers (done, #598)** | `/quest/ways/`, `/quest/hints/` | `quest/ways.json`, `mind/hints.json` | Every row with its verdict, dropped ways included; "page not read"; an unanswered hint says so; all of it escaped |
 | 5 | **The ledger (done, #598)** | `/quest/ledger/` | `brain/credits.json`, `brain/budget.json` | Earned amounts and where from; gifts as one monthly total; no free notes; months in Stockholm time; no file, no number |
-| 6 | Field notes; the small rows on the front page | `/fieldnotes/`, `/fieldnotes/<id>/`, `/` | `fieldnotes/*.md`, `mind/goals.json` (`long.project`), projects | Only published notes; sources as "<host> says" quotes; the trial, big work and newest note rows are one line each and hidden when empty |
-| 7 | The logbook in words; the share picture | `/journal/` (addresses unchanged), `og/` | `journal/*.md` | "Logbook" and "Day N" in titles; the picture's caption has the day and the rent; the today.txt cards are gone under v5 |
-| 8 | The menu of eight (**done, #598**); phone repairs; past lives; the stamps | every page | `archive/v1`, `archive/v2` | Eight entries that fit a phone (`v5-menu.test.ts`, `browser/v5-phone.test.ts`); a caption ends at a sentence; a toy fits the screen; one tile per project; eleven stamps |
-| 9 | The 390 px check on every page; the world still | all | the built site | No page of the three samples is wider than 390 px, in CI; `frontPicture` returns a still when a build step makes one |
+| 6 | **Field notes; the small rows on the front page (done, #598)** | `/fieldnotes/`, `/fieldnotes/<id>/`, `/` | `fieldnotes/*.md`, `mind/goals.json` (`long.project`), projects | Only published notes; sources as "<host> says" quotes; the trial, big work and newest note rows are one line each and hidden when empty |
+| 7 | **The logbook in words; the share picture (done, #598)** | `/journal/` (addresses unchanged), `og/` | `journal/*.md` | "Logbook" and "Day N" in titles; the picture's caption has the day and the rent; the today.txt cards are gone under v5 |
+| 8 | **The menu of eight; phone repairs; past lives; the stamps (done, #598)** | every page | `archive/v1`, `archive/v2` | Eight entries that fit a phone (`v5-menu.test.ts`, `browser/v5-phone.test.ts`); a caption ends at a sentence; a toy fits the screen; one tile per project; eleven stamps |
+| 9 | **The 390 px check on every page (done, #598)**; the world still (left: it needs a build step) | all | the built site | No page of the three samples is wider than 390 px, in CI; `frontPicture` returns a still when a build step makes one |
 
-Order: 6, 7, the rest of 8, 9.
+Order: 6, 7, the rest of 8, 9. All done but the still of the 3D world.
 
 ## What slices 1 and 2 chose
 
@@ -41,6 +41,24 @@ Order: 6, 7, the rest of 8, 9.
 - **The menu.** World is the front page (as in the mockup). Who am I is `/about/`, else `/page/`; Past lives is `/v1/`, else `/archive/`; an entry without its page is not drawn. Workshop is also the current entry on `/gallery/` and `/projects/` (one page for the three is slice 8). The pages the eight do not name are linked from the front page ("More of Merge's pages:"). Every page of a v5 world links `v5.css`, which holds the menu's styles; the icons are `icons5/<key>.svg`.
 - **The time of the server's last answer** is said by `clockIn` and `liveStatus` in `front5.js` (kept as text in `front5.ts`, so the page and the test run the same lines).
 - **`OMISSIONS_PUBLIC`** (`proposals.ts`) is the one switch for the second reader's list of what a proposal leaves out. Roman decided on 15 December 2026 that the list is public (decided 10.9); a line that names the owner or speaks of tax, a passport, an identity document or a bank account number is counted and not shown, whatever the switch says.
+
+## What slices 6 to 9 chose
+
+- **Field notes** (`fieldnotes.ts`): only a note whose state is `published` is shown; one that is being checked or was dropped leaves no word on the site. A source is "<host> says:" and the quote, with no FOUND mark, because a note's file holds no result per source. `/fieldnotes/` is not one of the menu's eight, so the front page links it.
+- **The small rows** are one window on the front page, "in short", after the logbook: TRIAL (title, day N of 30, OPEN or PLAY), THE BIG WORK (the project of `mind/goals.json` `long.project`, with its latest session's caption), FIELD NOTE (the newest). No row, no window.
+- **The logbook:** `/journal/` keeps its addresses. Its title and heading are "Logbook"; an entry's title is "Day N (date)", counted from `dayOne`; a date before day one, or a world without one, keeps its date. The pager names days and has "All entries".
+- **The share picture** is `og/logbook.png`: the desktop face, the heading "Merge, day 20: $31 of $23 this month" (each part only when known) and the newest entry cut at a sentence end. `today.json`, `cards.js` and `og/today.png` are not written for a v5 world.
+- **Past lives** is `/past/`: `archive/v2/` (pages under `/v2/`, new), `archive/v1/` (`/v1/`) and the old diary (`/archive/`), newest first.
+- **The workshop** of a v5 world starts with the projects, one tile each (newest picture, state, latest caption), and links `/projects/` and `/gallery/`, which stay. The gallery has one tile a project.
+- **A caption on a tile** (`caption5.ts`) is cut at 100 characters at a sentence end, else shown whole in a `<details>` box. It stands outside the tile's link.
+- **A toy's frame** is scaled by `frame5.js`, loaded only on a page that has a frame: the frame stays 640 by 480 to the toy. Without script the page is as before.
+- **The 390 px check** opens every visitor page of five built sites in the `browser` job.
+
+## Left
+
+- **The still of the 3D world** on the front page (`frontPicture` in `front5.ts` is the seam). It needs a step in Merge's own workflows that renders the viewer to a picture; nothing in `apps/site` can make one.
+- **A mark for a test adapter.** The engine's fake adapter is known to the site only by its id (`TEST_ADAPTER_ID`, held to the engine's file by a test). Smallest real mark: `test?: true` on the `Adapter` interface in `apps/mind/src/acts/adapter.ts`, and a `test` flag on the power the server writes. Lane C's files.
+- **The look reviewer** has not seen the built pictures.
 
 ## Needs from other lanes
 
