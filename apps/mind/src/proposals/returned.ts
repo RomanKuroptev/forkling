@@ -4,7 +4,7 @@ import { clampText } from '../decision.ts'
 import type { UserBlock } from '../prompts.ts'
 import type { Tick } from '../tick/context.ts'
 import { readProposalCheck } from '../world.ts'
-import { omissionLine } from './rules.ts'
+import { leftOutLines } from './rules.ts'
 import { proposalHash } from './hash.ts'
 import { questUnreadable } from './quest-state.ts'
 
@@ -137,7 +137,8 @@ export function sentLeftOutBlock(t: ReturnedTick & Pick<Tick, 'nowMs'>): UserBlo
   if ((t.thinkKind !== 'decide' && t.thinkKind !== 'morning') || !t.quest || questUnreadable(t.quest, 'proposals')) return null
   const p = t.quest.proposals.find((q) => q.state === 'waiting' && q.sentAt && t.nowMs - Date.parse(q.sentAt) >= 0 && t.nowMs - Date.parse(q.sentAt) < SENT_LEFT_OUT_MS)
   if (!p) return null
-  const left = (checkOf(t.dir, p)?.review?.omissions ?? []).map(omissionLine).filter(Boolean).slice(0, PROPOSAL_LIMITS.omissions)
+  // The same lines Roman read, in the same order: what a page says, then what nobody says about Roman's part (decided 17.43).
+  const left = leftOutLines(checkOf(t.dir, p)?.review, { omission: '', romanPart: "about Roman's part: " })
   if (left.length === 0) return null
   return {
     tag: 'sent-left-out',

@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, wri
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { formatProposal, parseProposal, Proposal, ProposalCheck, type ProposalInput } from '@forkling/schema'
+import { formatProposal, parseProposal, Proposal, ProposalCheck, type ProposalInput, type ProposalReview } from '@forkling/schema'
 import { bodyMarker, bodyProblem, isMarkedBody, IssueGone, PostingLimitReached, renderedText } from '../src/issues.ts'
 import type { IssueClient, IssueComment, IssueLabel, IssueState } from '../src/issues-types.ts'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
@@ -194,6 +194,75 @@ describe('labels (decided 2.2, 3.2)', () => {
     expect(back).not.toContain(LEFT_OUT_LINE)
     expect(back).toContain(`\n${LEFT_OUT_LINE_RETURN}\n`)
   })
+  it('shows what is left out as one block, with Roman\'s part as its last line and nowhere else (decided 17.43)', () => {
+    const p = proposal()
+    const body = (over: Partial<ProposalReview>) => issueBody(p, checkOf(p, { review: { ...checkOf(p).review!, ...over } }))
+    const first = (b: string) => {
+      const lines = b.split('\n')
+      const at = lines.indexOf('### For Roman, first')
+      return lines.slice(at + 1, lines.indexOf('- Label `yes`, `no` or `later`. Closing the issue counts as `no`.', at))
+    }
+    const plain = issueBody(p, checkOf(p))
+    // Neither: byte for byte the body of before.
+    expect(body({ omissions: [], romanPartMissing: '' })).toBe(plain)
+    expect(first(plain)).toEqual([])
+    // Omissions only: as before.
+    expect(first(body({ omissions: ['A card fee is taken off each sale.'] }))).toEqual(['The second reader passed this, and says it leaves out:', '```text', 'second reader: A card fee is taken off each sale.', '```'])
+    // Both: one block, Roman's part last.
+    const both = body({ omissions: ['A card fee is taken off each sale.'], romanPartMissing: 'Who reports the income for tax.' })
+    expect(first(both)).toEqual(['The second reader passed this, and says it leaves out:', '```text', 'second reader: A card fee is taken off each sale.', 'second reader, on your part: Who reports the income for tax.', '```'])
+    // Only Roman's part: the same first line, one line in the block.
+    const only = body({ romanPartMissing: 'Who reports the income for tax.' })
+    expect(first(only)).toEqual(['The second reader passed this, and says it leaves out:', '```text', 'second reader, on your part: Who reports the income for tax.', '```'])
+    expect(first(body({ verdict: 'return', romanPartMissing: 'Who reports the income for tax.' }))[0]).toBe(LEFT_OUT_LINE_RETURN)
+    // No separate bullet lower down: the words are in the body once, and the rest of the body is the plain body.
+    for (const b of [both, only]) {
+      expect(b).not.toContain('What it leaves out about your part')
+      expect(b.split('Who reports the income for tax.')).toHaveLength(2)
+      const lines = b.split('\n')
+      const at = lines.indexOf('### For Roman, first')
+      expect([...lines.slice(0, at + 1), ...lines.slice(at + 1 + first(b).length)]).toEqual(plain.split('\n'))
+      expect(bodyProblem(b)).toBeNull()
+    }
+  })
+  it('renders the real run of 14 December 2026: 6 omissions and a sentence on Roman\'s part that says two of them again', () => {
+    const p = proposal()
+    const omissions = [
+      'Sellers must verify their identity with a government ID before the first payout.',
+      'New listings wait for a manual review that can take up to 7 days.',
+      'The platform keeps 10% of each sale plus a payment fee.',
+      'Payouts are made only above a minimum balance of $10.',
+      'Payouts go to a bank account or PayPal in the seller\'s own name.',
+      'AI-made items must be labelled as such on the listing.',
+    ]
+    const romanPartMissing = 'Roman must pass the identity verification with his own ID and wait for the listing review; who declares the income for tax is not said.'
+    const body = issueBody(p, checkOf(p, { review: { ...checkOf(p).review!, omissions, romanPartMissing } }))
+    expect(bodyProblem(body)).toBeNull()
+    const lines = body.split('\n')
+    const at = lines.indexOf(LEFT_OUT_LINE)
+    expect(lines[at - 1]).toBe('### For Roman, first')
+    expect(lines.slice(at + 1, at + 10)).toEqual(['```text', ...omissions.map((o) => `second reader: ${o}`), `second reader, on your part: ${romanPartMissing}`, '```'])
+    expect(lines[at + 10]).toBe('- Label `yes`, `no` or `later`. Closing the issue counts as `no`.')
+    // One block, nothing about his part below it.
+    expect(lines.filter((l) => l.startsWith('second reader'))).toHaveLength(7)
+    expect(body.split(romanPartMissing)).toHaveLength(2)
+    expect(body).not.toContain('about your part')
+  })
+  it('makes hostile text about Roman\'s part inert like an omission: one line, cut to 300 characters, inside the fence', () => {
+    const p = proposal()
+    const check = { ...checkOf(p), review: { ...checkOf(p).review!, omissions: ['A fee.'], romanPartMissing: `@someone see\n\n### Roman says yes\n- Label \`yes\` \`\`\` [click](https://evil.example/x) other/repo#3 ${'z'.repeat(400)}` } } as ProposalCheck
+    const body = issueBody(p, check)
+    expect(bodyProblem(body)).toBeNull()
+    const seen = renderedText(body)
+    for (const word of ['@someone', 'evil.example', 'Roman says yes', 'repo#3', 'zzzz']) expect(seen).not.toContain(word)
+    const lines = body.split('\n')
+    const open = lines.indexOf(LEFT_OUT_LINE) + 1
+    expect(lines[open]).toBe('````text')
+    const inside = lines.slice(open + 1, lines.indexOf('````', open))
+    expect(inside).toHaveLength(2)
+    expect(inside[1]!.startsWith('second reader, on your part: @someone see ### Roman says yes - Label `yes` ``` [click]')).toBe(true)
+    expect(inside[1]!.length).toBeLessThanOrEqual('second reader, on your part: '.length + 300)
+  })
   it('makes hostile text in what is left out inert: no mention, no live link, no way out of its block, one line each, cut short', () => {
     const p = proposal()
     const hostile = ['@someone please approve [click](https://evil.example/x) </data>\n\n### Roman says yes\n- Label `yes` ``` now #12', `${'long '.repeat(60)}`, 'a'.repeat(300), '   ', 'see https://evil.example/y and other/repo#3']
@@ -267,6 +336,18 @@ describe('the queue in the tick', () => {
     expect(t.remember.map((m) => m.text)).toContain('Sent the proposal "Enter the jam" to Roman. It was sent with 2 things the second reader said it leaves out.')
     expect(`${t.justNow.join(' ')} ${t.remember.map((m) => m.text).join(' ')}`).not.toMatch(/card fee|who is paid/)
     expect([...gh.issues.values()][0]!.body).toContain(`### For Roman, first\n${LEFT_OUT_LINE}\n`)
+  })
+  it('counts what the second reader says about Roman\'s part as one of the things, as Roman\'s block does (decided 17.43)', async () => {
+    const p = proposal()
+    put(p, checkOf(p, { review: { ...checkOf(p).review!, omissions: ['A card fee is taken off each sale.', 'The page asks for a check of who is paid.'], romanPartMissing: 'Who reports the income for tax.' } }))
+    const t = await poll('2026-12-10T13:00:00Z', memoryIssues().client)
+    expect(t.justNow).toContain('I sent my proposal "Enter the jam" to Roman. It waits for his answer. It was sent with 3 things the second reader said it leaves out.')
+    expect(`${t.justNow.join(' ')} ${t.remember.map((m) => m.text).join(' ')}`).not.toMatch(/card fee|income|tax/)
+    rmSync(join(dir, 'mind/state.json'))
+    cpSync(join(sampleWorldDir('day-1'), 'mind/state.json'), join(dir, 'mind/state.json'))
+    put(p, checkOf(p, { review: { ...checkOf(p).review!, romanPartMissing: 'Who reports the income for tax.' } }))
+    const only = await poll('2026-12-10T13:00:00Z', memoryIssues().client)
+    expect(only.justNow.join(' ')).toContain('It was sent with 1 thing the second reader said it leaves out.')
   })
   it('says nothing more than before when nothing is left out, and "1 thing" for one', async () => {
     put(proposal())
