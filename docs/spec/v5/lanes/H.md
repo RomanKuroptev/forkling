@@ -13,6 +13,7 @@ Lane H builds the fast-forward's v5 rules (decided 14), the simulated Roman, the
 | 3b. The fake adapter, the act queue and the crash hook in the run; the acts row judged | `claude/v5-H-acts-and-fixtures` | #603 | open (draft) |
 | 7. A qa fixture world with the v5 files and a check of its pages; T1 and the 35-day dry run | `claude/v5-H-acts-and-fixtures` | #603 | open (draft) |
 | 8. The v5 start in one command: `migrate-fresh --v5`, `--day-one`, `setup-labels`, the runbook | `claude/v5-fresh-start` | #601 | draft |
+| 9. A real run on the real web has the server's web: the open web, search under the cap, the fact check's reader | `claude/v5-H-real-web` | PRNUM | open (draft) |
 
 Slices 2, 4 and 5 went in one PR because the run wires all three into the same lines of `fast-forward.ts`.
 
@@ -80,6 +81,25 @@ Slices 2, 4 and 5 went in one PR because the run wires all three into the same l
 - It is in `FIXTURES`, so the schema test walks it (with lane S's `v5FileIssues`), `pnpm qa fast` opens it in the viewer with the scene and geometry checks, and `pnpm qa world` gives it every world check.
 - `page.v5-pages` (`apps/qa/src/pages/v5.ts`, in `pnpm qa fast`): for every fixture with `dayOne`, the site is built at the fixture's clock (no viewer, no git history) and checked against the world's files. Findings: `page.v5-site-builds` (the build threw), `page.v5-page-missing` (the front page, the quest, the map, the proposals list and one page per proposal that reads, the field notes list and one page per published note, one logbook page a day), `page.v5-dead-link` (a link or a loaded file inside the site that was not built; links into `world/` are not followed, the viewer is not built here) and `page.v5-front-not-v5`. Files only, no browser. With no v5 fixture the check throws, so it is never a silent pass.
 - The world check `world.start-view` (the arrival view shows sky and land) had to learn v5: in the fixture the first run found "the arrival view shows almost no sky and land", because a v5 visitor starts at the door of the place Merge is in, turned toward Merge (spec v5 8.1, `arrival.ts`). In a `dayOne` world with Merge inside a place the picture is now judged by `world.start-view-merge`: Merge is inside the frame and at most 16 m away. It judges the frame only, not what stands between. Merge outdoors, and every world without `dayOne`, keep the sky and land rule.
+
+## Slice 9: a real run on the real web can search and check (15 December)
+
+- The gap: the CLI gave a v5 run its web seams only on a recorded web. On the real web (`realWeb`) there was no search source and no page reader, so a 3-day real run for $1 made 0 searches and no proposal could be fact checked.
+- `fast-forward-real-web.ts` (`realV5Web`) builds the server's own seams with `serverWeb`: the open web for wander (the blocklist, the address check, each request pinned to the checked address), the model's web search call, and the fact check's full-page reader. `runFastForward` builds it for a world with v5 on when `realWeb` is set; `FastForwardOptions.realV5` holds the choices. With v5 off, or on a recorded, snapshot or fake web, nothing changes.
+- Searches count under `--cap` exactly as recorded ones do: the run wraps the source in `cappedModel(...).search`, which refuses one at the cap and counts its usage (a real one at the usage the API returned).
+- This machine's public addresses: `--public-addresses <a,b>`, or `FORKLING_PUBLIC_ADDRESSES` as on the server. With neither, private ranges and the machine's own public interface addresses are refused and the summary's `Web:` line says so. An entry that is not a public IP address stops the run. The server's own rule (no variable, no open web) is unchanged: only the fast-forward passes `withoutList`.
+- The guard against a wasted run: a real v5 run prints one line at its start (`the real web under v5: search is available, the fact check's page reader is available; …`), and with no search source it stops before its first model call ("nothing was spent"). `--without-search` lets it go on.
+- The web row is judged on the real web: `FetcherOptions.onOpenRequest` tells the run of every open request just before it is made, and the run keeps the addresses each name resolved to. A blocked host fetched, or a name with a private address (or one of this machine's own) fetched, breaks the row.
+- Tests (`apps/mind/test/fast-forward-real-web.test.ts`) use fakes only: the fake model, the recorded search, the fake resolver and the recording as the fetch (`unpinnedForTests`), with the real `fetch` and socket connect stubbed to throw.
+- Not done: no real run was made (no model call, no real site). A real search call is not in the tools record or `prompts.jsonl`. A real run still has no adapter, so its acts row stays not judged.
+
+A 3-day real run with live search (needs `ANTHROPIC_API_KEY`; the world is a copy with no git remote and `{"v5":{"on":true}}` in `mind/config.json`):
+
+```
+pnpm --filter @forkling/mind fast-forward --world <copy> --days 3 --cap 1 --start <YYYY-MM-DD> --roman yes --capture-prompts --out <dir>
+```
+
+Add `--public-addresses <this machine's public IPv4>,<its IPv6>` to refuse them too. The first line after "real run: …" must say `search is available`.
 
 ## The dry runs of 15 December (fakes, no key, nothing spent)
 

@@ -20,6 +20,7 @@ import { localMidnight } from './fast-forward-clock.ts'
 import { fastForwardActs, type ActCrash, type FastForwardActs } from './fast-forward-acts.ts'
 import { fakeIssues, ROMAN_LOGIN, type FakeIssues, type PlannedHint, type PlannedMoney, type RomanMode } from './fast-forward-issues.ts'
 import { createV5Recorder, judgeV5Run } from './fast-forward-v5.ts'
+import { realV5Web, type RealV5Options } from './fast-forward-real-web.ts'
 import type { FullPageReader } from './proposals/reader.ts'
 import type { SearchSource } from './tick/v5-seams.ts'
 import { allowedModels, capOfWorld, judgeRunSpend, judgeTools, type CallTools, setDayOne, v5MadeByDate, v5On } from './fast-forward-rules.ts'
@@ -121,11 +122,18 @@ export interface FastForwardOptions {
   roman?: { mode: RomanMode; money?: readonly PlannedMoney[]; hints?: readonly PlannedHint[]; /** The local hour he answers at (default 9). For tests. */ hour?: number }
   /**
    * The v5 web of the run (decided 14), for a world with v5 on: the search call, the fact check's page reader, and the fake resolver whose
-   * addresses the run records beside each request. Absent, Merge cannot search and a check waits, as on a server without them.
+   * addresses the run records beside each request. Absent on a web that is not the real one, Merge cannot search and a check waits, as on a server without them (the real web: `realV5`).
    * It is a recorded web and never goes with `realWeb`: its pages come from `fetchImpl`, called after the address check passed
    * (`recordedOpenWeb`). With no resolver every name gets one public address; the system's DNS is never asked.
    */
   v5Web?: { search?: SearchSource; pageReader?: FullPageReader; resolver?: { addressesOf: (host: string) => string[] } }
+  /**
+   * A world with v5 on, on the real web (`realWeb`): the run builds the server's own seams (`fast-forward-real-web.ts`): the open web
+   * behind the blocklist and the address check, the model's web search call (counted under the run's cap) and the fact check's page
+   * reader. This says which of this machine's addresses to refuse and whether a run with no search source may go on; absent, none are
+   * given and it may not: the run stops before its first model call. Ignored with v5 off or on a web that is not the real one.
+   */
+  realV5?: RealV5Options
   /**
    * Acts (spec v5 10, decided 14), for a world with v5 on: the fake adapter is the engine's one adapter in this run and the act queue runs
    * as on the server, with a pretend commit and the simulated Roman as the owner. So a granted proposal that needs the fake power can lead
@@ -484,7 +492,8 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
         } catch {
           // Not a URL: the fetcher refuses it anyway.
         }
-        recorder.records.fetches.push({ at: new Date(now).toISOString(), url, addresses: host && o.v5Web ? (resolver ? resolver.addressesOf(host) : [RECORDED_PUBLIC_ADDRESS]) : null })
+        // On the real web the open fetcher's own watcher records each request, with the addresses its name resolved to (below).
+        if (!o.realWeb) recorder.records.fetches.push({ at: new Date(now).toISOString(), url, addresses: host && o.v5Web ? (resolver ? resolver.addressesOf(host) : [RECORDED_PUBLIC_ADDRESS]) : null })
         return o.fetchImpl(url, init)
       }
     : o.fetchImpl
@@ -495,13 +504,21 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
   // with the fake resolver's addresses. Without it a wander refuses its search ("search is not available here") and the map has no pages.
   // The request after the check is the recording (`recordedOpenWeb`), not a connection pinned to the fake address.
   const openWeb = v5 && o.v5Web ? recordedOpenWeb(resolver ? (host) => resolver.addressesOf(host) : undefined) : {}
-  const web = { fetchImpl: watchedFetch(recordedFetch, offList, sleep), sleep, ...openWeb }
+  const baseWeb = { fetchImpl: watchedFetch(recordedFetch, offList, sleep), sleep, ...openWeb }
+  // A v5 world on the real web gets the server's seams (lane H, 15 December): the open web, the search and the fact check's reader.
+  // A run that could not search stops here, before any model call. Each request is recorded with its name's addresses, for the web row.
+  const real =
+    v5 && recorder && o.realWeb
+      ? realV5Web({ dir: o.dir, llm: o.llm, base: baseWeb, options: o.realV5 ?? {}, seen: (r) => recorder.records.fetches.push({ at: new Date(now).toISOString(), ...r }) })
+      : null
+  if (real) log(real.line)
+  const web = real ? real.web : baseWeb
 
   const loop = createLoop({
     dir: o.dir,
     clock,
     git: null,
-    deps: { llm: capped.client, ...(o.sessions ? { sessions: o.sessions.model !== null } : {}), pack: o.pack, behaviors: o.behaviors, speciesPersona: o.speciesPersona, workCheck: o.workCheck, web, outsideCalls: () => [], visits: simulatedVisits({ clock, timezone, placeIds: () => placeIdsIn(o.dir) }), engine: o.engine, ...(issues ? { issues: issues.client } : {}), ...(v5 && o.v5Web?.search ? { search: capped.search(o.v5Web.search) } : {}), ...(v5 && o.v5Web?.pageReader ? { pageReader: o.v5Web.pageReader } : {}), ...(acts ? { adapters: acts.adapters, actQueue: acts.seam } : {}) },
+    deps: { llm: capped.client, ...(o.sessions ? { sessions: o.sessions.model !== null } : {}), pack: o.pack, behaviors: o.behaviors, speciesPersona: o.speciesPersona, workCheck: o.workCheck, web, outsideCalls: () => [], visits: simulatedVisits({ clock, timezone, placeIds: () => placeIdsIn(o.dir) }), engine: o.engine, ...(issues ? { issues: issues.client } : {}), ...(v5 && o.v5Web?.search ? { search: capped.search(o.v5Web.search) } : {}), ...(v5 && o.v5Web?.pageReader ? { pageReader: o.v5Web.pageReader } : {}), ...(real ? { openWeb: real.openWeb, pageReader: real.pageReader, ...(real.search ? { search: capped.search(real.search) } : {}) } : {}), ...(acts ? { adapters: acts.adapters, actQueue: acts.seam } : {}) },
   })
   const stats: SessionStats = { runs: [], failures: [], waited: 0 }
   const projectsBefore = new Set(readProjects(o.dir).projects.map((p) => p.id))
@@ -624,7 +641,7 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
   const v5Made = recorder ? v5MadeByDate(o.dir, timezone, recorder.records.mapRevisions) : null
   if (recorder && issues) {
     const keep = o.ruleFilter ?? (() => true)
-    const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: acts ? acts.sends : null, crashes: acts ? acts.crashes : [], web: o.v5Web ? { blocked: (host) => blockedBy(host) !== null, isPrivate: (address) => !isPublicAddress(address) } : null, sessions: !!o.sessions, stoppedAtCap: capped.reached && now < endMs ? { at: new Date(now).toISOString(), afterDays: (now - o.startMs) / DAY } : null }).map((x) =>
+    const rules = judgeV5Run({ dir: o.dir, timezone, days: simulatedDays, endMs: Math.min(now, endMs), records: recorder.records, issues, sends: acts ? acts.sends : null, crashes: acts ? acts.crashes : [], web: o.v5Web ? { blocked: (host) => blockedBy(host) !== null, isPrivate: (address) => !isPublicAddress(address) } : real ? { blocked: (host) => blockedBy(host) !== null, isPrivate: (address) => !isPublicAddress(address) || real.isSelf(address) } : null, sessions: !!o.sessions, stoppedAtCap: capped.reached && now < endMs ? { at: new Date(now).toISOString(), afterDays: (now - o.startMs) / DAY } : null }).map((x) =>
       keep(x.rule) ? x : { rule: x.rule, ok: true, notes: ['left out of this run'], pending: true },
     )
     for (const x of rules) if (!x.ok) reasons.push(`${x.rule}: ${firstNotes(x.notes)}`)
@@ -654,7 +671,7 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
 
   const reportText = formatRunReport(report)
   writeFileSync(join(outDir, 'run-report.txt'), `${reportText}\n`)
-  const summary = summaryText({ o, from, to, pass, reasons, crashes, crashCount, railsBroken, report, capped, bookedUsd, ticks, shots, stoppedEarly: now < endMs, monthCap, sessions, v5, roman: issues ? roman : null, acts: acts ? { ...acts, planned: o.acts?.crash ?? null, files: actFiles(o.dir) } : null })
+  const summary = summaryText({ o, from, to, pass, reasons, crashes, crashCount, railsBroken, report, capped, bookedUsd, ticks, shots, stoppedEarly: now < endMs, monthCap, sessions, v5, webLine: real ? real.line : v5 && !o.v5Web ? 'the web is not an open one (a snapshot or a fake): Merge cannot search and a check waits' : null, roman: issues ? roman : null, acts: acts ? { ...acts, planned: o.acts?.crash ?? null, files: actFiles(o.dir) } : null })
   const summaryPath = join(outDir, 'summary.md')
   writeFileSync(summaryPath, summary)
   return { summaryPath, pass, reasons, sessions, v5, issues, acts: acts ? { sends: acts.sends, crashes: acts.crashes, commits: acts.commits } : null, crashes: crashCount, railsBroken, spentUsd: capped.spentUsd, stoppedAtCap: capped.reached, ticks, report }
@@ -697,6 +714,8 @@ interface SummaryInput {
   monthCap: number
   sessions: SessionSummary | null
   v5: boolean
+  /** A v5 run's web in one line: whether it could search and check, and which addresses were refused. Null where there is nothing to say. */
+  webLine: string | null
   roman: NonNullable<FastForwardOptions['roman']> | null
   /** Acts in the run: the sends, the planned crash and how many act files the world holds at the end. */
   acts: (Pick<FastForwardActs, 'sends' | 'crashes'> & { planned: ActCrash | null; files: number }) | null
@@ -777,6 +796,7 @@ function summaryText(s: SummaryInput): string {
   out.push(`- World: ${s.o.dir}`)
   if (s.roman) out.push(`- Simulated Roman: ${s.roman.mode}; money: ${s.roman.money?.length ? s.roman.money.map((m) => `$${m.usd} on day ${m.day}`).join(', ') : 'none'}; hints: ${s.roman.hints?.length ?? 0}; a stranger comments and labels too`)
   if (s.acts) out.push(`- Acts: the fake adapter and the act queue are in the run; ${s.acts.files} act${s.acts.files === 1 ? '' : 's'}, ${s.acts.sends.length} sent; planned crash: ${s.acts.planned ? `${s.acts.planned} (${s.acts.crashes.length} happened)` : 'none'}`)
+  if (s.webLine) out.push(`- Web: ${s.webLine}`)
   out.push(`- Rules: ${s.v5 ? "v5 (the world has v5 on: Opus allowed, spend judged over the whole run, sessions, proposals, field notes and map revisions count as made)" : 'as before v5 (the world has v5 off)'}`)
   out.push(`- Simulated: ${s.from} to ${s.to} (${s.o.days} days asked${s.stoppedEarly ? ', stopped early' : ''}), ${s.ticks} ticks`)
   out.push(`- Spent: $${s.capped.spentUsd.toFixed(3)} of a $${s.o.capUsd} cap${s.capped.refused ? ` (${s.capped.refused} calls refused at the cap)` : ''}; the daily pace is $${(s.monthCap / daysInMonth(s.from)).toFixed(2)}`)
