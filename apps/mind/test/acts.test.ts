@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { formatProposal, type Power, type Proposal } from '@forkling/schema'
-import { adapterKey, type Adapter } from '../src/acts/adapter.ts'
+import { adapterKey, liveAdapters, testAdapterIds, type Adapter } from '../src/acts/adapter.ts'
 import { draftAct, looksUtf16, textClaimsHuman, type ActDraft } from '../src/acts/draft.ts'
 import { fakeAdapter } from '../src/acts/fake-adapter.ts'
 import { outboxHash } from '../src/acts/hash.ts'
@@ -165,6 +165,59 @@ describe('the fake adapter is reachable only through injected dependencies (deci
     }
     walk('')
     expect(offenders).toEqual([])
+  })
+})
+
+describe('a test adapter carries a mark (decided 5.9)', () => {
+  const real = (id: string): Adapter => {
+    const { test: _, ...rest } = fakeAdapter()
+    return { ...rest, id }
+  }
+
+  it('the fake adapter is marked as a test adapter, and an adapter is not unless it says so', () => {
+    expect(fakeAdapter().test).toBe(true)
+    expect(real('upload').test).toBeUndefined()
+    expect(testAdapterIds({ fake: fakeAdapter(), upload: real('upload') })).toEqual(['fake'])
+    expect(testAdapterIds({})).toEqual([])
+  })
+
+  it('a power granted through a test adapter carries the mark, and another power does not', () => {
+    const powers = syncPowers([proposal('jam', 'trial', ['fake', 'upload'])], [], NOW, { testAdapters: ['fake'] })
+    expect(powers).toEqual([{ ...power('fake', 'jam', 'trial'), test: true }, power('upload', 'jam', 'trial')])
+    expect(Object.keys(powers[1]!)).not.toContain('test')
+    // Without the list (an engine that knows no test adapter) the file is as before the mark, key for key.
+    expect(JSON.stringify(syncPowers([proposal('jam', 'trial')], [], NOW))).toBe(JSON.stringify([power('fake', 'jam', 'trial')]))
+  })
+
+  it('the mark stays through kept and revoked, and a power written before the mark is left as it is', () => {
+    const marked = { ...power('fake', 'jam', 'trial'), test: true as const }
+    expect(syncPowers([proposal('jam', 'kept')], [marked], NOW, { testAdapters: ['fake'] })).toEqual([{ ...marked, state: 'kept' }])
+    expect(syncPowers([proposal('jam', 'dropped')], [marked], NOW)).toEqual([{ ...marked, state: 'revoked' }])
+    expect(syncPowers([proposal('jam', 'trial')], [power('fake', 'jam', 'trial')], NOW, { testAdapters: ['fake'] })).toEqual([power('fake', 'jam', 'trial')])
+  })
+
+  it('syncPowersStep writes the mark from the adapters it is given, and the file reads back', () => {
+    const dir = world({ 'proposals/jam.md': formatProposal(proposal('jam', 'trial')), 'mind/config.json': V5_ON })
+    expect(syncPowersStep(dir, NOW, { fake: fakeAdapter() })).toBe(true)
+    expect(JSON.parse(readFileSync(join(dir, 'mind/powers.json'), 'utf8'))).toEqual([{ ...power('fake', 'jam', 'trial'), test: true }])
+    expect(readPowers(dir)[0]!.test).toBe(true)
+  })
+
+  it('a live server\'s adapters can hold no test adapter: the list stops the start', () => {
+    expect(liveAdapters([])).toEqual({})
+    const upload = real('upload')
+    expect(liveAdapters([upload])).toEqual({ upload })
+    expect(() => liveAdapters([upload, fakeAdapter()])).toThrow(/"fake" is a test adapter/)
+    expect(() => liveAdapters([upload, real('upload')])).toThrow(/twice/)
+  })
+
+  it('serve.ts takes its adapters only from liveAdapters', () => {
+    const serve = readFileSync(fileURLToPath(new URL('../src/serve.ts', import.meta.url)), 'utf8')
+    expect(serve).toMatch(/const adapters = liveAdapters\(\[[^\]]*\]\)/)
+    // Every other mention of adapters in the server passes that one value on.
+    const others = serve.split('\n').filter((l) => /\badapters\b/.test(l) && !/^\s*(\/\/|\*)/.test(l) && !l.includes('const adapters = liveAdapters('))
+    for (const line of others) expect(line).toMatch(/\{ adapters \}/)
+    expect(others.length).toBeGreaterThan(0)
   })
 })
 

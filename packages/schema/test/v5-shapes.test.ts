@@ -179,6 +179,11 @@ describe('acts and powers (decided 5)', () => {
   it('powers are a list the server writes', () => {
     expect(Powers.parse([{ adapter: 'fake', proposal: 'small-jam-entry', grantedAt: AT, state: 'trial' }])[0]!.approvalsInARow).toBe(0)
     expect(Powers.safeParse([{ adapter: 'fake', proposal: 'small-jam-entry', grantedAt: AT, state: 'granted' }]).success).toBe(false)
+    // The mark of a test adapter's power: absent unless written, and only ever `true`.
+    const plain = Powers.parse([{ adapter: 'fake', proposal: 'small-jam-entry', grantedAt: AT, state: 'trial', approvalsInARow: 0 }])
+    expect(Object.keys(plain[0]!)).not.toContain('test')
+    expect(Powers.parse([{ adapter: 'fake', proposal: 'small-jam-entry', grantedAt: AT, state: 'trial', test: true }])[0]!.test).toBe(true)
+    expect(Powers.safeParse([{ adapter: 'fake', proposal: 'small-jam-entry', grantedAt: AT, state: 'trial', test: false }]).success).toBe(false)
   })
   it('marks a link with the place and the act', () => {
     expect(linkMark('bluesky', 'first-post')).toBe('bluesky-first-post')

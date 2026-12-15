@@ -22,6 +22,7 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 7b. The wiring follow-up: an earlier month's entry is booked, a sleep batch is booked once, the session gap written down | `claude/v5-C-journal3` | #580 | merged |
 | 4d. Acts: a proposal file counts only under its own name, an unreadable one waits at most 7 days, powers end by date | `claude/v5-C-acts-backstop` | #576 | merged |
 | 4e. The act queue in the server's loop | `claude/v5-C-acts-wiring` | (draft) | waiting for the safety check |
+| 8. A mark for a test adapter, the live server's adapter list, the day-20 sample's powers as the engine leaves them | `lane-c/test-adapter-mark` | #602 | draft |
 
 ## The Opus price (decided 9.2)
 
@@ -257,6 +258,7 @@ These must be done before Roman switches `v5.on` for Merge:
 - `Act.checkTries` (optional, up to 3 times): the second reader's tries, written before each call.
 - `BudgetLedger.journalN` (optional, a whole number ≥ 0) and `BudgetLedger.journalProblem` (optional: `unreadable`, `unwritable`, `too long`): the budget journal. Never present while v5 is off.
 - `Health.spend.journal` (optional, the same three values): health says why the guard has stopped.
+- `Power.test` (optional, only ever `true`): the power was granted through a test adapter (`Adapter.test`). Absent on every other power and in a file written before 15 December 2026, so older files read and write as before.
 
 ## Chosen by lane C
 

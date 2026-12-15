@@ -43,10 +43,24 @@ describe('the purpose in the system prompt (spec v5 4.2, 5, 6.1)', () => {
     expect(none.lines).toContain('- No power to act outside your own world is granted to you yet.')
     expect(none.lines).toContain('- None yet.')
     expect(none.lines.at(-1)).toBe('Anything else you need, you may ask for in a proposal. Roman answers it.')
+    // The day-20 sample holds one power, taken back (no proposal there asked for an adapter): a revoked power is not granted.
     const day20 = powersBlock({ deps: deps(['fake', 'other']), dir: sampleWorldDir('day-20') })
-    expect(day20.lines.join('\n')).toMatch(/The power "fake", granted to you/)
+    expect(day20.lines).toContain('- No power to act outside your own world is granted to you yet.')
+    expect(day20.lines).toContain('- "fake"')
     expect(day20.lines).toContain('- "other"')
-    expect(day20.lines).not.toContain('- "fake"')
+    // The same world with that power on trial.
+    const dir = mkdtempSync(join(tmpdir(), 'purpose-granted-'))
+    try {
+      cpSync(sampleWorldDir('day-20'), dir, { recursive: true })
+      const powers = JSON.parse(readFileSync(join(dir, 'mind/powers.json'), 'utf8')) as { adapter: string; state: string }[]
+      writeFileSync(join(dir, 'mind/powers.json'), JSON.stringify(powers.map((p) => (p.adapter === 'fake' ? { ...p, state: 'trial' } : p))))
+      const granted = powersBlock({ deps: deps(['fake', 'other']), dir })
+      expect(granted.lines.join('\n')).toMatch(/The power "fake", granted to you/)
+      expect(granted.lines).toContain('- "other"')
+      expect(granted.lines).not.toContain('- "fake"')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('says each power as it stands: for a trial or kept, and whether its acts wait for Roman', () => {

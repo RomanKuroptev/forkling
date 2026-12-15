@@ -46,10 +46,12 @@ export const WAYS_UNREADABLE_LINE = 'The map of ways is there and does not read,
 export const noPowersLine = (name: string): string => `No powers yet. ${name} can read and search, and nothing more.`
 /**
  * The engine's test adapter (`apps/mind/src/acts/fake-adapter.ts`: it proves the frame and sends nothing anywhere). It is never a power
- * on a built site. The engine has no mark for a test adapter yet, so the site holds its id, and a test reads the engine's file and
- * fails if the two drift.
+ * on a built site. The engine marks its powers (`test: true` in `mind/powers.json`), and the site skips a marked power. The id is held
+ * too, as a second guard for a powers file written before the mark existed; a test reads the engine's file and fails if the two drift.
  */
 export const TEST_ADAPTER_ID = 'fake'
+/** Whether a power is a test adapter's: by the engine's mark, or by the id. */
+export const isTestPower = (p: Pick<Power, 'adapter' | 'test'>): boolean => p.test === true || p.adapter === TEST_ADAPTER_ID
 export const POWERS_UNKNOWN_LINE = 'What powers it has is not known: the powers file is missing or does not read.'
 export const noHintLine = (owner: string): string => `${owner} has not sent a hint.`
 export const HINTS_MISSING_LINE = 'Whether there are hints is not known: the hints file is missing.'
@@ -162,9 +164,9 @@ export function questBody(i: QuestPagesInput): string {
 
   let powers = ''
   if (quest.powers.state !== 'ok') notYet.push(POWERS_UNKNOWN_LINE)
-  else if (quest.powers.data.every((p) => p.adapter === TEST_ADAPTER_ID)) notYet.push(noPowersLine(name))
+  else if (quest.powers.data.every(isTestPower)) notYet.push(noPowersLine(name))
   else {
-    const rows = quest.powers.data.filter((p) => p.adapter !== TEST_ADAPTER_ID).map((p) => {
+    const rows = quest.powers.data.filter((p) => !isTestPower(p)).map((p) => {
       const [cls, label] = POWER_STAMP[p.state]
       const title = titleOf(p.proposal)
       const href = proposalHref(p.proposal)
