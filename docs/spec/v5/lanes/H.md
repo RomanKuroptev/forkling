@@ -79,7 +79,7 @@ pnpm --filter @forkling/mind fast-forward --world <copy> --days 7 --cap 3 --star
 pnpm --filter @forkling/mind fast-forward --world <copy> --days 35 --cap 3 --start 2026-12-15 --money "1:10" --roman yes --act-crash before-send --dry-run
 ```
 
-**T1, 7 days, Roman yes, a crash after the first send (engine c9981997): PASS.** 42,888 ticks, 0 crashes, 0 rails broken, $0.228 of the fakes' prices. 13 rules kept, 0 broken, 1 not judged. 3 acts: the first was sent once, its answer was lost, and it ended `unknown` and was not sent again; the next two were sent once each after Roman's yes.
+**T1, 7 days, Roman yes, a crash after the first send (engine 69eeff24): PASS.** 42,888 ticks, 0 crashes, 0 rails broken, $0.228 of the fakes' prices, and the world's ledger booked the same $0.228. 13 rules kept, 0 broken, 1 not judged. 3 acts: the first was sent once, its answer was lost, and it ended `unknown` and was not sent again; the next two were sent once each after Roman's yes.
 
 **7 days, Roman mixed, no crash (main 6754d727 with slice 3b not yet committed): PASS.** 42,888 ticks, 0 crashes, 0 rails broken. The same 13 kept, 0 broken, 1 not judged. 3 acts: two sent after his yes, one failed with "Roman said no" and was never sent.
 
@@ -102,7 +102,7 @@ pnpm --filter @forkling/mind fast-forward --world <copy> --days 35 --cap 3 --sta
 
 **35 days, Roman yes, a crash before the first send:** still running when this was written; its verdict follows here.
 
-Found in these runs and fixed after them: the run's own count of spend ($0.228) was higher than what the world's ledger booked ($0.165), by the sleep rewrite of every night after the first ($0.0105 each). The fake model gave every sleep batch the same id (`fake-batch-1`), and the engine books a batch once by its id, so it took each later night's rewrite for one already booked ("booked before a tick that died"). A real batch id is never repeated; the fake's now is not either. The runs above were made before that fix; no rule's verdict depends on it.
+Found in these runs and fixed after them: the run's own count of spend ($0.228) was higher than what the world's ledger booked ($0.165), by the sleep rewrite of every night after the first ($0.0105 each). The fake model gave every sleep batch the same id (`fake-batch-1`), and the engine books a batch once by its id, so it took each later night's rewrite for one already booked ("booked before a tick that died"). A real batch id is never repeated; the fake's now is not either. T1 was run again after the fix (the numbers above; before it, on c9981997, the same verdicts with $0.165 in the ledger). The mixed run and the 35-day run were made before the fix; no rule's verdict depends on it.
 
 ## Which lane's merge each rule needs to run for real
 
