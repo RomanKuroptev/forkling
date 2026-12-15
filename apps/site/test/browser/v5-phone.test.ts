@@ -273,13 +273,26 @@ describe.skipIf(!browser)('slice 9: no page of a v5 site is wider than a 390 px 
     await context.route('**/*', (route) => (route.request().url().startsWith('file:') ? route.continue() : route.abort()))
     const page = await context.newPage()
     const wide: string[] = []
+    const broken: string[] = []
     for (const rel of pages) {
       await page.goto(pathToFileURL(join(out, rel)).href)
+      await page.evaluate(() => document.fonts.ready)
       const width = await page.evaluate(() => document.documentElement.scrollWidth)
       if (width > 390) wide.push(`${rel}: ${width} px`)
+      // The start button's label is on one line, whatever the page is called: its words make one box, not two.
+      const lines = await page.evaluate(() => {
+        const btn = document.querySelector('.taskbar .start-btn')
+        const text = btn && Array.from(btn.childNodes).find((n) => n.nodeType === 3)
+        if (!btn || !text) return -1
+        const range = document.createRange()
+        range.selectNodeContents(text)
+        return new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size
+      })
+      if (lines !== 1) broken.push(`${rel}: the start button's label is on ${lines} lines`)
     }
     await context.close()
     expect(wide).toEqual([])
+    expect(broken).toEqual([])
   }, 240_000)
 
   it('the pages of slices 6 to 8 are among them', () => {

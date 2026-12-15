@@ -132,7 +132,9 @@ ${MENU5_KEYS.map((k) => `.m5-${k} { background-image: url('icons5/${k}.svg'); }`
 .menu.m5 a:first-of-type { border-top: 0; }
 .menu.m5 .m5-ic { width: 28px; height: 28px; }
 .taskbar.m5 { gap: 6px; padding: 0 4px; }
-.taskbar.m5 .start-btn { color: var(--white); text-shadow: 1px 1px 0 #3a0a5e; background: linear-gradient(90deg, #ff6ad5, var(--cyan)); }
+/* The start button keeps its width and its one line: the page's name beside it is what gives way. */
+.taskbar.m5 .start { flex: none; }
+.taskbar.m5 .start-btn { white-space: nowrap; color: var(--white); text-shadow: 1px 1px 0 #3a0a5e; background: linear-gradient(90deg, #ff6ad5, var(--cyan)); }
 .m5-page, .taskbar.m5 .tray { font-size: 19px; line-height: 1.2; padding: 3px 10px; color: var(--ink); white-space: nowrap; border: 2px solid; border-color: #5a1a7a var(--white) var(--white) #5a1a7a; }
 .m5-page { min-width: 0; overflow: hidden; text-overflow: ellipsis; background: #ffe9f8; }
 .taskbar.m5 .tray { flex: none; }

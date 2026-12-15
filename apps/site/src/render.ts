@@ -181,7 +181,7 @@ function layout(p: PageInput): string {
   const icons = links.map((l) => `<a class="icon" href="${l.href}"${cur(l.current)}><span class="icon-img ic-${iconFor(l.label)}" aria-hidden="true"></span><span>${esc(l.label)}</span></a>`).join('')
   const menu = links.map((l) => `<a href="${l.href}"${cur(l.current)}>${esc(l.label)}</a>`).join('')
   // v5: the menu of eight in place of the v4 links, the page's name in the taskbar, and the clock in a box of its own (the mockups).
-  const m5 = p.menu5 ? menu5Html(p.menu5, { root: p.root, active: p.active, title: p.title }) : null
+  const m5 = p.menu5 ? menu5Html(p.menu5, { root: p.root, active: p.active, title: p.title, section: p.nav.find(([, path]) => path === p.active)?.[0] }) : null
   const taskbar5 = m5
     ? `<footer class="taskbar m5"><div class="start"><input type="checkbox" id="start-toggle" class="start-toggle" aria-label="Open the start menu"><label class="start-btn" for="start-toggle"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Merge 95</label><nav class="menu m5" aria-label="Pages">${m5.menu}</nav></div><span class="m5-page">${esc(m5.page)}</span>${p.timezone ? `<span class="tray"><time class="clock" data-tz="${esc(p.timezone)}">${clockAt(p.timezone, p.nowMs ?? 0)}</time> ${esc((p.timezone.split('/').pop() ?? p.timezone).replaceAll('_', ' '))}</span>` : ''}</footer>`
     : null
