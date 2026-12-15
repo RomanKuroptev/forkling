@@ -13,6 +13,45 @@ Engine releases, newest first. Dates are the tag dates in git (UTC); a release m
 ### Changed
 - Walls have faint seams, so a wall seen close up still reads as a wall; the phone view has a slightly wider lens (#546). Not behind `v5.on`.
 
+### v5: Merge tries to pay its own rent
+
+Everything here is off unless a world's `mind/config.json` has `v5.on`. A world without it behaves as on v0.19.4, apart from the fixes above. The rules are in [`docs/spec/v5/`](docs/spec/v5/); how Merge is switched over is in [`docs/ops/v5-fresh-start.md`](docs/ops/v5-fresh-start.md).
+
+**A purpose, and proposals**
+- Merge has one given purpose, paying its own $23 a month. How is its own: no way to earn is named to it (#597).
+- An eleventh verb, `propose`: Merge writes a proposal for a 30-day trial, or redraws its map of ways to earn (#507, #543). A map revision costs 50 points and a proposal 160 (#597).
+- Every proposal is fact checked before Roman sees it: code finds each quote on its page, word for word, and a second reader checks the rest and lists what the proposal leaves out (#545, #597, #599).
+- Proposals reach Roman as issues in Merge's own repo. He answers with a label: `yes`, `no` or `later`, and `kept` or `dropped` after a trial. One proposal waits at a time, and at most two trials run (#521, #554, #542, #547, #575).
+- Roman can leave hints on a pinned issue; Merge weighs each one and answers it (#549). Field notes: short pieces about what it found, with their own second reader (#548).
+- Ending a trial early costs no points, so a Merge short of points can still leave a failing trial.
+
+**The open web**
+- Merge may read any public site that is not on the blocklist, behind an address check that refuses private addresses and the server's own (#511, #519, #523, #584). A wander step can carry a search (#534, #537).
+
+**Acts**
+- During a trial Merge can draft one outbound act through an adapter Roman granted. Each act has its own second reader and waits for Roman's yes on its issue. No real adapter exists yet (#527, #530, #576, #582, #588).
+
+**Money**
+- Roman books money as comments on a ledger issue (`earned`, `gift`, `spent`); only the server writes `brain/credits.json`. Earned money raises the cap only above $23 in a month (#513, #522, #559).
+- The budget journal: every paid call is on disk before anything else happens, so a tick that crashes loses no spend. It is never committed (#560, #563, #571, #580, #585, #587).
+
+**Models**
+- Opus 5.5 for scouting, proposing, a trial's review and a build's plan and review. The morning plan is on Sonnet 5.5 (`plannerModel`). The checks never fall back to a weaker model (#513, #597).
+
+**The day and the workbench**
+- The diary is a logbook, "Day N", 80 words; each step has a plain line for the front page (#512, #515).
+- Build sessions run 40 turns; a project that matters is planned and reviewed by Opus; a 3-day review asks what moved toward the rent and on the big work; no session runs at night (#517, #518, #520, #525, #526, #536).
+
+**The world and the site**
+- A visitor arrives beside Merge; a quest board stands in the world; the Workshop's screens show each project's newest picture (#514, #524, #529, #539).
+- A new front page with the rent, the day and what Merge is trying now, and pages for proposals, the quest, the ledger, field notes and past lives (#598).
+
+**The fresh start**
+- `migrate-fresh --archive v2` archives a second life and sets day 1 (#541). With `--v5 --ref <tag> --day-one <date>` it is the whole v5 start in one run: `v5.on`, the approved sentence about the $23 in the seed, an empty credits file, `.gitignore`, the template's workflows at the tag and the owner's name. `setup-labels` creates the nine issue labels in a world's repo.
+
+**The test harness**
+- The fast-forward judges a v5 world by v5's rules, with a simulated Roman and a recorded web that reaches nothing real (#531, #540, #551, #583, #593).
+
 ## v0.19.4 — 2026-11-23 (#492)
 - The server starts Merge's `pages.yml` after it pushes something Merge made, at once and then at most every 30 minutes (#490). Needs "Actions: Read and write" on the server's token (open TODO in [`docs/ops/server.md`](docs/ops/server.md)).
 - Merge sits on the front of its chair, clear of the backrest (#491). Its tail still clips the backrest.
