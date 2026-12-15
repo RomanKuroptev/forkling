@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { z } from 'zod'
-import { Beliefs, BudgetLedger, Forkling, Goals, Health, Interests, isOpenRequest, MindState, SourceStats, Souvenir, TimelineEntry, Trail, type Belief, type InterestSource } from '@forkling/schema'
+import { Beliefs, BudgetLedger, dayNumber, Forkling, Goals, Health, Interests, isOpenRequest, MindState, ownerNameOf, PROPOSAL_LIMITS, SourceStats, Souvenir, TimelineEntry, Trail, type Belief, type InterestSource } from '@forkling/schema'
 import { localDate } from '@forkling/sim'
 import { STYLE } from './style.ts'
 import { buildToday } from './today.ts'
@@ -26,6 +26,15 @@ import { galleryBody, tiles } from './gallery.ts'
 import { diaryBody } from './diary.ts'
 import { hasV1, loadV1, v1Body } from './v1.ts'
 import { loadProjects, projectChangeLookup, projectFeedItems, publishProjects, renderProjects } from './projects.ts'
+import { loadQuest, v5On } from './quest-data.ts'
+import { frontBodyV5, frontPicture, FRONT_SCRIPT_V5, logbookEntry, logbookShare } from './front5.ts'
+import { renderProposals } from './proposals.ts'
+import { FRAME_SCRIPT_V5 } from './frame5.ts'
+import { ORDINALS, pastBody, type PastLife } from './past.ts'
+import { STYLE_V5 } from './style5.ts'
+import { icon5Svg, menu5, menu5Html, MENU5_KEYS, type Menu5Entry } from './menu5.ts'
+import { questPages, renderQuest } from './quest.ts'
+import { hasFieldNotes, loadFieldNotes, noteDay, renderFieldNotes } from './fieldnotes.ts'
 
 /** A moment as `2026-11-03 10:05 (Europe/Stockholm)`: in the forkling's own time zone, as everything else on its site is. */
 function localStamp(iso: string, timeZone: string): string {
@@ -122,6 +131,10 @@ interface PageInput {
   counter?: string | undefined
   /** The page's own path from the site root, for its address in the share tags. */
   path?: string | undefined
+  /** A second stylesheet (a path from the site root), for a v5 page. No v4 page has one. */
+  css?: string | undefined
+  /** The v5 menu (decided 10.7), for every page of a world with `v5.on`. No v4 page has one: it keeps `nav`. */
+  menu5?: readonly Menu5Entry[] | undefined
 }
 
 /** A page's one-line description for link previews: its first paragraph without tags, cut to 200 characters. */
@@ -167,7 +180,12 @@ function layout(p: PageInput): string {
   const cur = (c: boolean) => (c ? ' aria-current="page"' : '')
   const icons = links.map((l) => `<a class="icon" href="${l.href}"${cur(l.current)}><span class="icon-img ic-${iconFor(l.label)}" aria-hidden="true"></span><span>${esc(l.label)}</span></a>`).join('')
   const menu = links.map((l) => `<a href="${l.href}"${cur(l.current)}>${esc(l.label)}</a>`).join('')
-  const taskbar = `<footer class="taskbar"><div class="start"><input type="checkbox" id="start-toggle" class="start-toggle" aria-label="Open the start menu"><label class="start-btn" for="start-toggle"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Merge 95</label><nav class="menu" aria-label="Pages">${menu}</nav></div><span class="tray">${esc(p.name)}${p.timezone ? ` · <time class="clock" data-tz="${esc(p.timezone)}">${clockAt(p.timezone, p.nowMs ?? 0)}</time> ${esc((p.timezone.split('/').pop() ?? p.timezone).replaceAll('_', ' '))}` : ''}</span></footer>`
+  // v5: the menu of eight in place of the v4 links, the page's name in the taskbar, and the clock in a box of its own (the mockups).
+  const m5 = p.menu5 ? menu5Html(p.menu5, { root: p.root, active: p.active, title: p.title }) : null
+  const taskbar5 = m5
+    ? `<footer class="taskbar m5"><div class="start"><input type="checkbox" id="start-toggle" class="start-toggle" aria-label="Open the start menu"><label class="start-btn" for="start-toggle"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Merge 95</label><nav class="menu m5" aria-label="Pages">${m5.menu}</nav></div><span class="m5-page">${esc(m5.page)}</span>${p.timezone ? `<span class="tray"><time class="clock" data-tz="${esc(p.timezone)}">${clockAt(p.timezone, p.nowMs ?? 0)}</time> ${esc((p.timezone.split('/').pop() ?? p.timezone).replaceAll('_', ' '))}</span>` : ''}</footer>`
+    : null
+  const taskbar = taskbar5 ?? `<footer class="taskbar"><div class="start"><input type="checkbox" id="start-toggle" class="start-toggle" aria-label="Open the start menu"><label class="start-btn" for="start-toggle"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Merge 95</label><nav class="menu" aria-label="Pages">${menu}</nav></div><span class="tray">${esc(p.name)}${p.timezone ? ` · <time class="clock" data-tz="${esc(p.timezone)}">${clockAt(p.timezone, p.nowMs ?? 0)}</time> ${esc((p.timezone.split('/').pop() ?? p.timezone).replaceAll('_', ' '))}` : ''}</span></footer>`
   const win = `<div class="window"><div class="title"><span>${esc(p.title)} - ${esc(p.name)}</span><span class="btns" aria-hidden="true"><i></i><i></i><i></i></span></div>
 <main>
 ${p.body}
@@ -179,14 +197,15 @@ ${p.body}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(p.title)} · ${esc(p.name)}</title>
 <link rel="stylesheet" href="${p.root}style.css">
-<link rel="alternate" type="application/rss+xml" title="${esc(p.name)}" href="${p.root}feed.xml">
+${p.css ? `<link rel="stylesheet" href="${p.root}${esc(p.css)}">
+` : ''}<link rel="alternate" type="application/rss+xml" title="${esc(p.name)}" href="${p.root}feed.xml">
 <link rel="icon" type="image/svg+xml" href="${p.root}favicon.svg">
 ${p.head ? `${p.head}
 ` : p.baseUrl ? `${shareTags(p)}
 ` : ''}</head>
 <body${p.night ? ' class="night"' : ''}>
 <div class="shell">
-<nav class="icons" aria-label="Desktop">${icons}</nav>
+${m5 ? `<nav class="icons m5" aria-label="Desktop">${m5.icons}</nav>` : `<nav class="icons" aria-label="Desktop">${icons}</nav>`}
 ${p.shell === 'bare' ? `<main class="bare">\n${p.body}\n</main>` : win}
 </div>
 ${taskbar}
@@ -297,15 +316,29 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   const mergeAbout = loadAbout(world)
   const selfRequests = loadSelfRequests(world)
   const projects = loadProjects(world)
-  const galleryTiles = tiles(projects, loadWorks(world))
-  const nav: [string, string][] = [...NAV, ...(galleryTiles.length > 0 ? [['Gallery', 'gallery/'] as [string, string]] : []), ...(projects.length > 0 ? [['Projects', 'projects/'] as [string, string]] : []), ...(places.length > 0 ? [['Places', 'places/'] as [string, string]] : []), ...(requests.length + wishes.length + selfRequests.length > 0 ? [['Requests', 'requests/'] as [string, string]] : []), ...(trails.length > 0 ? [['Trails', 'trails/'] as [string, string]] : []), ...(hasAbout(mergeAbout) ? [['About', 'about/'] as [string, string]] : []), ...(hasPage(mergePage) ? [['Page', 'page/'] as [string, string]] : []), ...(archived.length > 0 ? [['Archive', 'archive/'] as [string, string]] : []), ...(hasV1(v1) ? [[`${name} v1`, 'v1/'] as [string, string]] : [])]
-  const extraFiles = new Map<string, string | Buffer>()
   const buildMs = (opts.now ?? new Date()).getTime()
+  // v5 (spec v5 7): only a world whose config has `v5.on` gets the quest pages. Without it nothing below is read and the site is as it was.
+  const owner = ownerNameOf(forkling)
+  const quest = v5On(world) ? loadQuest({ world, forkling, goals, projects: projects.map((p) => p.project), nowMs: buildMs }) : null
+  const galleryTiles = tiles(projects, loadWorks(world), quest ? { onePerProject: true } : {})
+  // v5: the lives a fresh start put away, oldest first, and the one page that lists them (decided 10.7: Past lives).
+  const lives: PastLife[] = quest ? [{ key: 'v1', save: v1 }, { key: 'v2', save: loadV1(world, 'archive/v2') }].filter((l) => hasV1(l.save)) : []
+  const pastPage = quest !== null && (lives.length > 0 || archived.length > 0)
+  const fieldNotes = quest ? loadFieldNotes(world) : { notes: [], unreadable: [] }
+  const nav: [string, string][] = [...NAV, ...(galleryTiles.length > 0 ? [['Gallery', 'gallery/'] as [string, string]] : []), ...(projects.length > 0 ? [['Projects', 'projects/'] as [string, string]] : []), ...(quest && quest.proposals.length + quest.unreadable.length > 0 ? [['Proposals', 'proposals/'] as [string, string]] : []), ...(quest && hasFieldNotes(fieldNotes) ? [['Field notes', 'fieldnotes/'] as [string, string]] : []), ...(places.length > 0 ? [['Places', 'places/'] as [string, string]] : []), ...(requests.length + wishes.length + selfRequests.length > 0 ? [['Requests', 'requests/'] as [string, string]] : []), ...(trails.length > 0 ? [['Trails', 'trails/'] as [string, string]] : []), ...(hasAbout(mergeAbout) ? [['About', 'about/'] as [string, string]] : []), ...(hasPage(mergePage) ? [['Page', 'page/'] as [string, string]] : []), ...(archived.length > 0 ? [['Archive', 'archive/'] as [string, string]] : []), ...(hasV1(v1) ? [[`${name} v1`, 'v1/'] as [string, string]] : [])]
+  // The v5 menu: an entry only for a page this build writes.
+  const menu = quest ? menu5({ quest: true, proposals: quest.proposals.length + quest.unreadable.length > 0, about: hasAbout(mergeAbout), page: hasPage(mergePage), past: pastPage }) : undefined
+  const extraFiles = new Map<string, string | Buffer>()
   const counterCode = validCounterCode(opts.counterCode)
   const counterTag = counterScript(counterCode)
   const ogImages = new Map<string, string>()
   const sharable = (rel: string) => rel.startsWith('workshop/') && rel.endsWith('.html') && !rel.endsWith('/index.html') || /^projects\/[^/]+\/index\.html$/.test(rel)
-  const add = (rel: string, input: Omit<PageInput, 'name' | 'root' | 'nav'>) => pages.set(rel, layout({ name, path: rel, counter: counterTag, ogImage: ogImages.get(rel), root: '../'.repeat(rel.split('/').length - 1), nav, night: forkling.asleep, timezone: forkling.timezone, nowMs: buildMs, baseUrl: opts.baseUrl, ...input, ...(ogImages.has(rel) && sharable(rel) ? { body: `${input.body}\n${shareRow({ root: '../'.repeat(rel.split('/').length - 1), title: input.title, save: ogImages.get(rel)! })}` } : {}) }))
+  // v5 (decided 10.12): a page that runs a toy scales its frame to the screen.
+  const withFrameScript = (rel: string, body: string) => (menu && body.includes('<div class="work-frame">') ? `${body}\n<script src="${'../'.repeat(rel.split('/').length - 1)}frame5.js" defer></script>` : body)
+  const add = (rel: string, raw: Omit<PageInput, 'name' | 'root' | 'nav'>) => {
+    const input = { ...raw, body: withFrameScript(rel, raw.body) }
+    pages.set(rel, layout({ name, path: rel, counter: counterTag, ogImage: ogImages.get(rel), root: '../'.repeat(rel.split('/').length - 1), nav, ...(menu ? { menu5: menu, css: 'v5.css' } : {}), night: forkling.asleep, timezone: forkling.timezone, nowMs: buildMs, baseUrl: opts.baseUrl, ...input, ...(ogImages.has(rel) && sharable(rel) ? { body: `${input.body}\n${shareRow({ root: '../'.repeat(rel.split('/').length - 1), title: input.title, save: ogImages.get(rel)! })}` } : {}) }))
+  }
 
   const works = loadWorks(world)
   // Home (step 7): the front page, a desktop of its own. What used to sit here (the plan with its reasons, what it wants) moved to /under-the-hood/.
@@ -325,8 +358,20 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
     extraFiles.set(file, png)
     ogImages.set(rel, file)
   }
-  const firstCard = today.cards[0]
-  makeOg('index.html', 'og/today.png', `Today ${name}`, firstCard ? `${firstCard.title}: ${firstCard.caption}` : `${name} is an AI. It lives here and makes things.`, firstCard?.image ?? null)
+  if (quest) {
+    // v5 (decided 10.11): the today.txt cards are gone, and the picture comes from the newest logbook entry, with the day and the rent.
+    const newest = journal[0]
+    const words = logbookShare({ name, day: quest.summary.day, earnedUsd: quest.summary.earnedUsd, rentUsd: quest.rentUsd, moneyKnown: quest.moneyKnown, logbook: newest ? logbookEntry(newest) : null })
+    const png = sharePicturePng({ heading: words.heading, caption: words.caption, address, image: desktopPicturePng() })
+    if (png) {
+      extraFiles.set('og/logbook.png', png)
+      ogImages.set('index.html', 'og/logbook.png')
+      if (newest) ogImages.set(`journal/${newest.date}.html`, 'og/logbook.png')
+    }
+  } else {
+    const firstCard = today.cards[0]
+    makeOg('index.html', 'og/today.png', `Today ${name}`, firstCard ? `${firstCard.title}: ${firstCard.caption}` : `${name} is an AI. It lives here and makes things.`, firstCard?.image ?? null)
+  }
   // Each framed picture costs about 0.2 s, so only the newest works and projects get one; an older page uses its own picture as it is.
   let framed = 0
   for (const { meta, hasThumb } of works) {
@@ -346,34 +391,100 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   const nextWake = wakeInfo({ nowMs: buildMs, seed: forkling.seed, timezone: tz, lateNight: forkling.lateNight, asleep: forkling.asleep })
   const firstEntry = journal.at(-1)?.date
   const memoryDays = firstEntry ? Math.max(1, Math.round((Date.parse(`${today0}T00:00:00Z`) - Date.parse(`${firstEntry}T00:00:00Z`)) / 86_400_000) + 1) : 0
-  add('index.html', {
-    title: 'Home',
-    active: 'index.html',
-    shell: 'bare',
-    body: frontBody({
-      name,
-      asleep: forkling.asleep,
-      lastSeen: localStamp(forkling.lastTickAt, forkling.timezone),
-      timezone: forkling.timezone,
-      intention: { type: i.type, targetId: i.targetId, reason: i.reason },
-      today,
-      project: today.project ? (projects.find((p) => p.project.id === today.project?.id) ?? null) : null,
-      notes: loadNotes(world),
-      mailbox: endpoint0 && siteKey0 ? { endpoint: endpoint0, siteKey: siteKey0 } : null,
-      viewerUrl: opts.viewer === false ? null : 'world/',
-      mindUrl: endpoint0 ? endpoint0.slice(0, -'/notes'.length) : null,
-      aboutHref: hasAbout(mergeAbout) ? 'about/' : 'why/',
-      nowMs: buildMs,
-      wakeMs: nextWake,
-      boot: [
-        'MERGE 95 BIOS (c) nobody',
-        memoryDays > 0 ? `checking memory ......... ${memoryDays} ${memoryDays === 1 ? 'day' : 'days'} OK` : 'checking memory ......... OK',
-        `loading ${forkling.species} body ........ OK`,
-        `loading opinions ........ ${beliefs.length} OK`,
-        `connecting to ${name} ...... ${forkling.asleep ? 'asleep' : 'awake'}`,
-      ],
-    }),
-  })
+  const boot = [
+    'MERGE 95 BIOS (c) nobody',
+    memoryDays > 0 ? `checking memory ......... ${memoryDays} ${memoryDays === 1 ? 'day' : 'days'} OK` : 'checking memory ......... OK',
+    `loading ${forkling.species} body ........ OK`,
+    `loading opinions ........ ${beliefs.length} OK`,
+    `connecting to ${name} ...... ${forkling.asleep ? 'asleep' : 'awake'}`,
+  ]
+  const mailbox0 = endpoint0 && siteKey0 ? { endpoint: endpoint0, siteKey: siteKey0 } : null
+  if (quest) {
+    // What exists in this build is what is linked. The pages the menu of eight does not name stay, and are linked from the front page.
+    const named = new Set(['index.html', 'under-the-hood/', ...menu!.map((e) => e.path), ...(pastPage ? ['v1/', 'archive/'] : [])])
+    const more = nav.filter(([, path]) => !named.has(path))
+    const ids = new Set(quest.proposals.map((p) => p.proposal.id))
+    const newest = journal[0]
+    const day = quest.summary.day
+    // Change 6: on day 1, and on any day before the first logbook entry, who Merge is stands on the front page itself.
+    const firstDays = day === 1 || journal.length === 0
+    // The small rows: the running trials with their projects, the big work (the project of its own long goal), the newest field note.
+    const bigWork = goals.long?.project ? projects.find((p) => p.project.id === goals.long?.project) : undefined
+    const lastSession = bigWork?.project.sessions.at(-1)
+    const rows = {
+      trials: quest.summary.trials.map((t) => {
+        const project = t.project ? projects.find((p) => p.project.id === t.project) : undefined
+        return { id: t.id, title: t.title, day: t.day, days: PROPOSAL_LIMITS.trialDays, project: project ? { name: project.project.name, href: `projects/${project.project.id}/`, play: project.runnable } : null }
+      }),
+      bigWork: bigWork ? { name: bigWork.project.name, href: `projects/${bigWork.project.id}/`, step: lastSession ? { caption: lastSession.caption, day: noteDay(tz, lastSession.at) } : null } : null,
+      note: fieldNotes.notes[0] ? { title: fieldNotes.notes[0].title, href: `fieldnotes/${fieldNotes.notes[0].id}/`, day: noteDay(tz, fieldNotes.notes[0].writtenAt) } : null,
+    }
+    const who = !firstDays ? null : mergeAbout.current ? { kind: 'about' as const, text: mergeAbout.current } : mergePage.current ? { kind: 'page' as const, text: mergePage.current } : { kind: 'code' as const }
+    add('index.html', {
+      title: 'Home',
+      active: 'index.html',
+      shell: 'bare',
+      css: 'v5.css',
+      body: frontBodyV5({
+        name,
+        owner,
+        asleep: forkling.asleep,
+        lastSeen: localStamp(forkling.lastTickAt, forkling.timezone),
+        timezone: forkling.timezone,
+        plain: i.plain ?? null,
+        quest: quest.summary,
+        rentUsd: quest.rentUsd,
+        moneyKnown: quest.moneyKnown,
+        logbook: newest ? logbookEntry(newest) : null,
+        proposals: quest.proposals.map((p) => ({ id: p.proposal.id, title: p.proposal.title, state: p.proposal.state })),
+        proposalCount: quest.proposals.length,
+        who,
+        rows,
+        picture: frontPicture(),
+        tipUrl: forkling.tipUrl ?? null,
+        links: { ledger: 'quest/ledger/', quest: 'quest/', proposals: ids.size > 0 ? 'proposals/' : null, proposal: (id) => (ids.has(id) ? `proposals/${id}/` : null), logbook: 'journal/', entry: (date) => `journal/${date}.html`, about: hasAbout(mergeAbout) ? 'about/' : 'why/' },
+        more,
+        notes: loadNotes(world),
+        mailbox: mailbox0,
+        viewerUrl: opts.viewer === false ? null : 'world/',
+        mindUrl: endpoint0 ? endpoint0.slice(0, -'/notes'.length) : null,
+        wakeMs: nextWake,
+        boot,
+      }),
+    })
+    renderProposals({ proposals: quest.proposals, unreadable: quest.unreadable, summary: quest.summary, name, owner, timezone: tz, dayOne: forkling.dayOne, add })
+    renderFieldNotes({ notes: fieldNotes.notes, unreadable: fieldNotes.unreadable, name, timezone: tz, dayOne: forkling.dayOne, proposalTitle: (id) => quest.proposals.find((p) => p.proposal.id === id)?.proposal.title ?? null, waysPage: questPages(quest).ways, add })
+    renderQuest({ quest, projects, name, owner, timezone: tz, dayOne: forkling.dayOne, tipUrl: forkling.tipUrl ?? null, nowMs: buildMs, add })
+    for (const key of MENU5_KEYS) extraFiles.set(`icons5/${key}.svg`, icon5Svg(key))
+    extraFiles.set('v5.css', STYLE_V5)
+    extraFiles.set('front5.js', FRONT_SCRIPT_V5)
+    extraFiles.set('frame5.js', FRAME_SCRIPT_V5)
+    // Decided 15.13: the quest numbers at the site's root, for the 3D world when the server does not answer.
+    extraFiles.set('quest.json', `${JSON.stringify(quest.summary, null, 2)}\n`)
+  } else {
+    add('index.html', {
+      title: 'Home',
+      active: 'index.html',
+      shell: 'bare',
+      body: frontBody({
+        name,
+        asleep: forkling.asleep,
+        lastSeen: localStamp(forkling.lastTickAt, forkling.timezone),
+        timezone: forkling.timezone,
+        intention: { type: i.type, targetId: i.targetId, reason: i.reason },
+        today,
+        project: today.project ? (projects.find((p) => p.project.id === today.project?.id) ?? null) : null,
+        notes: loadNotes(world),
+        mailbox: endpoint0 && siteKey0 ? { endpoint: endpoint0, siteKey: siteKey0 } : null,
+        viewerUrl: opts.viewer === false ? null : 'world/',
+        mindUrl: endpoint0 ? endpoint0.slice(0, -'/notes'.length) : null,
+        aboutHref: hasAbout(mergeAbout) ? 'about/' : 'why/',
+        nowMs: buildMs,
+        wakeMs: nextWake,
+        boot,
+      }),
+    })
+  }
   add('under-the-hood/index.html', {
     title: 'Under the hood',
     active: 'under-the-hood/',
@@ -385,17 +496,27 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   // The night's entry is written on the Batch API and can take a while (spec 9.4); until it lands the page says so. Only that one field of the state is read.
   const writing = readJson(world, 'mind/state.json', MindState.pick({ sleepRewrite: true }))?.sleepRewrite ?? null
   add('journal/index.html', {
-    title: 'Journal',
+    title: quest ? 'Logbook' : 'Journal',
     active: 'journal/',
-    body: diaryBody({ journal, tz, nowMs: buildMs, made: works.filter((w) => w.meta.status !== 'scrap').length + projects.reduce((n, p) => n + p.project.sessions.length, 0), retired: works.filter((w) => w.meta.status === 'retired').length, writing }),
+    body: diaryBody({ journal, tz, nowMs: buildMs, made: works.filter((w) => w.meta.status !== 'scrap').length + projects.reduce((n, p) => n + p.project.sessions.length, 0), retired: works.filter((w) => w.meta.status === 'retired').length, writing, ...(quest ? { logbook: true } : {}) }),
   })
+  // v5 (decided 10.8): an entry keeps its address and gets "Day N" in its title, counted from the world's day one. A date before day
+  // one, or a world with no day one, keeps the date.
+  const dayLabel = (date: string): string | null => {
+    if (!quest || !forkling.dayOne) return null
+    const n = dayNumber(forkling.dayOne, date)
+    return n >= 1 ? `Day ${n}` : null
+  }
   journal.forEach((j, n) => {
     const newer = journal[n - 1]
     const older = journal[n + 1]
+    const day = dayLabel(j.date)
     add(`journal/${j.date}.html`, {
-      title: j.date,
+      title: day ? `${day} (${j.date})` : j.date,
       active: 'journal/',
-      body: `${markdown(j.text)}\n<p class="pager">${older ? `<a href="${esc(older.date)}.html">← ${esc(older.date)}</a>` : ''} ${newer ? `<a href="${esc(newer.date)}.html">${esc(newer.date)} →</a>` : ''}</p>`,
+      body: quest
+        ? `${markdown(j.text)}\n<p class="pager">${[older ? `<a href="${esc(older.date)}.html">← ${esc(dayLabel(older.date) ?? older.date)}</a>` : '', '<a href="./">All entries</a>', newer ? `<a href="${esc(newer.date)}.html">${esc(dayLabel(newer.date) ?? newer.date)} →</a>` : ''].filter(Boolean).join(' ')}</p>`
+        : `${markdown(j.text)}\n<p class="pager">${older ? `<a href="${esc(older.date)}.html">← ${esc(older.date)}</a>` : ''} ${newer ? `<a href="${esc(newer.date)}.html">${esc(newer.date)} →</a>` : ''}</p>`,
     })
   })
 
@@ -425,6 +546,23 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
       })
     })
   }
+
+  // v5: the later lives (`archive/v2/`, by the second fresh start) as pages of their own, and the one page that lists every past life.
+  for (const [n, life] of lives.entries()) {
+    if (life.key === 'v1') continue
+    add(`${life.key}/index.html`, { title: `${name} ${life.key}`, active: `${life.key}/`, body: v1Body(name, life.save, { key: life.key, ordinal: ORDINALS[n] ?? 'earlier' }) })
+    life.save.journal.forEach((j, k) => {
+      const newer = life.save.journal[k - 1]
+      const older = life.save.journal[k + 1]
+      add(`${life.key}/journal/${j.date}.html`, {
+        title: `${j.date} (${name} ${life.key})`,
+        active: `${life.key}/`,
+        body: `${markdown(j.text)}
+<p class="pager">${older ? `<a href="${esc(older.date)}.html">← ${esc(older.date)}</a>` : ''} <a href="../">${esc(name)} ${esc(life.key)}</a> ${newer ? `<a href="${esc(newer.date)}.html">${esc(newer.date)} →</a>` : ''}</p>`,
+      })
+    })
+  }
+  if (pastPage) add('past/index.html', { title: 'Past lives', active: 'past/', body: pastBody({ name, lives, archived: archived.length }) })
 
   if (trails.length > 0) {
     const kept = (t: Trail) => t.pages.filter((p) => p.souvenirId && souvenirs.has(p.souvenirId)).length
@@ -526,7 +664,7 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   })
 
   // The workshop is always there (spec 8): an empty shelf says so. A work is shown only through its own page, in its sandbox.
-  renderWorkshop({ works, tz, goals, add })
+  renderWorkshop({ works, tz, goals, add, ...(quest ? { v5: { projects, gallery: galleryTiles.length > 0 } } : {}) })
   if (galleryTiles.length > 0) add('gallery/index.html', { title: 'Gallery', active: 'gallery/', body: galleryBody(galleryTiles, tz) })
   renderProjects({ projects, tz, stamp: (iso) => localStamp(iso, tz), add })
   renderPlaces({
@@ -540,7 +678,7 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
     readSouvenir: (id) => souvenirs.get(id) ?? null,
     add,
   })
-  renderRequests({ requests, wishes, places, selfRequests, tools: loadTools(world), timezone: forkling.timezone, add })
+  renderRequests({ requests, wishes, places, selfRequests, tools: loadTools(world), timezone: forkling.timezone, owner, add })
   const metNames = new Set(loadNotes(world).map((n) => n.name.trim().toLowerCase()).filter((n) => n && n !== 'a visitor'))
   const aliveFrom = journal.at(-1)?.date
   renderAbout({ about: mergeAbout, stats: { alive: aliveFrom ? Math.max(1, Math.round((Date.parse(`${localDate(tz, buildMs)}T00:00:00Z`) - Date.parse(`${aliveFrom}T00:00:00Z`)) / 86_400_000) + 1) : 0, made: works.filter((w) => w.meta.status !== 'scrap').length + projects.reduce((n, p) => n + p.project.sessions.length, 0), into: interests.current?.topic ?? null, visitors: metNames.size }, built: { places: places.map((p) => ({ id: p.id, name: p.name })), works: works.filter((w) => w.meta.status !== 'scrap').map((w) => ({ id: w.meta.id, title: w.meta.title })) }, add })
@@ -584,7 +722,8 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   write('icons/asleep-face.svg', asleepFaceSvg())
   write('icons/error.svg', errorIconSvg())
   write('share.png', desktopPicturePng())
-  write('today.json', `${JSON.stringify(today, null, 2)}
+  // v5 (decided 10.11): the today.txt cards are gone, and so are the two files only they read.
+  if (!quest) write('today.json', `${JSON.stringify(today, null, 2)}
 `)
   write('feed.xml', renderFeed({ name, items: feedItems, baseUrl: opts.baseUrl }))
   write('changes.json', `${JSON.stringify(changes)}
@@ -592,7 +731,7 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   write('since.js', SINCE_SCRIPT)
   write('notes.js', NOTES_SCRIPT)
   write('front.js', FRONT_SCRIPT)
-  write('cards.js', CARDS_SCRIPT)
+  if (!quest) write('cards.js', CARDS_SCRIPT)
   write('share.js', SHARE_SCRIPT)
   written.push(...publishWorks(world, out, works))
   written.push(...publishProjects(world, out, projects))

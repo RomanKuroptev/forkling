@@ -43,7 +43,17 @@ const ForklingShape = z.object({
   dayOne: z.iso.date().optional(),
   /** Spec v5 4.4: the tip link Roman sets. The site shows it when set. */
   tipUrl: HttpsUrl.optional(),
+  /**
+   * The owner's first name, for the site's own lines ("Roman pays the rest", "waiting for Roman"). One word of letters, so a surname
+   * never fits. The one setting for it (Roman, 14 December 2026); without it the name is `DEFAULT_OWNER_NAME`. Read it with `ownerNameOf`.
+   */
+  ownerName: z.string().regex(/^\p{L}[\p{L}'-]{0,29}$/u, 'a first name: one word of letters').optional(),
 })
+
+/** The owner's name where `forkling.json` has none: the name the engine's own lines already use (`questSummary`, the issues). */
+export const DEFAULT_OWNER_NAME = 'Roman'
+/** The owner's first name for a code-written line. */
+export const ownerNameOf = (forkling: { ownerName?: string | undefined }): string => forkling.ownerName ?? DEFAULT_OWNER_NAME
 
 /**
  * A `forkling.json` written before mood and energy were numbers has `needs`, `feelings` and a mood word. Those are

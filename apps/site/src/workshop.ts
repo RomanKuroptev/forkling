@@ -1,7 +1,9 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { hasPolicy, WorkMeta, workFrame, type Goals, type WorkLibrary } from '@forkling/schema'
+import { caption5 } from './caption5.ts'
 import { esc } from './md.ts'
+import type { SiteProject } from './projects.ts'
 
 /** A work the site may show: its meta fits the schema, it sits in the folder of its own id, and (unless it is a scrap) its page carries the policy. */
 export interface SiteWork {
@@ -72,6 +74,11 @@ export interface WorkshopInput {
   goals: Goals
   /** Adds a page. The path back to the root is worked out from the path of the page. */
   add: (rel: string, input: { title: string; active: string; body: string }) => void
+  /**
+   * v5 (decided 10.7 and 10.12): the workshop holds the projects too, one tile each, a caption ends at a sentence, and the way to the
+   * gallery is here. Left out, the page is the v4 workshop, byte for byte.
+   */
+  v5?: { projects: readonly SiteProject[]; gallery: boolean }
 }
 
 const kindLine = (m: WorkMeta) => `${esc(m.kind)}${m.size === 'sketch' ? ', a sketch' : ''}${m.inspiredBy ? `, made after a note from ${esc(m.inspiredBy.name || 'a visitor')}` : ''}`
@@ -87,7 +94,7 @@ export function renderWorkshop(o: WorkshopInput): void {
   // A tile in the look of the gallery (docs/spec/v4/look/site/gallery.png): the picture (or a plain screen), the day and kind, the name and what it is.
   const day = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: o.tz, day: 'numeric', month: 'short' }).format(new Date(iso))
   const card = (w: SiteWork, to: string, thumbs: string) =>
-    `<li class="work gt"><a href="${to}${w.meta.id}.html"><span class="pic" role="img" aria-label="${esc(w.meta.title)}"${w.hasThumb ? ` style="background-image:url('${thumbs}works/${esc(encodeURIComponent(w.meta.id))}/thumb.png')"` : ''}></span><span class="tmeta"><time datetime="${esc(w.meta.made)}">${esc(day(w.meta.made))}</time> &middot; ${kindLine(w.meta)}</span><span class="gname">${esc(w.meta.title)}</span><span class="gabout">${esc(w.meta.about)}</span></a></li>`
+    `<li class="work gt"><a href="${to}${w.meta.id}.html"><span class="pic" role="img" aria-label="${esc(w.meta.title)}"${w.hasThumb ? ` style="background-image:url('${thumbs}works/${esc(encodeURIComponent(w.meta.id))}/thumb.png')"` : ''}></span><span class="tmeta"><time datetime="${esc(w.meta.made)}">${esc(day(w.meta.made))}</time> &middot; ${kindLine(w.meta)}</span><span class="gname">${esc(w.meta.title)}</span>${o.v5 ? `</a>${caption5(w.meta.about)}` : `<span class="gabout">${esc(w.meta.about)}</span></a>`}</li>`
 
   // What is on the bench: a tinker step in progress.
   const step = o.goals.now ? o.goals.today?.steps[o.goals.now.index] : undefined
@@ -105,11 +112,25 @@ export function renderWorkshop(o: WorkshopInput): void {
     .map(([d, list]) => `<li><strong>${esc(d)}</strong><ul class="shelf gtiles">${list.map((w) => card(w, '', '../')).join('')}</ul></li>`)
     .join('')
 
+  // v5: every project once, with its newest picture (or a plain screen), its state and what its latest session did.
+  const STATUS = { building: 'building', done: 'done', abandoned: 'dropped' } as const
+  const projectTile = (p: SiteProject) => {
+    const { project } = p
+    const shot = [...p.shots].reverse().find((x): x is string => Boolean(x))
+    const n = project.sessions.length
+    const last = project.sessions.at(-1)
+    return `<li class="gt q-ptile"><a href="../projects/${esc(project.id)}/"><span class="pic" role="img" aria-label="${esc(project.name)}"${shot ? ` style="background-image:url('../projects/${esc(encodeURIComponent(project.id))}/${esc(encodeURI(shot).replace(/'/g, '%27').replace(/\(/g, '%28').replace(/\)/g, '%29'))}')"` : ''}></span><span class="tmeta">${STATUS[project.status]}, ${n} ${n === 1 ? 'session' : 'sessions'}</span><span class="gname">${esc(project.name)}</span></a>${caption5(last ? last.caption : project.aim)}</li>`
+  }
+  const projectsPart = o.v5 && o.v5.projects.length > 0 ? ['<h2>Projects</h2>', `<ul class="shelf gtiles">${o.v5.projects.map(projectTile).join('')}</ul>`, '<p class="quiet"><a href="../projects/">Every project, session by session</a></p>'] : []
+  const galleryPart = o.v5?.gallery ? ['<p class="quiet"><a href="../gallery/">Every picture</a></p>'] : []
+
   o.add('workshop/index.html', {
     title: 'Workshop',
     active: 'workshop/',
     body: [
       '<h1>Workshop</h1>',
+      ...projectsPart,
+      ...galleryPart,
       '<h2>On the bench now</h2>',
       bench,
       '<h2>The shelf</h2>',

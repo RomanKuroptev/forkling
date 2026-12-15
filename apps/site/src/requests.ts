@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isOpenRequest, parseRequest, Wish, type Place, type PlaceRequest, type SelfRequest, type Tool } from '@forkling/schema'
+import { DEFAULT_OWNER_NAME, isOpenRequest, parseRequest, Wish, type Place, type PlaceRequest, type SelfRequest, type Tool } from '@forkling/schema'
 import { latestFound } from '@forkling/sim'
 import { esc } from './md.ts'
 
@@ -42,17 +42,17 @@ export function loadWishes(world: string): Wish[] {
  * What a request's status means, in plain words. A gift is always filed built, and says whose idea it was. "Built by Roman" is only
  * said when a place stands on the chunk (`placeStands`): a status set by hand with nothing built is just "Marked built.".
  */
-export function requestStatusWords(r: Pick<PlaceRequest, 'kind' | 'status'>, placeStands = true): string {
-  if (r.kind === 'gift') return 'A gift from Roman.'
+export function requestStatusWords(r: Pick<PlaceRequest, 'kind' | 'status'>, placeStands = true, owner: string = DEFAULT_OWNER_NAME): string {
+  if (r.kind === 'gift') return `A gift from ${owner}.`
   switch (r.status) {
     case 'open':
-      return 'Waiting for Roman to answer.'
+      return `Waiting for ${owner} to answer.`
     case 'building':
-      return 'Roman says he is building it.'
+      return `${owner} says he is building it.`
     case 'built':
-      return placeStands ? 'Built by Roman with Claude Code.' : 'Marked built.'
+      return placeStands ? `Built by ${owner} with Claude Code.` : 'Marked built.'
     case 'declined':
-      return 'Roman declined.'
+      return `${owner} declined.`
     case 'self-built':
       return 'Built by Merge from the kit.'
     case 'withdrawn':
@@ -60,14 +60,14 @@ export function requestStatusWords(r: Pick<PlaceRequest, 'kind' | 'status'>, pla
   }
 }
 
-const WISH_WORDS: Record<Wish['status'], string> = {
+const wishWords = (owner: string): Record<Wish['status'], string> => ({
   open: 'Waiting for an answer.',
-  building: 'Roman says he is building it.',
+  building: `${owner} says he is building it.`,
   built: 'Built.',
   declined: 'Declined.',
   unanswered: 'No answer in 30 days; Merge may wish again.',
   withdrawn: 'Merge took it back.',
-}
+})
 
 /** Who had a place's idea and who built it, from the newest founding line the engine wrote (the build that stands now). Never guessed. */
 export function provenanceOf(place: Pick<Place, 'history'>): string {
@@ -104,12 +104,16 @@ export interface RequestsInput {
   selfRequests?: readonly SelfRequest[]
   /** What Roman has given Merge (spec v4 8). */
   tools?: readonly Tool[]
+  /** The owner's first name (`ownerNameOf`), for the page's own lines. */
+  owner?: string
   add: (rel: string, input: { title: string; active: string; body: string }) => void
 }
 
 /** `/requests/` (spec 10.3): what Merge has asked Roman for and what became of it. Nothing is written when there is nothing to list. */
 export function renderRequests(i: RequestsInput): void {
   const own = i.selfRequests ?? []
+  const owner = i.owner ?? DEFAULT_OWNER_NAME
+  const WISH_WORDS = wishWords(owner)
   const day = (iso: string) => dayIn(iso, i.timezone ?? 'UTC')
   // Place requests are gone (spec v4 2.3): Merge founds its own places. Gifts, wishes and the weekly requests stay.
   const listed = i.requests.filter((r) => r.kind === 'gift')
@@ -122,8 +126,8 @@ export function renderRequests(i: RequestsInput): void {
     return [
       `<li class="request" data-request="${esc(r.id)}" data-status="${esc(r.status)}">`,
       `<strong>${esc(r.name)}</strong> <span class="quiet">${r.tags.length === 1 ? 'Topic' : 'Topics'}: ${esc(r.tags.join(', '))}</span>`,
-      `<p><em>${esc(requestStatusWords(r, place !== undefined))}</em>${place ? ` <a href="../places/${esc(place.id)}/">See the place.</a>` : ''}</p>`,
-      ...(r.status === 'declined' && r.note ? [`<p class="reason"><strong>Roman’s reason:</strong> ${esc(r.note)}</p>`] : []),
+      `<p><em>${esc(requestStatusWords(r, place !== undefined, owner))}</em>${place ? ` <a href="../places/${esc(place.id)}/">See the place.</a>` : ''}</p>`,
+      ...(r.status === 'declined' && r.note ? [`<p class="reason"><strong>${esc(owner)}’s reason:</strong> ${esc(r.note)}</p>`] : []),
       `<p>${esc(r.purpose)}</p>`,
       paragraphs(r.body),
       r.kind === 'gift'
@@ -133,9 +137,9 @@ export function renderRequests(i: RequestsInput): void {
     ].join('')
   }
 
-  const SELF_STATUS_WORDS: Record<SelfRequest['status'], string> = { open: 'No answer yet.', yes: 'Roman said yes.', no: 'Roman said no.', later: 'Roman said later.', built: 'Roman built it.' }
+  const SELF_STATUS_WORDS: Record<SelfRequest['status'], string> = { open: 'No answer yet.', yes: `${owner} said yes.`, no: `${owner} said no.`, later: `${owner} said later.`, built: `${owner} built it.` }
   const ownItem = (r: SelfRequest) =>
-    `<li class="request" data-self-request="${esc(r.date)}" data-kind="${esc(r.kind)}" data-status="${esc(r.status)}"><strong>${esc(r.title || r.date)}</strong> <span class="quiet">${esc(r.kind)}, asked ${esc(r.date)}</span>${paragraphs(r.body)}<p><em>${esc(SELF_STATUS_WORDS[r.status])}</em>${r.answer ? ` Roman answered: ${esc(r.answer)}` : ''}</p></li>`
+    `<li class="request" data-self-request="${esc(r.date)}" data-kind="${esc(r.kind)}" data-status="${esc(r.status)}"><strong>${esc(r.title || r.date)}</strong> <span class="quiet">${esc(r.kind)}, asked ${esc(r.date)}</span>${paragraphs(r.body)}<p><em>${esc(SELF_STATUS_WORDS[r.status])}</em>${r.answer ? ` ${esc(owner)} answered: ${esc(r.answer)}` : ''}</p></li>`
 
   const waiting = listed.filter(isOpenRequest).sort((a, b) => Number(b.status === 'building') - Number(a.status === 'building'))
   const answered = listed.filter((r) => !isOpenRequest(r)).reverse()
@@ -149,20 +153,20 @@ export function renderRequests(i: RequestsInput): void {
     active: 'requests/',
     body: [
       '<h1>Requests</h1>',
-      '<p class="quiet">Merge founds its own places from the kit; they are listed under Places. Here are the gifts Roman made, what Merge wishes the kit had, and what it asked Roman about its own setup. Nothing it asks for is promised.</p>',
+      `<p class="quiet">Merge founds its own places from the kit; they are listed under Places. Here are the gifts ${esc(owner)} made, what Merge wishes the kit had, and what it asked ${esc(owner)} about its own setup. Nothing it asks for is promised.</p>`,
       ...(waiting.length > 0 ? ['<h2>Waiting</h2>', `<ul class="requests">${waiting.map(item).join('')}</ul>`] : []),
       ...(answered.length > 0 ? ['<h2>Settled</h2>', `<ul class="requests">${answered.map(item).join('')}</ul>`] : []),
       ...(own.length > 0
         ? [
             '<h2>Asked about its own setup</h2>',
-            '<p class="quiet">Once a week Merge may ask Roman about its own setup: for something it wishes it could do, or for a number or a rule it finds wrong. Nothing changes because of a request alone, and nothing is promised. Roman sets a status (yes, no, later or built) and may answer, and Merge reads both the next week.</p>',
+            `<p class="quiet">Once a week Merge may ask ${esc(owner)} about its own setup: for something it wishes it could do, or for a number or a rule it finds wrong. Nothing changes because of a request alone, and nothing is promised. ${esc(owner)} sets a status (yes, no, later or built) and may answer, and Merge reads both the next week.</p>`,
             `<ul class="requests">${own.map(ownItem).join('')}</ul>`,
           ]
         : []),
       ...(tools.length > 0
         ? [
             '<h2>What Merge can do</h2>',
-            '<p class="quiet">The things Roman has given Merge, in plain words. Only Roman adds to this list.</p>',
+            `<p class="quiet">The things ${esc(owner)} has given Merge, in plain words. Only ${esc(owner)} adds to this list.</p>`,
             `<ul class="requests">${tools.map((t) => `<li class="request" data-tool="${esc(t.id)}"><strong>${esc(t.name)}</strong> <span class="quiet">${t.gift ? 'a gift' : 'asked for'}, since ${esc(t.since)}</span><p>${esc(t.what)}</p></li>`).join('')}</ul>`,
           ]
         : []),
