@@ -67,6 +67,11 @@ export interface PricedStep {
   fieldnote?: boolean
   /** Only a propose: its target is the map of ways (`PROPOSE_WAYS`), priced apart from a proposal. */
   map?: boolean
+  /**
+   * Only a propose: its target is one of Merge's proposals on trial, so the step ends the trial (decided 3.2.10). It makes no paid
+   * call and uses no daily slot, and it costs nothing (decided 17.45): a Merge short of points must be able to leave a failing trial.
+   */
+  endsTrial?: boolean
 }
 
 /** Points in hand after waking: what was saved, plus the day's grant (`daily`, 300 until a Sunday sets it), up to the most that may be held. */
@@ -121,6 +126,7 @@ export function stepCost(step: PricedStep, prices: Prices = PRICES): number {
     case 'rest':
       return prices.rest
     case 'propose':
+      if (step.endsTrial) return 0
       return step.map ? prices.proposeMap : prices.propose
     case 'build':
       // A build session is metered as it runs (spec-v4 3.3: 1 point per $0.001 spent), so it costs nothing when it starts.

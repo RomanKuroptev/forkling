@@ -108,6 +108,24 @@ describe('the propose verb (spec v5 3.2, decided 3.3)', () => {
   })
 })
 
+describe('ending a trial early costs nothing (decided 17.45)', () => {
+  it('a propose step on a running trial is free, whatever the price of a proposal', () => {
+    expect(stepCost({ verb: 'propose', endsTrial: true })).toBe(0)
+    expect(stepCost({ verb: 'propose', endsTrial: true }, { ...PRICES, propose: 200 })).toBe(0)
+    // Only a propose step ends a trial.
+    expect(stepCost({ verb: 'wander', endsTrial: true })).toBe(PRICES.trip)
+  })
+  it('a Merge with no points for a proposal may still end its trial, by id or by title', () => {
+    const short = { pointsInHand: 0, proposals: proposals({ known: [known('jam', 'trial')] }) }
+    expect(reasons([propose('jam'), rest(), rest()], ctx(short))).toEqual([])
+    expect(reasons([propose('title of JAM'), rest(), rest()], ctx(short))).toEqual([])
+  })
+  it('a new proposal and a revision still cost the price of a proposal', () => {
+    expect(reasons([propose('A new way'), rest(), rest()], ctx({ pointsInHand: 10, proposals: proposals() }))).toEqual([expect.stringContaining(`${PRICES.propose} points`)])
+    expect(reasons([propose('jam'), rest(), rest()], ctx({ pointsInHand: 10, proposals: proposals({ known: [known('jam', 'returned')] }) }))).toEqual([expect.stringContaining(`${PRICES.propose} points`)])
+  })
+})
+
 describe('the step fields of v5', () => {
   it('a plain line is at most 60 characters', () => {
     expect(reasons([wander({ plain: 'reading about lighthouses' }), rest(), rest()], ctx())).toEqual([])
