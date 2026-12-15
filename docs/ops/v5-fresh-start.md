@@ -91,6 +91,14 @@ These change the server, so Claude does them only after Roman says go. The mind 
    ```
 
    Without this line the open web, search and the fact check's page reads stay off under v5, and `/health` warns "the open web is off: FORKLING_PUBLIC_ADDRESSES is not set".
+
+   Then check that the server can look up a public name the way the engine does (it asks the DNS servers directly; a test machine whose only DNS server was a local helper read no page for a whole run on 15 December):
+
+   ```bash
+   node -e "new (require('dns').Resolver)({timeout:2000,tries:2}).resolve4('example.com',(e,a)=>console.log(e?'FAILED: '+e.code:'ok'))"
+   ```
+
+   It must print `ok`. If it prints `FAILED`, stop here: Merge could search but not read a page. After the start, `/health` says the same with the warning "the open web cannot look up names".
 3. Check that the mind has its own temporary folder (the act queue's lock file lives there and must not outlive a restart):
 
    ```bash

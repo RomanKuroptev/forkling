@@ -6,7 +6,7 @@ import type { LlmClient } from '../llm.ts'
 import type { FullPageReader } from '../proposals/reader.ts'
 import { v5OnIn } from '../acts/adapter.ts'
 import { readMindConfig } from '../tick/variety.ts'
-import { addressKeys, isPublicAddress } from './address.ts'
+import { addressKeys, isPublicAddress, systemResolver, type Resolver } from './address.ts'
 import { createFetcher, MAX_PAUSED_HOSTS, plainFailure, type FetcherOptions, type OpenWeb } from './fetch.ts'
 import { createSearchSource, type SearchSource } from './search.ts'
 import { readFullText } from './sources/general.ts'
@@ -186,4 +186,20 @@ export function serverWeb(o: {
 export function serverWebHealth(dir: string, web: ServerWeb): string[] {
   if (!v5OnIn(dir)) return []
   return web.v5AtStart ? web.warnings : [V5_AFTER_START]
+}
+
+export const LOOKUP_FAILED = 'the open web cannot look up names: the lookup of a public name failed when the server started, so no page can be read until that is fixed and the server restarts'
+
+/**
+ * One lookup of a public name when the server starts, only when the open web is on. The engine asks the machine's DNS servers
+ * directly, and a machine whose only DNS server is a local stub answers nothing: a whole real run on 15 December 2026 read no page
+ * that way. A failure never stops the server; it adds one line for the log and `/health`.
+ */
+export async function checkLookup(web: ServerWeb, resolver: Resolver = systemResolver): Promise<void> {
+  if (!('openWeb' in web.deps)) return
+  try {
+    await resolver('example.com')
+  } catch {
+    web.warnings.push(LOOKUP_FAILED)
+  }
 }

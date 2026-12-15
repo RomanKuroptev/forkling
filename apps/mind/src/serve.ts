@@ -33,7 +33,7 @@ import { liveAdapters } from './acts/adapter.ts'
 import { recoverActs } from './acts/queue.ts'
 import { v5OnIn } from './acts/adapter.ts'
 import { actQueueCommit, type ActQueueSeam } from './acts/step.ts'
-import { serverWeb, serverWebHealth } from './web/server-web.ts'
+import { checkLookup, serverWeb, serverWebHealth } from './web/server-web.ts'
 
 const USAGE = `usage: pnpm --filter @forkling/mind serve --world <dir> --pages-origin <origin> [--repo <url>] [--port ${DEFAULT_PORT}] [--no-git] [--no-llm]
 
@@ -100,6 +100,7 @@ async function main(): Promise<void> {
   // Spec v5 (decided 7 and 17): the open web for wander, the search and the fact check's page reader, only when the world has v5.on
   // at the start. With v5 off this adds nothing to the deps. Without FORKLING_PUBLIC_ADDRESSES it fails closed and /health says so.
   const openWeb = serverWeb({ dir, env, llm, base: web })
+  await checkLookup(openWeb)
   for (const line of openWeb.warnings) console.log(line)
   // Real visits (issue #422): the viewer's poll of now.json says when a visit starts and which place it walks into; counts only.
   const visits = createVisitCounter()
