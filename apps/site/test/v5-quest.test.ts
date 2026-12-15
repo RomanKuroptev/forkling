@@ -181,17 +181,19 @@ describe('/quest/ways/: the map of ways', () => {
   const w = windowOf(html, 'ways')
   it('every row, the dropped ones too, each with its verdict', () => {
     expect(w.match(/<li class="q-fact q-way">/g)).toHaveLength(4)
-    expect(w.match(/<span class="chip on">will propose<\/span>/g)).toHaveLength(2)
-    expect(w).toContain('<span class="chip off">no</span>')
-    expect(w).toContain('<span class="chip off">not now</span>')
+    // The verdicts are the uppercase stamps of the other pages, not lowercase chips.
+    expect(w.match(/<span class="stamp s-kept">WILL PROPOSE<\/span>/g)).toHaveLength(2)
+    expect(w).toContain('<span class="stamp s-no">NO</span>')
+    expect(w).toContain('<span class="stamp s-later">NOT NOW</span>')
+    expect(w).not.toContain('class="chip')
     expect(w).toContain('<p class="quiet">Written 10 Dec, day 1.</p>')
   })
   it('a row: the way, the allows-AI quote and whether it was found, what it pays, the owner’s part, what it needs, and why', () => {
     expect(w).toContain(
       [
         '<li class="q-fact q-way">',
-        '<div class="q-wh"><p><strong>printables:</strong> A small shop <span class="quiet"><a href="https://shop.example.org/terms" rel="noopener noreferrer">shop.example.org/terms</a></span></p><span class="chip on">will propose</span></div>',
-        '<p class="q-ai"><span class="mark ok">FOUND</span> Allows AI: “Items made with AI tools must be labelled as such.” <span class="quiet">(found on the page)</span></p>',
+        '<div class="q-wh"><p><strong>printables:</strong> A small shop <span class="quiet"><a href="https://shop.example.org/terms" rel="noopener noreferrer">shop.example.org/terms</a></span></p><span class="stamp s-kept">WILL PROPOSE</span></div>',
+        '<p class="q-ai"><span class="mark ok">FOUND</span> Allows AI: “Items made with AI tools must be labelled as such.”</p>',
         '<p>Pays: a few dollars a sale <span class="quiet">(<a href="https://shop.example.org/fees" rel="noopener noreferrer">shop.example.org/fees</a>)</span></p>',
         '<p>Roman’s part: one account and a price</p>',
         '<p>Needs: a listing adapter</p>',
@@ -210,7 +212,9 @@ describe('/quest/ways/: the map of ways', () => {
     const map = WaysMap.parse(readJsonFile(world, 'quest/ways.json'))
     put(world, 'quest/ways.json', WaysMap.parse({ ...map, ways: [{ ...map.ways[0]!, allowsAi: { quote: 'Robots welcome.', found: false } }, { ...map.ways[1]!, allowsAi: { quote: '', found: false } }] }))
     const ways = windowOf(page(renderAt(world, 'day-7'), 'quest/ways/index.html'), 'ways')
-    expect(ways).toContain('<span class="mark bad">NOT FOUND</span> Allows AI: “Robots welcome.” <span class="quiet">(these words were not found on the page)</span>')
+    expect(ways).toContain('<span class="mark bad">NOT FOUND</span> Allows AI: “Robots welcome.”</p>')
+    // The stamp says it once: no bracket repeats it.
+    expect(ways).not.toContain('found on the page')
     expect(ways).toContain('<span class="mark none">NO QUOTE</span> Allows AI: it gives no words of the page for this.')
   })
   it('everything in a row is escaped', () => {

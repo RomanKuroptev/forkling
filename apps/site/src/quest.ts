@@ -191,7 +191,8 @@ export function questBody(i: QuestPagesInput): string {
 
 // ---- /quest/ways/
 
-const VERDICT: Record<Way['verdict'], [string, string]> = { propose: ['on', 'will propose'], 'not-now': ['off', 'not now'], no: ['off', 'no'] }
+/** A way's verdict as a stamp, in the look of the proposal stamps: uppercase pixel letters in a box. */
+const VERDICT: Record<Way['verdict'], [string, string]> = { propose: ['s-kept', 'WILL PROPOSE'], 'not-now': ['s-later', 'NOT NOW'], no: ['s-no', 'NO'] }
 
 function wayRow(w: Way, owner: string): string {
   const [cls, label] = VERDICT[w.verdict]
@@ -201,11 +202,12 @@ function wayRow(w: Way, owner: string): string {
       : w.allowsAi.quote.trim() === ''
         ? '<span class="mark none">NO QUOTE</span> Allows AI: it gives no words of the page for this.'
         : w.allowsAi.found
-          ? `<span class="mark ok">FOUND</span> Allows AI: “${esc(w.allowsAi.quote)}” <span class="quiet">(found on the page)</span>`
-          : `<span class="mark bad">NOT FOUND</span> Allows AI: “${esc(w.allowsAi.quote)}” <span class="quiet">(these words were not found on the page)</span>`
+          ? // The mark says whether the words are on the page: once, with no bracket that says it again.
+            `<span class="mark ok">FOUND</span> Allows AI: “${esc(w.allowsAi.quote)}”`
+          : `<span class="mark bad">NOT FOUND</span> Allows AI: “${esc(w.allowsAi.quote)}”`
   return [
     '<li class="q-fact q-way">',
-    `<div class="q-wh"><p><strong>${esc(w.kind)}:</strong> ${esc(w.place)} <span class="quiet">${source(w.url)}</span></p><span class="chip ${cls}">${label}</span></div>`,
+    `<div class="q-wh"><p><strong>${esc(w.kind)}:</strong> ${esc(w.place)} <span class="quiet">${source(w.url)}</span></p><span class="stamp ${cls}">${label}</span></div>`,
     `<p class="q-ai">${ai}</p>`,
     `<p>Pays: ${esc(w.pay)}${w.evidenceUrl ? ` <span class="quiet">(${source(w.evidenceUrl)})</span>` : ''}</p>`,
     `<p>${esc(owner)}’s part: ${esc(w.romanPart)}</p>`,

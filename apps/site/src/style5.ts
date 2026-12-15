@@ -91,9 +91,8 @@ export const STYLE_V5 = `/* The v5 front page: two big windows (the rent, the lo
 .q-kv a { color: var(--purple); }
 .q-wh { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 4px 10px; }
 .q-wh p { flex: 1 1 12em; min-width: 0; margin: 0; }
+.q-wh .stamp { flex: none; }
 .chip { flex: none; display: inline-block; padding: 0 8px; border: 2px solid var(--ink); background: var(--white); }
-.chip.on { background: var(--green); }
-.chip.off { background: #d9d3e8; color: var(--quiet); }
 .q-ai .mark { margin-right: 4px; }
 .q-who { margin: 6px 0 0; font-size: 22px; }
 .q-answer { color: var(--purple); }
@@ -143,6 +142,8 @@ ${MENU5_KEYS.map((k) => `.m5-${k} { background-image: url('icons5/${k}.svg'); }`
 @media (max-width: 599px) {
   .q-props li:has(> .stamp), .q-props li:has(> .chip), .q-phead { flex-direction: column; align-items: flex-start; }
   .q-props li:has(> .stamp) > *, .q-props li:has(> .chip) > *, .q-phead > * { flex: 0 0 auto; max-width: 100%; }
+  .q-wh { flex-direction: column-reverse; align-items: flex-start; }
+  .q-wh p { flex: 0 0 auto; }
 }
 /* The front page in one column: the windows in reading order, with the notes last. In two columns the notes are under the forkling's own window. */
 @media (max-width: 1099px) {
