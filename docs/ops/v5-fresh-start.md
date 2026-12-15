@@ -130,7 +130,7 @@ No push, no model call, nothing spent. Use a new empty folder outside the repo.
    pnpm --filter @forkling/mind migrate-fresh --world C:/Code/merge-rehearsal --archive v2 --v5 --ref v0.20.0 --start-points 600 --day-one <day one>
    ```
 
-   Expect: the old life's folders moved to `archive/v2/`; the fresh files written; `mind/state.json` with 600 start points for `<day one>`; `dayOne` set; `v5.on` set; the seed before and after, differing by the one approved sentence; `brain/credits.json` and `.gitignore` written; five workflows written, `FORKLING_REF` v0.20.0; `ownerName` Roman; `mind/powers.json` written as an empty list (the engine writes that file only when a power changes, and without it the quest page says "What powers it has is not known"). No `tipUrl` line.
+   Expect: the old life's folders moved to `archive/v2/`; the fresh files written; `mind/state.json` with 600 start points for `<day one>`; `dayOne` set; `v5.on` set; the seed before and after, differing by the one approved sentence; `brain/credits.json` and `.gitignore` written; five workflows written, `FORKLING_REF` v0.20.0; `ownerName` Roman; `mind/powers.json` and `mind/hints.json` written as empty lists (the engine writes each only when a power or a hint changes; without them the quest page says "What powers it has is not known" and "Whether there are hints is not known", with them it says there are none yet). No `tipUrl` line.
 3. Apply it, and run it once more to see "nothing to do":
 
    ```bash

@@ -17,7 +17,7 @@ const USAGE = `usage: pnpm --filter @forkling/mind migrate-fresh --world <dir> [
   --v5        the start of a v5 life (docs/ops/v5-fresh-start.md): also sets v5.on in mind/config.json (the rest of it kept), adds the
               approved rent sentence to self/seed.md (nothing else in it changes; before and after are printed), writes an empty
               brain/credits.json and the template's .gitignore where the world has none, replaces the workflows with the template's,
-              and sets ownerName in forkling.json where there is none, and writes mind/powers.json as an empty list
+              and sets ownerName in forkling.json where there is none, and writes mind/powers.json and mind/hints.json as empty lists
   --ref       with --v5: the engine tag the workflows are pinned to (FORKLING_REF), like v0.20.0 (default: the template's own)
   --owner-name  with --v5: the owner's first name for forkling.json (default: Roman, written only where there is none)
   --tip-url   with --v5: the tip link for forkling.json; without it none is written and the site shows no tip button

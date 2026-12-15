@@ -78,22 +78,24 @@ export const STYLE_V5 = `/* The v5 front page: two big windows (the rent, the lo
 .mark.out { background: var(--sun); }
 .mark.none { background: #d9d3e8; color: var(--quiet); border-style: dashed; }
 .q-quote { color: var(--ink); }
+/* One rule for a source: its link is joined to the end of its quote, so it starts on the line the quote ends on, and it breaks between its parts (the page writes the places). */
+.q-quote a { overflow-wrap: normal; }
 .q-sr, .q-data { margin: 4px 0; padding: 4px 10px; background: #f3ecff; border: 0; border-left: 6px solid var(--purple); font-size: 24px; line-height: 1.15; }
 .q-data { background: #fff7e6; border-left-color: var(--peach); }
 .q-srwho { color: var(--purple); }
 /* The quest pages: trials, the map of ways, hints, the ledger. */
 .q-trial { display: grid; gap: 4px; padding: 4px 0 10px; }
 .q-trial + .q-trial { border-top: 2px solid var(--ink); padding-top: 10px; }
-.q-trial .stamp { justify-self: start; }
+/* A trial's stamp stands above its title, as a stamp does in every list on a phone. */
+.q-trial .stamp { justify-self: start; order: -1; }
 .q-trial p { margin: 0; }
 .q-trial .actions { margin-top: 6px; }
 .q-ttl { font-size: 28px; line-height: 1.1; }
 .q-kv a { color: var(--purple); }
 .q-wh { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 4px 10px; }
 .q-wh p { flex: 1 1 12em; min-width: 0; margin: 0; }
+.q-wh .stamp { flex: none; }
 .chip { flex: none; display: inline-block; padding: 0 8px; border: 2px solid var(--ink); background: var(--white); }
-.chip.on { background: var(--green); }
-.chip.off { background: #d9d3e8; color: var(--quiet); }
 .q-ai .mark { margin-right: 4px; }
 .q-who { margin: 6px 0 0; font-size: 22px; }
 .q-answer { color: var(--purple); }
@@ -110,6 +112,11 @@ details.q-cap summary { cursor: pointer; min-height: 44px; }
 .gt.q-ptile a, .work.gt a { height: auto; }
 .work-frame.scaled { max-width: 640px; overflow: hidden; }
 .work-frame.scaled iframe { width: 640px; max-width: none; height: 480px; transform-origin: 0 0; }
+/* A project's timelapse: a step's number stands on its caption's line, not at the foot of its picture. */
+.timelapse { list-style: none; padding: 0; counter-reset: lapse; }
+.timelapse .session { counter-increment: lapse; margin: 0 0 14px; }
+.timelapse .session > p:last-child::before { content: counter(lapse) ". "; }
+.timelapse time::after { content: ":"; }
 .q-lives { list-style: none; padding: 0; }
 .q-lives li { padding: 8px 0; border-bottom: 2px dotted #c9a5d8; }
 /* The small rows on the front page, and a field note's sources. */
@@ -117,7 +124,8 @@ details.q-cap summary { cursor: pointer; min-height: 44px; }
 .q-rows .btn { flex: 0 1 auto; }
 .q-says { color: var(--purple); }
 .q-note .q-log { margin: 8px 0; }
-code { overflow-wrap: anywhere; }
+/* A file name in a sentence is in the page's own font and size, not the browser's monospace. */
+code { font: inherit; overflow-wrap: anywhere; }
 .q-more { margin-top: 10px; color: var(--white); text-shadow: 2px 2px 0 var(--deep); }
 .q-more a { margin: 0 6px; white-space: nowrap; }
 /* The v5 menu (decided 10.7): eight icons in one column on a laptop, and the start menu of the mockup on any screen. */
@@ -132,10 +140,26 @@ ${MENU5_KEYS.map((k) => `.m5-${k} { background-image: url('icons5/${k}.svg'); }`
 .menu.m5 a:first-of-type { border-top: 0; }
 .menu.m5 .m5-ic { width: 28px; height: 28px; }
 .taskbar.m5 { gap: 6px; padding: 0 4px; }
-.taskbar.m5 .start-btn { color: var(--white); text-shadow: 1px 1px 0 #3a0a5e; background: linear-gradient(90deg, #ff6ad5, var(--cyan)); }
+/* The start button keeps its width and its one line: the page's name beside it is what gives way. */
+.taskbar.m5 .start { flex: none; }
+.taskbar.m5 .start-btn { white-space: nowrap; color: var(--white); text-shadow: 1px 1px 0 #3a0a5e; background: linear-gradient(90deg, #ff6ad5, var(--cyan)); }
 .m5-page, .taskbar.m5 .tray { font-size: 19px; line-height: 1.2; padding: 3px 10px; color: var(--ink); white-space: nowrap; border: 2px solid; border-color: #5a1a7a var(--white) var(--white) #5a1a7a; }
 .m5-page { min-width: 0; overflow: hidden; text-overflow: ellipsis; background: #ffe9f8; }
 .taskbar.m5 .tray { flex: none; }
+/* On a phone a stamp always has its own line above the title: never beside it in one row and above it in the next. */
+@media (max-width: 599px) {
+  .q-props li:has(> .stamp), .q-props li:has(> .chip), .q-phead { flex-direction: column; align-items: flex-start; }
+  .q-props li:has(> .stamp) > *, .q-props li:has(> .chip) > *, .q-phead > *, .q-phead > span:last-child { flex: 0 0 auto; max-width: 100%; }
+  .q-wh { flex-direction: column-reverse; align-items: flex-start; }
+  /* Room in the taskbar for a section's whole name ("Field notes") beside the clock. */
+  .m5-page, .taskbar.m5 .tray { padding: 3px 5px; }
+  .q-wh p { flex: 0 0 auto; }
+}
+/* The front page in one column: the windows in reading order, with the notes last. In two columns the notes are under the forkling's own window. */
+@media (max-width: 1099px) {
+  .q-desk .col-a, .q-desk .col-b { display: contents; }
+  .q-desk #notebox { order: 1; }
+}
 @media (min-width: 900px) {
   .icons.m5, .shell:has(> .bare) .icons.m5 { display: flex; flex-direction: column; gap: 8px; width: 96px; }
 }

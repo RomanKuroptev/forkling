@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { Forkling, MindConfig, MindState, POINTS_HELD_MAX, Powers } from '@forkling/schema'
+import { Forkling, Hints, MindConfig, MindState, POINTS_HELD_MAX, Powers } from '@forkling/schema'
 import { localDate } from '@forkling/sim'
 import type { MigrationPlan, Move } from './migrate.ts'
 import { RENT_SENTENCE, withRentSentence } from './seed.ts'
@@ -26,7 +26,7 @@ import { RENT_SENTENCE, withRentSentence } from './seed.ts'
  * of it changed, an empty `brain/credits.json` and the template's `.gitignore` where the world has none, the template's workflows
  * with `FORKLING_REF` at the given tag, the owner's first name (and the tip link, only when one is given) in `forkling.json`, and
  * `mind/powers.json` as an empty list (the engine writes that file only when a power changes, and without it the site's quest page
- * says the powers are not known).
+ * says the powers are not known), and `mind/hints.json` the same way (without it the page says it is not known whether there are hints).
  * Each of these is written only where it differs, so a second run is a no-op here too. Without `v5` none of it is looked at.
  *
  * `dayOne` names the day the new life starts: day 1 in `forkling.json` and the day the start points are for. Without it both are
@@ -110,6 +110,8 @@ export interface FreshV5Plan {
   forkling: Record<string, string>
   /** `mind/powers.json` is written as an empty list: the old one moved with the life, or there was none. */
   powers: boolean
+  /** `mind/hints.json` is written as an empty list, for the same reason. */
+  hints: boolean
 }
 
 /** What `--v5` takes. */
@@ -234,6 +236,18 @@ function isEmptyPowers(text: string): boolean {
     return false
   }
 }
+
+const HINTS_FILE = 'mind/hints.json'
+/** No hints: the schema's own empty value (`Hints`, a list), as `readHints` and the site's quest page read it ("has not sent a hint"). */
+const EMPTY_HINTS = '[]\n'
+
+function isEmptyHints(text: string): boolean {
+  try {
+    return Hints.parse(JSON.parse(text)).length === 0
+  } catch {
+    return false
+  }
+}
 const REF_LINE = /^([ \t]*FORKLING_REF:[ \t]*)\S+[ \t]*$/m
 
 /** A template workflow's text with `FORKLING_REF` at `ref`. A file with no such line (the heartbeat) comes back as it is. */
@@ -248,7 +262,7 @@ function readJsonObject(path: string): Record<string, unknown> {
 }
 
 /** What the start of a v5 life would change in this world, reading only. */
-function planV5(world: string, template: string, o: FreshV5Options, powers: boolean): FreshV5Plan {
+function planV5(world: string, template: string, o: FreshV5Options, powers: boolean, hints: boolean): FreshV5Plan {
   if (o.ref !== undefined && !/^v\d+\.\d+\.\d+$/.test(o.ref)) throw new Error(`the ref is a release tag like v0.20.0, not "${o.ref}"`)
   const ref = o.ref ?? null
   const configPath = join(world, 'mind/config.json')
@@ -277,10 +291,10 @@ function planV5(world: string, template: string, o: FreshV5Options, powers: bool
   if (o.ownerName !== undefined ? forkling.ownerName !== o.ownerName : forkling.ownerName === undefined) sets.ownerName = o.ownerName ?? 'Roman'
   if (o.tipUrl !== undefined && forkling.tipUrl !== o.tipUrl) sets.tipUrl = o.tipUrl
   if (Object.keys(sets).length > 0) Forkling.parse({ ...forkling, ...sets })
-  return { config: !on, seed: after === before ? null : { before, after }, copies, workflows, ref, forkling: sets, powers }
+  return { config: !on, seed: after === before ? null : { before, after }, copies, workflows, ref, forkling: sets, powers, hints }
 }
 
-const v5Changes = (v: FreshV5Plan | undefined): number => (v ? Number(v.config) + Number(v.seed !== null) + Number(v.powers) + v.copies.length + v.workflows.length + Object.keys(v.forkling).length : 0)
+const v5Changes = (v: FreshV5Plan | undefined): number => (v ? Number(v.config) + Number(v.seed !== null) + Number(v.powers) + Number(v.hints) + v.copies.length + v.workflows.length + Object.keys(v.forkling).length : 0)
 
 function applyV5(world: string, template: string, v: FreshV5Plan): void {
   if (v.config) {
@@ -298,6 +312,10 @@ function applyV5(world: string, template: string, v: FreshV5Plan): void {
   if (v.powers) {
     mkdirSync(join(world, 'mind'), { recursive: true })
     writeFileSync(join(world, POWERS_FILE), EMPTY_POWERS)
+  }
+  if (v.hints) {
+    mkdirSync(join(world, 'mind'), { recursive: true })
+    writeFileSync(join(world, HINTS_FILE), EMPTY_HINTS)
   }
   for (const rel of v.workflows) {
     mkdirSync(dirname(join(world, rel)), { recursive: true })
@@ -318,6 +336,7 @@ export function migrateFresh(world: string, template: string, opts: FreshOptions
     .filter((rel) => existsSync(join(world, rel)) && !existsSync(join(world, archive, rel)) && !isFresh(world, template, rel))
     // Only in a v5 start: an empty powers file is the fresh one, so a second run leaves it. Without `v5` it moves as before.
     .filter((rel) => !(opts.v5 && rel === POWERS_FILE && isEmptyPowers(readFileSync(join(world, rel), 'utf8'))))
+    .filter((rel) => !(opts.v5 && rel === HINTS_FILE && isEmptyHints(readFileSync(join(world, rel), 'utf8'))))
     .map((rel) => ({ from: rel, to: `${archive}/${rel}` }))
   const moved = moves.map((m) => m.from)
   const gone = (rel: string) => moved.some((m) => rel === m || rel.startsWith(`${m}/`)) || !existsSync(join(world, rel))
@@ -329,7 +348,7 @@ export function migrateFresh(world: string, template: string, opts: FreshOptions
     plan.startPoints = startPoints
     plan.startDay = freshState.allowance!.day
   }
-  if (opts.v5) plan.v5 = planV5(world, template, opts.v5, gone(POWERS_FILE))
+  if (opts.v5) plan.v5 = planV5(world, template, opts.v5, gone(POWERS_FILE), gone(HINTS_FILE))
   if (!opts.apply) return plan
 
   for (const { from, to } of moves) {
@@ -361,6 +380,7 @@ function v5PlanLines(v: FreshV5Plan): string[] {
   if (v.workflows.length > 0 && v.ref) lines.push(`         FORKLING_REF in the workflows: ${v.ref}`)
   for (const [key, value] of Object.entries(v.forkling)) lines.push(`  set    forkling.json ${key} to ${value}`)
   if (v.powers) lines.push(`  write  ${POWERS_FILE} (an empty list: no powers yet)`)
+  if (v.hints) lines.push(`  write  ${HINTS_FILE} (an empty list: no hints yet)`)
   return lines
 }
 

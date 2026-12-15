@@ -145,6 +145,93 @@ describe.skipIf(!browser)('the v5 pages in a browser', () => {
     await page.context().close()
   }, 60_000)
 
+  it('day 20 on a laptop: the two columns end near each other, with the notes in the left one; on a phone the notes are last', async () => {
+    const out = site('day-20')
+    const laptop = await open(out, 'index.html', 1280)
+    const box = async (page: Page, sel: string) => (await page.locator(sel).boundingBox())!
+    const a = await box(laptop, '.q-desk .col-a')
+    const b = await box(laptop, '.q-desk .col-b')
+    // The left column used to end about 700 px above the right one.
+    expect(Math.abs(a.y + a.height - (b.y + b.height))).toBeLessThan(250)
+    const notes = await box(laptop, '#notebox')
+    expect(notes.x).toBeLessThan(b.x)
+    expect(notes.y).toBeGreaterThan((await box(laptop, '#live')).y)
+    await laptop.context().close()
+    const phone = await open(out, 'index.html', 390)
+    const tops = await phone.evaluate(() => Array.from(document.querySelectorAll('.q-desk .w95')).map((w) => ({ id: w.id, top: w.getBoundingClientRect().top })).sort((x, y) => x.top - y.top).map((w) => w.id))
+    expect(tops).toEqual(['rent', 'live', 'logbook', 'rows', 'proposals', 'notebox'])
+    await phone.context().close()
+    // Days 1 and 7 too: neither column ends far under the other, and the notes are last on a phone.
+    for (const name of ['day-1', 'day-7'] as const) {
+      const o = site(name)
+      const wide = await open(o, 'index.html', 1280)
+      const l = await box(wide, '.q-desk .col-a')
+      const r = await box(wide, '.q-desk .col-b')
+      expect(Math.abs(l.y + l.height - (r.y + r.height)), name).toBeLessThan(250)
+      await wide.context().close()
+      const small = await open(o, 'index.html', 390)
+      const last = await small.evaluate(() => Array.from(document.querySelectorAll('.q-desk .w95')).sort((x, y) => y.getBoundingClientRect().top - x.getBoundingClientRect().top)[0]!.id)
+      expect(last, name).toBe('notebox')
+      await small.context().close()
+    }
+  }, 60_000)
+
+  it('on a phone every stamp has its own line above its title, on the front page, the quest and the lists', async () => {
+    const out = site('day-20')
+    for (const rel of ['index.html', 'quest/index.html', 'proposals/index.html', 'proposals/pocket-jam-entry/index.html']) {
+      const page = await open(out, rel, 390)
+      const beside = await page.evaluate(() => {
+        const bad: string[] = []
+        for (const row of Array.from(document.querySelectorAll('.q-props li, .q-phead'))) {
+          const stamp = row.querySelector(':scope > .stamp, :scope > .chip')?.getBoundingClientRect()
+          const next = row.querySelector(':scope > .stamp, :scope > .chip')?.nextElementSibling?.getBoundingClientRect()
+          if (stamp && next && next.top < stamp.bottom - 0.5) bad.push(`${row.textContent ?? ''}`.trim().slice(0, 50))
+        }
+        return { bad, rows: document.querySelectorAll('.q-props li > .stamp, .q-props li > .chip, .q-phead > .stamp').length }
+      })
+      expect(beside.rows, rel).toBeGreaterThan(0)
+      expect(beside.bad, rel).toEqual([])
+      // A row is as tall as its stamp and its words, with no empty room between them.
+      const gaps = await page.evaluate(() => Array.from(document.querySelectorAll('.q-props li, .q-phead')).filter((row) => { const kids = Array.from(row.children).map((k) => k.getBoundingClientRect()); return kids.some((k, n) => n > 0 && k.top - kids[n - 1]!.bottom > 12) }).length)
+      expect(gaps, rel).toBe(0)
+      await page.context().close()
+    }
+    // The stamp of a trial on the front page is the cyan ON TRIAL of every other page.
+    const front = await open(out, 'index.html', 390)
+    expect(await front.locator('#rows .stamp.s-trial').allTextContents()).toEqual(['ON TRIAL', 'ON TRIAL'])
+    const colour = (sel: string, p: Page) => p.locator(sel).first().evaluate((el) => getComputedStyle(el).backgroundColor)
+    const quest = await open(out, 'quest/index.html', 390)
+    expect(await colour('#rows .stamp.s-trial', front)).toBe(await colour('#trials .stamp.s-trial', quest))
+    // On the quest page too a trial's stamp is above its title.
+    const trials = await quest.locator('.q-trial').evaluateAll((els) => els.map((t) => t.querySelector('.stamp')!.getBoundingClientRect().bottom <= t.querySelector('.q-ttl')!.getBoundingClientRect().top + 0.5))
+    expect(trials).toEqual([true, true])
+    await front.context().close()
+    await quest.context().close()
+  }, 60_000)
+
+  it('a source’s link starts on the line its quote ends on, on a phone and on a laptop', async () => {
+    const out = site('day-20')
+    for (const rel of ['proposals/pocket-jam-entry/index.html', 'proposals/pattern-mugs/index.html', 'fieldnotes/jams-say-yes/index.html']) {
+      for (const width of [390, 1280]) {
+        const page = await open(out, rel, width)
+        const apart = await page.evaluate(() =>
+          Array.from(document.querySelectorAll('.q-quote a')).filter((a) => {
+            const before = a.previousSibling
+            if (!before) return true
+            const range = document.createRange()
+            range.selectNodeContents(before)
+            const lines = Array.from(range.getClientRects())
+            // The link's first box starts above the bottom of the quote's last line: the same line.
+            return a.getClientRects()[0]!.top >= lines[lines.length - 1]!.bottom - 1
+          }).length,
+        )
+        expect(await page.locator('.q-quote a').count(), rel).toBeGreaterThan(0)
+        expect(apart, `${rel} at ${width} px`).toBe(0)
+        await page.context().close()
+      }
+    }
+  }, 60_000)
+
   it('day 1 on a phone is not an empty page: who Merge is fills the screen under the logbook (change 6)', async () => {
     const page = await open(site('day-1'), 'index.html', 390)
     const who = (await page.locator('#who').boundingBox())!
@@ -273,13 +360,30 @@ describe.skipIf(!browser)('slice 9: no page of a v5 site is wider than a 390 px 
     await context.route('**/*', (route) => (route.request().url().startsWith('file:') ? route.continue() : route.abort()))
     const page = await context.newPage()
     const wide: string[] = []
+    const broken: string[] = []
+    const cut: string[] = []
     for (const rel of pages) {
       await page.goto(pathToFileURL(join(out, rel)).href)
+      await page.evaluate(() => document.fonts.ready)
       const width = await page.evaluate(() => document.documentElement.scrollWidth)
       if (width > 390) wide.push(`${rel}: ${width} px`)
+      // The start button's label is on one line, whatever the page is called: its words make one box, not two.
+      const lines = await page.evaluate(() => {
+        const btn = document.querySelector('.taskbar .start-btn')
+        const text = btn && Array.from(btn.childNodes).find((n) => n.nodeType === 3)
+        if (!btn || !text) return -1
+        const range = document.createRange()
+        range.selectNodeContents(text)
+        return new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size
+      })
+      if (lines !== 1) broken.push(`${rel}: the start button's label is on ${lines} lines`)
+      // No window's title is cut with an ellipsis.
+      for (const t of await page.evaluate(() => Array.from(document.querySelectorAll('.w95 > .title h2')).filter((h) => h.scrollWidth > h.clientWidth).map((h) => h.textContent ?? ''))) cut.push(`${rel}: "${t}"`)
     }
     await context.close()
     expect(wide).toEqual([])
+    expect(broken).toEqual([])
+    expect(cut).toEqual([])
   }, 240_000)
 
   it('the pages of slices 6 to 8 are among them', () => {
@@ -301,6 +405,21 @@ describe.skipIf(!browser)('slice 9: no page of a v5 site is wider than a 390 px 
     await phone.context().close()
     const laptop = await open(out, 'projects/pocket-toy/index.html', 1280)
     await laptop.waitForTimeout(100)
+    // The sample toy is loaded in its frame. It is a bare canvas that draws nothing, so the frame is white: that is the toy, not a
+    // page that failed to load.
+    const toy = laptop.frames().find((f) => f.url().endsWith('/projects/pocket-toy/src/index.html'))
+    expect(toy).toBeDefined()
+    expect(await toy!.title()).toBe('Pocket toy')
+    expect(await toy!.locator('canvas').count()).toBe(1)
+    expect(await toy!.locator('script').count()).toBe(0)
+    // The timelapse: no marker at the foot of a picture; the number begins the caption's own line.
+    const steps = await laptop.locator('.timelapse .session').evaluateAll((els) => els.map((li) => ({ marker: getComputedStyle(li).listStyleType, before: getComputedStyle(li.querySelector('p:last-child')!, '::before').content, pic: li.querySelector('img')!.getBoundingClientRect().bottom, cap: li.querySelector('p:last-child')!.getBoundingClientRect().top })))
+    expect(steps).toHaveLength(2)
+    for (const s of steps) {
+      expect(s.marker).toBe('none')
+      expect(s.before).toBe('counter(lapse) ". "')
+      expect(s.cap).toBeGreaterThanOrEqual(s.pic)
+    }
     expect(await laptop.locator('.work-frame').evaluate((el) => el.classList.contains('scaled'))).toBe(false)
     expect(await laptop.locator('.work-frame iframe').evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(600)
     await laptop.context().close()

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { BudgetLedger, Interests, MindState, POINTS_HELD_MAX, Powers } from '@forkling/schema'
+import { BudgetLedger, Hints, Interests, MindState, POINTS_HELD_MAX, Powers } from '@forkling/schema'
 import { DAILY_POINTS } from '@forkling/sim'
 import { SESSION_LIMITS } from '../src/builds/session.ts'
 import { FRESH_ARCHIVE, freshPlanLines, migrateFresh } from '../src/migrate-fresh.ts'
@@ -11,7 +11,8 @@ import { DEFAULT_SEED, RENT_SENTENCE, withRentSentence } from '../src/seed.ts'
 import { loadSpecies } from '../src/species.ts'
 import { runTick } from '../src/tick.ts'
 import { readMindConfig } from '../src/tick/variety.ts'
-import { readPowers, readWorld } from '../src/world.ts'
+import { readHints, readPowers, readWorld } from '../src/world.ts'
+import { loadQuest } from '../../site/src/quest-data.ts'
 import { syncPowers } from '../src/acts/powers.ts'
 
 const template = fileURLToPath(new URL('../../../templates/forkling-world', import.meta.url))
@@ -441,6 +442,7 @@ describe('migrate-fresh --v5: the start of a v5 life in one run', () => {
       ref: 'v0.20.0',
       forkling: { ownerName: 'Roman' },
       powers: true,
+      hints: true,
     })
     const lines = freshPlanLines(plan)
     expect(lines[0]).toMatch(/^Dry run/)
@@ -562,7 +564,7 @@ describe('migrate-fresh --v5: the start of a v5 life in one run', () => {
     expect(again.moves).toEqual([])
     expect(again.writes).toEqual([])
     expect(again.dayOne).toBeUndefined()
-    expect(again.v5).toEqual({ config: false, seed: null, copies: [], workflows: [], ref: 'v0.20.0', forkling: {}, powers: false })
+    expect(again.v5).toEqual({ config: false, seed: null, copies: [], workflows: [], ref: 'v0.20.0', forkling: {}, powers: false, hints: false })
     expect(snapshot()).toEqual(after)
     expect(freshPlanLines(again)).toEqual(['Done. What changed:', '  nothing to do: this world has had its fresh start (archive/v2/ is there).'])
   })
@@ -601,6 +603,26 @@ describe('migrate-fresh --v5: the start of a v5 life in one run', () => {
     const again = migrateFresh(world, template, { ...OPTS, apply: true })
     expect(again.moves).toEqual([])
     expect(again.v5!.powers).toBe(false)
+  })
+
+  it('writes mind/hints.json as an empty list the engine and the site read as no hints, and leaves it the second time', () => {
+    v4Merge()
+    put('mind/hints.json', '[{"old":"life"}]')
+    const plan = migrateFresh(world, template, { ...OPTS, apply: true })
+    expect(plan.v5!.hints).toBe(true)
+    expect(freshPlanLines(plan)).toContain('  write  mind/hints.json (an empty list: no hints yet)')
+    expect(text('archive/v2/mind/hints.json')).toBe('[{"old":"life"}]')
+    expect(text('mind/hints.json')).toBe('[]\n')
+    expect(Hints.parse(JSON.parse(text('mind/hints.json')))).toEqual([])
+    expect(readHints(world)).toEqual([])
+    // The site's quest page: an empty list is "has not sent a hint", a missing file is "not known".
+    const w = readWorld(world, () => '2026-12')
+    const quest = loadQuest({ world, forkling: w.forkling, projects: [], goals: {}, nowMs: Date.parse('2026-12-16T09:00:00Z') } as unknown as Parameters<typeof loadQuest>[0])
+    expect(quest.hints).toEqual({ state: 'ok', data: [] })
+    expect(quest.powers).toEqual({ state: 'ok', data: [] })
+    const again = migrateFresh(world, template, { ...OPTS, apply: true })
+    expect(again.moves).toEqual([])
+    expect(again.v5!.hints).toBe(false)
   })
 
   it('refuses a world with no seed of its own: it writes no seed', () => {
