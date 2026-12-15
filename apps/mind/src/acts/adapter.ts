@@ -39,6 +39,11 @@ export interface Adapter {
    * refused, because the honesty check could not read it. Absent means no.
    */
   binaryFiles?: boolean
+  /**
+   * Set on a test adapter (the fake): one that proves the frame and sends nothing anywhere. Its powers carry the same mark in
+   * `mind/powers.json`, so the site never shows one, and the server's own list (`liveAdapters`) refuses it. Absent means a real adapter.
+   */
+  test?: true
   /** Code's own check of a draft, before it is shown to anyone: null when it may go on, else the reason in plain words. */
   check(act: SendableAct, files: readonly OutboxFile[]): string | null
   /**
@@ -59,6 +64,27 @@ export class AdapterRefused extends Error {
 
 /** The engine's adapters by id, as `TickDeps.adapters` holds them. */
 export type Adapters = Readonly<Record<AdapterId, Adapter>>
+
+/** The ids of the test adapters among these, sorted: what `syncPowers` marks a new power with. */
+export const testAdapterIds = (adapters: Readonly<Record<string, Pick<Adapter, 'test'>>>): AdapterId[] =>
+  Object.keys(adapters)
+    .filter((id) => adapters[id]!.test === true)
+    .sort()
+
+/**
+ * The adapters of a server that runs live, by id: the only way `serve.ts` gets any. It throws on a test adapter and on an id given
+ * twice, so the server does not start with either. A test adapter is passed only by tests and fast-forward runs (decided 5.9), straight
+ * into `TickDeps.adapters`, never through here.
+ */
+export function liveAdapters(list: readonly Adapter[]): Adapters {
+  const byId: Record<AdapterId, Adapter> = {}
+  for (const adapter of list) {
+    if (adapter.test) throw new Error(`"${adapter.id}" is a test adapter: it is for tests and fast-forward runs and never runs in a live server`)
+    if (Object.hasOwn(byId, adapter.id)) throw new Error(`the adapter "${adapter.id}" is listed twice`)
+    byId[adapter.id] = adapter
+  }
+  return byId
+}
 
 /** The largest act the frame allows, whatever an adapter says. */
 export const FRAME_LIMITS: AdapterLimits = { maxTargets: 10, maxFiles: 20, maxBytes: 10_000_000, perDay: 10 }

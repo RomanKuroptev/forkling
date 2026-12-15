@@ -29,5 +29,7 @@ Sources marked "claude.ai artifact" are documents in Roman's Claude project. The
 | 2026-12-14 | [The morning plan is on Sonnet (a test, then kept)](2026-12-14-planner-on-sonnet-test.md) |
 | 2026-12-14 | [The second reader: what a proposal leaves out is listed for Roman, not a reason to send it back](2026-12-14-second-reader-omissions.md) |
 | 2026-12-14 | [The v5 site: built from the mockups, with eight changes; on 15 December the second reader's lines and the budget split are public](2026-12-14-site-mockups.md) |
+| 2026-12-15 | [v0.20.0 launches with no real adapter (the coordinator, under Roman's standing permission)](2026-12-15-launch-without-a-real-adapter.md) |
+| 2026-12-15 | [The v5 fresh start: ending a trial is free, 600 start points, one release (v0.20.0), no tip link yet](2026-12-15-fresh-start-choices.md) |
 
 Working rules for Claude sessions (simple steps, one prompt, merge once CI passes) are in the root [`CLAUDE.md`](../../CLAUDE.md) under "Working with Roman".

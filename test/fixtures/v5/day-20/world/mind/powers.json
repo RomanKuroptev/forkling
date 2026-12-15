@@ -3,7 +3,7 @@
     "adapter": "fake",
     "proposal": "tiny-prints",
     "grantedAt": "2026-12-17T09:00:00+01:00",
-    "state": "trial",
+    "state": "revoked",
     "approvalsInARow": 1
   }
 ]

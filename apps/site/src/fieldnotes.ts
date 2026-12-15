@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { dayNumber, localDateIn, parseFieldNote, type FieldNote } from '@forkling/schema'
 import { win } from './front.ts'
 import { esc } from './md.ts'
+import { breakable } from './page5.ts'
 
 /**
  * The field notes (spec v5 3.7, decided 4.2 and 10.8): `/fieldnotes/` and `/fieldnotes/<id>/`. A field note is a short page in the
@@ -40,7 +41,7 @@ export const unreadableNotesLine = (n: number): string => (n === 1 ? 'One field 
 const shortDate = (tz: string, iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'short' }).format(new Date(iso))
 const hostOf = (url: string) => url.replace(/^https:\/\//, '').replace(/[/?#].*$/, '')
 /** A web address as a link with its host and path as the words. Only https addresses reach here (the schema), and it is escaped. */
-const source = (url: string) => `<a href="${esc(url)}" rel="noopener noreferrer">${esc(url.replace(/^https:\/\//, '').replace(/\/$/, ''))}</a>`
+const source = (url: string) => `<a href="${esc(url)}" rel="noopener noreferrer">${breakable(url.replace(/^https:\/\//, '').replace(/\/$/, ''))}</a>`
 const paragraphs = (text: string) =>
   text
     .split(/\n\s*\n/)
@@ -92,7 +93,7 @@ export function fieldNoteBody(n: FieldNote, i: Omit<FieldNotesInput, 'add' | 'no
     'sources',
     [
       `<p class="quiet">${esc(SOURCES_LINE)}</p>`,
-      `<ul class="q-facts">${n.sources.map((s) => `<li class="q-fact"><p class="q-quote"><span class="q-says">${esc(hostOf(s.url))} says:</span> “${esc(s.quote)}” ${source(s.url)}</p></li>`).join('')}</ul>`,
+      `<ul class="q-facts">${n.sources.map((s) => `<li class="q-fact"><p class="q-quote"><span class="q-says">${esc(hostOf(s.url))} says:</span> “${esc(s.quote)}”&nbsp;${source(s.url)}</p></li>`).join('')}</ul>`,
     ].join('\n'),
     'q-sources',
   )

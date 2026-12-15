@@ -107,6 +107,11 @@ export const Power = z
     approvalsInARow: z.number().int().nonnegative().default(0),
     /** When its trial's file was first found unreadable, in a run of unreadable reads; gone once the file reads again. */
     unreadableSince: Timestamp.optional(),
+    /**
+     * Set when the adapter is one of the engine's test adapters (it proves the frame and sends nothing anywhere): written at the grant,
+     * from the adapter's own mark. Absent on every other power, and in a file written before the mark existed.
+     */
+    test: z.literal(true).optional(),
   })
   .strict()
 export type Power = z.infer<typeof Power>

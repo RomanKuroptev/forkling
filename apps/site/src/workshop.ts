@@ -78,7 +78,7 @@ export interface WorkshopInput {
    * v5 (decided 10.7 and 10.12): the workshop holds the projects too, one tile each, a caption ends at a sentence, and the way to the
    * gallery is here. Left out, the page is the v4 workshop, byte for byte.
    */
-  v5?: { projects: readonly SiteProject[]; gallery: boolean }
+  v5?: { projects: readonly SiteProject[]; gallery: boolean; /** A moment the short v5 way: "13 Dec, day 4". */ stamp: (iso: string) => string }
 }
 
 const kindLine = (m: WorkMeta) => `${esc(m.kind)}${m.size === 'sketch' ? ', a sketch' : ''}${m.inspiredBy ? `, made after a note from ${esc(m.inspiredBy.name || 'a visitor')}` : ''}`
@@ -173,7 +173,7 @@ export function renderWorkshop(o: WorkshopInput): void {
       body: [
         '<p class="quiet"><a href="./">Workshop</a></p>',
         `<h1>${esc(meta.title)}</h1>`,
-        `<p class="quiet">${kindLine(meta)}. Made ${esc(localStamp(meta.made, o.tz))}.${meta.interest ? ` It grew from ${esc(meta.interest)}.` : ''}${meta.libraries.length > 0 ? ` Uses ${meta.libraries.map((l) => esc(LIBRARY_NAMES[l])).join(', ')}.` : ''}</p>`,
+        `<p class="quiet">${kindLine(meta)}. Made ${esc(o.v5 ? o.v5.stamp(meta.made) : localStamp(meta.made, o.tz))}.${meta.interest ? ` It grew from ${esc(meta.interest)}.` : ''}${meta.libraries.length > 0 ? ` Uses ${meta.libraries.map((l) => esc(LIBRARY_NAMES[l])).join(', ')}.` : ''}</p>`,
         ...(meta.status === 'retired' ? [`<p class="quiet">Put away: ${esc(meta.retireReason ?? '')}</p>`] : []),
         `<div class="work-frame">${workFrame(`../works/${meta.id}/index.html`, meta.title)}</div>`,
         `<p>${esc(meta.about)}</p>`,

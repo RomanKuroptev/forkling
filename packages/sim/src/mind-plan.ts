@@ -202,6 +202,12 @@ const NUMBER_WORDS: Record<number, string> = { 9: 'nine', 10: 'ten', 11: 'eleven
 const RUNNING: readonly ProposalState[] = ['trial', 'review', 'kept']
 const CLOSED: readonly ProposalState[] = ['no', 'failed', 'dropped', 'ended']
 
+/** Whether a propose step on `target` ends a trial: the target is one of Merge's proposals whose trial runs (decided 3.2.10). Such a step costs nothing (decided 17.47). */
+export function endsTrial(p: { known: readonly { id: string; title: string; state: ProposalState }[] } | undefined, target: string): boolean {
+  const known = p?.known.find((k) => k.id === target || k.title.toLowerCase() === target.toLowerCase())
+  return known !== undefined && RUNNING.includes(known.state)
+}
+
 /** The verbs this plan may use: `build` where sessions can run, `propose` where v5 is on. */
 export function verbsAvailable(c: Pick<MindPlanContext, 'buildAvailable' | 'proposals'>): MindVerb[] {
   return MIND_VERBS.filter((v) => (v !== 'build' || c.buildAvailable === true) && (v !== 'propose' || c.proposals !== undefined))
@@ -217,6 +223,7 @@ export function validateMindPlan(input: readonly MindStep[], c: MindPlanContext)
     if (s.verb === 'expand' && target && c.expandEarned?.has(target)) return { ...s, earned: true }
     if (s.verb === 'write' && s.kind === 'fieldnote') return { ...s, fieldnote: true }
     if (s.verb === 'propose' && target === PROPOSE_WAYS) return { ...s, map: true }
+    if (s.verb === 'propose' && target && endsTrial(c.proposals, target)) return { ...s, endsTrial: true }
     if (s.verb === 'write' && target && c.captionTargets?.has(target)) return { ...s, caption: true }
     return s
   }

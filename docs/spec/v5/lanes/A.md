@@ -12,8 +12,9 @@ Lane A builds the open web of spec v5 2.1 to 2.3 to the rules of decided section
 | 4. The narrow news rule | `claude/v5-A-news` | #528 | merged |
 | 5. Search | `claude/v5-A-search` (with slice 4 merged in) | #534 | merged |
 | 6. A wander step with a query | `claude/v5-A-wander-query` (stacked on slice 5) | #537 | merged |
-| Follow-ups after the reviews | `claude/v5-A-search-followups` | (this PR) | open |
-| The choosing prompt | `claude/v5-A-choose-prompt` | | draft, for the prompt review |
+| Follow-ups after the reviews | `claude/v5-A-search-followups` | #567, #569, #570, #573 | merged |
+| The choosing prompt | `claude/v5-A-choose-prompt` | #568 | merged |
+| The server wires the open web, search and the page reader, failing closed | | #584 | merged |
 
 ## The starting blocklist, for Roman
 
