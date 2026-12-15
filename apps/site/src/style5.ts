@@ -105,6 +105,7 @@ export const STYLE_V5 = `/* The v5 front page: two big windows (the rent, the lo
 /* The phone repairs (decided 10.12): a caption on a tile ends at a sentence, or opens on a tap; a toy's frame is scaled to the screen. */
 .q-cap { display: block; margin: 6px 8px 8px; color: var(--quiet); font-size: 20px; line-height: 1.1; overflow-wrap: anywhere; }
 details.q-cap summary { cursor: pointer; min-height: 44px; }
+.shelf.gtiles { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 .gt.q-ptile, .work.gt { display: flex; flex-direction: column; background: var(--white); }
 .gt.q-ptile a, .work.gt a { height: auto; }
 .work-frame.scaled { max-width: 640px; overflow: hidden; }

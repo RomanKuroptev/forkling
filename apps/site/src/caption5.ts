@@ -1,8 +1,8 @@
 import { cutAtSentence } from '@forkling/sim'
 import { esc } from './md.ts'
 
-/** How long a caption on a tile may be before it is cut. */
-export const CAPTION_CHARS = 140
+/** How long a caption on a tile may be before it is cut: about four lines of a tile on a phone. (A session's caption is up to 140 characters, a work's up to 200.) */
+export const CAPTION_CHARS = 100
 
 /**
  * A caption on a v5 page (decided 10.12; the phone repairs of the 25 November review): shown whole when it fits; else cut at the last

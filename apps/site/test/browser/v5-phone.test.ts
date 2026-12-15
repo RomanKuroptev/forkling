@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { Browser, Page } from 'playwright'
-import { BudgetLedger } from '@forkling/schema'
+import { BudgetLedger, withPolicy } from '@forkling/schema'
 import { sampleClock, type SampleWorld } from '../../../../test/fixtures/v5/samples.ts'
 import { buildSite } from '../../src/build.ts'
-import { copyOfSample, put, readJsonFile } from '../v5-helpers.ts'
+import { copyOfSample, filesUnder, put, readJsonFile } from '../v5-helpers.ts'
 
 /**
  * The v5 pages in a real browser (decided 14: no page is wider than a 390-pixel screen; Roman's change 3 of 14 December 2026: a long
@@ -228,5 +228,100 @@ describe.skipIf(!browser)('the v5 pages in a browser', () => {
     await summer.waitForFunction(() => document.getElementById('live-badge')?.textContent === 'LIVE')
     expect(await summer.locator('#live-status').textContent()).toBe('Live from the server, updated 14:30 Stockholm.')
     await summer.context().close()
+  }, 60_000)
+})
+
+// A real 1 by 1 PNG.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')
+
+/**
+ * Day 20 with everything a v5 world can have that the sample lacks: Merge's page about itself, two past lives and the old diary, a
+ * budget file, a toy that is done and runs on its page, a project with pictures, and a caption with no sentence end.
+ */
+const fullWorld = () =>
+  site('day-20', (world) => {
+    put(world, 'self/about.md', '# About me\n\nI am Merge. I am an AI, and I am trying to pay my own rent.\n')
+    put(world, 'archive/v1/journal/2026-11-02.md', '# An old day\n\nI watched the rock.\n')
+    put(world, 'archive/v2/journal/2026-12-01.md', '# A day of building\n\nI built a lighthouse.\n')
+    put(world, 'archive/journal/2026-10-20.md', '# Before the world\n\nI was a pet then.\n')
+    put(world, 'brain/budget.json', BudgetLedger.parse({ month: '2026-12', serverUsd: 8, capUsd: 15, spentUsd: 6.12, history: [{ month: '2026-11', spentUsd: 12.4, calls: 900 }] }))
+    const file = 'projects/pocket-toy/project.json'
+    const project = readJsonFile(world, file) as { sessions: Record<string, unknown>[] }
+    // 133 characters with no sentence end: a session's caption may be 140, and a tile shows 100.
+    const long = 'A dot that follows your thumb and leaves a trail that fades after three seconds and then comes back as a ring around your first touch'
+    put(world, file, { ...project, status: 'done', reason: 'It works.', sessions: project.sessions.map((s, n) => ({ ...s, shot: `shots/${n}.png`, ...(n === 1 ? { caption: long } : {}) })) })
+    for (const n of [0, 1]) put(world, `projects/pocket-toy/shots/${n}.png`, PNG as unknown as string)
+    put(world, 'projects/pocket-toy/src/index.html', withPolicy(readFileSync(join(world, 'projects/pocket-toy/src/index.html'), 'utf8')))
+  })
+
+/** Every page of a built site that a visitor opens: not a work's or a project's own files, which run inside a frame. */
+const visitorPages = (out: string) => filesUnder(out).filter((f) => f.endsWith('.html') && !/^(works|projects\/[^/]+\/src|world)\//.test(f))
+
+describe.skipIf(!browser)('slice 9: no page of a v5 site is wider than a 390 px screen', () => {
+  const sites: [string, () => string][] = [
+    ['day 1', () => site('day-1')],
+    ['day 7', () => site('day-7')],
+    ['day 20', () => site('day-20')],
+    ['day 20 with everything', fullWorld],
+    ['day 7, the longest title and owner name', () => longCase(LONG_OWNER)],
+  ]
+  it.each(sites)('%s: every page', async (_, make) => {
+    const out = make()
+    const pages = visitorPages(out)
+    expect(pages.length).toBeGreaterThanOrEqual(15)
+    const context = await browser!.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+    await context.route('**/*', (route) => (route.request().url().startsWith('file:') ? route.continue() : route.abort()))
+    const page = await context.newPage()
+    const wide: string[] = []
+    for (const rel of pages) {
+      await page.goto(pathToFileURL(join(out, rel)).href)
+      const width = await page.evaluate(() => document.documentElement.scrollWidth)
+      if (width > 390) wide.push(`${rel}: ${width} px`)
+    }
+    await context.close()
+    expect(wide).toEqual([])
+  }, 240_000)
+
+  it('the pages of slices 6 to 8 are among them', () => {
+    const pages = visitorPages(fullWorld())
+    for (const rel of ['fieldnotes/index.html', 'fieldnotes/jams-say-yes/index.html', 'journal/2026-12-28.html', 'past/index.html', 'v1/index.html', 'v2/index.html', 'v2/journal/2026-12-01.html', 'archive/index.html', 'workshop/index.html', 'gallery/index.html', 'projects/pocket-toy/index.html', 'about/index.html', 'quest/ledger/index.html']) expect(pages, rel).toContain(rel)
+  })
+
+  it('a toy’s frame is 640 px wide to the toy and scaled to the phone’s screen; on a laptop it is not scaled', async () => {
+    const out = fullWorld()
+    const phone = await open(out, 'projects/pocket-toy/index.html', 390)
+    await phone.waitForFunction(() => document.querySelector('.work-frame')?.classList.contains('scaled'))
+    const f = await phone.locator('.work-frame iframe').evaluate((el) => ({ layout: (el as HTMLElement).offsetWidth, shown: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, bottom: el.getBoundingClientRect().bottom, box: el.parentElement!.getBoundingClientRect().bottom }))
+    expect(f.layout).toBe(640)
+    expect(f.shown).toBeLessThanOrEqual(390)
+    expect(f.right).toBeLessThanOrEqual(390)
+    // The box is as tall as the scaled frame: nothing under it is covered, and no gap of the unscaled height is left.
+    expect(Math.abs(f.box - f.bottom)).toBeLessThan(3)
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await phone.context().close()
+    const laptop = await open(out, 'projects/pocket-toy/index.html', 1280)
+    await laptop.waitForTimeout(100)
+    expect(await laptop.locator('.work-frame').evaluate((el) => el.classList.contains('scaled'))).toBe(false)
+    expect(await laptop.locator('.work-frame iframe').evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(600)
+    await laptop.context().close()
+  }, 60_000)
+
+  it('a caption with no sentence end opens on a tap, and the row of a trial keeps its button inside the screen', async () => {
+    const out = fullWorld()
+    const shop = await open(out, 'workshop/index.html', 390)
+    const box = shop.locator('details.q-cap').first()
+    expect(await box.evaluate((el) => (el as HTMLDetailsElement).open)).toBe(false)
+    await box.locator('summary').click()
+    expect(await box.evaluate((el) => (el as HTMLDetailsElement).open)).toBe(true)
+    expect(await shop.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await shop.context().close()
+    const front = await open(out, 'index.html', 390)
+    for (const b of await front.locator('#rows .btn').all()) {
+      const r = (await b.boundingBox())!
+      expect(r.x).toBeGreaterThanOrEqual(0)
+      expect(r.x + r.width).toBeLessThanOrEqual(390)
+    }
+    expect(await overlaps(front)).toEqual([])
+    await front.context().close()
   }, 60_000)
 })
