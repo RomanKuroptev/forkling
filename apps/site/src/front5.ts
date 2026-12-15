@@ -84,6 +84,25 @@ const paragraphs = (text: string) =>
     .map((p) => `<p>${esc(p).replaceAll('\n', '<br>')}</p>`)
     .join('')
 
+export interface FrontRows {
+  /** The running trials, as `questSummary` gives them, each with its project when the project's file reads. */
+  trials: readonly { id: string; title: string; day: number; days: number; project: { name: string; href: string; play: boolean } | null }[]
+  /** The project of the forkling's own long goal (`mind/goals.json`, `long.project`), with its latest session. */
+  bigWork: { name: string; href: string; step: { caption: string; day: string } | null } | null
+  /** The newest published field note. */
+  note: { title: string; href: string; day: string } | null
+}
+
+/** The rows as list items. Words of the forkling's (titles, names, a caption) are escaped; the labels are code's. */
+export function frontRows(r: FrontRows, proposal: (id: string) => string | null): string[] {
+  const linked = (href: string | null, text: string) => (href ? `<a href="${esc(href)}">${esc(text)}</a>` : esc(text))
+  return [
+    ...r.trials.map((t) => `<li><span class="chip on">TRIAL</span><span class="q-ptitle">${linked(proposal(t.id), t.title)}, day ${t.day}${t.day <= t.days ? ` of ${t.days}` : ''}</span>${t.project ? `<a class="btn${t.project.play ? ' go' : ''}" href="${esc(t.project.href)}">${t.project.play ? '&#9654; PLAY' : 'OPEN'} ${esc(t.project.name.toUpperCase())}</a>` : ''}</li>`),
+    ...(r.bigWork ? [`<li><span class="chip">THE BIG WORK</span><span class="q-ptitle">${linked(r.bigWork.href, r.bigWork.name)}. ${r.bigWork.step ? `Latest step, ${esc(r.bigWork.step.day)}: ${esc(r.bigWork.step.caption)}` : 'No step yet.'}</span></li>`] : []),
+    ...(r.note ? [`<li><span class="chip">FIELD NOTE</span><span class="q-ptitle">${linked(r.note.href, r.note.title)}, ${esc(r.note.day)}</span></li>`] : []),
+  ]
+}
+
 export interface FrontV5Input {
   name: string
   /** The owner's first name (`ownerNameOf`). */
@@ -108,6 +127,11 @@ export interface FrontV5Input {
   who: { kind: 'about' | 'page'; text: string } | { kind: 'code' } | null
   picture: FrontPicture
   tipUrl: string | null
+  /**
+   * The small rows under the logbook (spec v5 7, items 5 to 7): each running trial with its project, the big work with its latest
+   * step, and the newest field note. One line each; a row with nothing to show is left out, and with no row there is no window.
+   */
+  rows?: FrontRows
   /** The pages that exist in this build. A link is drawn only to a page that is written, so nothing here is a dead link. */
   links: { ledger: string | null; quest: string | null; proposals: string | null; proposal: (id: string) => string | null; logbook: string; entry: (date: string) => string; about: string }
   /** The pages of this build that the menu of eight does not name (decided 10.7: they stay, and are linked from here), as label and address. */
@@ -238,6 +262,9 @@ export function frontBodyV5(i: FrontV5Input): string {
         )
       : ''
 
+  const rowItems = i.rows ? frontRows(i.rows, i.links.proposal) : []
+  const rows = rowItems.length > 0 ? win('rows', 'in short', `<ul class="q-props q-rows">${rowItems.join('')}</ul>`, 'q-strip') : ''
+
   const noteBody = [
     chat(i.notes, name),
     i.mailbox ? noteFormCompact(i.mailbox, '') : '<p><strong>The mailbox is closed for now.</strong> Notes cannot be left at the moment.</p>',
@@ -250,7 +277,7 @@ export function frontBodyV5(i: FrontV5Input): string {
     `<h1 class="headline q-headline">${esc(headline(name, i.rentUsd))}</h1>`,
     '<div class="desk q-desk">',
     `<div class="col-a">${rent}${live}</div>`,
-    `<div class="col-b">${logbook}${who}${strip}${notes}</div>`,
+    `<div class="col-b">${logbook}${who}${rows}${strip}${notes}</div>`,
     '</div>',
     i.asleep ? sleepDialog(i) : '',
     '<p class="foot"><a href="under-the-hood/">Under the hood: the budget, the points and the numbers</a></p>',

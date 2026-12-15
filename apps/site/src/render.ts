@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { z } from 'zod'
-import { Beliefs, BudgetLedger, Forkling, Goals, Health, Interests, isOpenRequest, MindState, ownerNameOf, SourceStats, Souvenir, TimelineEntry, Trail, type Belief, type InterestSource } from '@forkling/schema'
+import { Beliefs, BudgetLedger, Forkling, Goals, Health, Interests, isOpenRequest, MindState, ownerNameOf, PROPOSAL_LIMITS, SourceStats, Souvenir, TimelineEntry, Trail, type Belief, type InterestSource } from '@forkling/schema'
 import { localDate } from '@forkling/sim'
 import { STYLE } from './style.ts'
 import { buildToday } from './today.ts'
@@ -31,7 +31,8 @@ import { frontBodyV5, frontPicture, FRONT_SCRIPT_V5, logbookEntry } from './fron
 import { renderProposals } from './proposals.ts'
 import { STYLE_V5 } from './style5.ts'
 import { icon5Svg, menu5, menu5Html, MENU5_KEYS, type Menu5Entry } from './menu5.ts'
-import { renderQuest } from './quest.ts'
+import { questPages, renderQuest } from './quest.ts'
+import { hasFieldNotes, loadFieldNotes, noteDay, renderFieldNotes } from './fieldnotes.ts'
 
 /** A moment as `2026-11-03 10:05 (Europe/Stockholm)`: in the forkling's own time zone, as everything else on its site is. */
 function localStamp(iso: string, timeZone: string): string {
@@ -318,7 +319,8 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   // v5 (spec v5 7): only a world whose config has `v5.on` gets the quest pages. Without it nothing below is read and the site is as it was.
   const owner = ownerNameOf(forkling)
   const quest = v5On(world) ? loadQuest({ world, forkling, goals, projects: projects.map((p) => p.project), nowMs: buildMs }) : null
-  const nav: [string, string][] = [...NAV, ...(galleryTiles.length > 0 ? [['Gallery', 'gallery/'] as [string, string]] : []), ...(projects.length > 0 ? [['Projects', 'projects/'] as [string, string]] : []), ...(quest && quest.proposals.length + quest.unreadable.length > 0 ? [['Proposals', 'proposals/'] as [string, string]] : []), ...(places.length > 0 ? [['Places', 'places/'] as [string, string]] : []), ...(requests.length + wishes.length + selfRequests.length > 0 ? [['Requests', 'requests/'] as [string, string]] : []), ...(trails.length > 0 ? [['Trails', 'trails/'] as [string, string]] : []), ...(hasAbout(mergeAbout) ? [['About', 'about/'] as [string, string]] : []), ...(hasPage(mergePage) ? [['Page', 'page/'] as [string, string]] : []), ...(archived.length > 0 ? [['Archive', 'archive/'] as [string, string]] : []), ...(hasV1(v1) ? [[`${name} v1`, 'v1/'] as [string, string]] : [])]
+  const fieldNotes = quest ? loadFieldNotes(world) : { notes: [], unreadable: [] }
+  const nav: [string, string][] = [...NAV, ...(galleryTiles.length > 0 ? [['Gallery', 'gallery/'] as [string, string]] : []), ...(projects.length > 0 ? [['Projects', 'projects/'] as [string, string]] : []), ...(quest && quest.proposals.length + quest.unreadable.length > 0 ? [['Proposals', 'proposals/'] as [string, string]] : []), ...(quest && hasFieldNotes(fieldNotes) ? [['Field notes', 'fieldnotes/'] as [string, string]] : []), ...(places.length > 0 ? [['Places', 'places/'] as [string, string]] : []), ...(requests.length + wishes.length + selfRequests.length > 0 ? [['Requests', 'requests/'] as [string, string]] : []), ...(trails.length > 0 ? [['Trails', 'trails/'] as [string, string]] : []), ...(hasAbout(mergeAbout) ? [['About', 'about/'] as [string, string]] : []), ...(hasPage(mergePage) ? [['Page', 'page/'] as [string, string]] : []), ...(archived.length > 0 ? [['Archive', 'archive/'] as [string, string]] : []), ...(hasV1(v1) ? [[`${name} v1`, 'v1/'] as [string, string]] : [])]
   // The v5 menu: an entry only for a page this build writes.
   const menu = quest ? menu5({ quest: true, proposals: quest.proposals.length + quest.unreadable.length > 0, about: hasAbout(mergeAbout), page: hasPage(mergePage), v1: hasV1(v1), archive: archived.length > 0 }) : undefined
   const extraFiles = new Map<string, string | Buffer>()
@@ -384,6 +386,17 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
     const day = quest.summary.day
     // Change 6: on day 1, and on any day before the first logbook entry, who Merge is stands on the front page itself.
     const firstDays = day === 1 || journal.length === 0
+    // The small rows: the running trials with their projects, the big work (the project of its own long goal), the newest field note.
+    const bigWork = goals.long?.project ? projects.find((p) => p.project.id === goals.long?.project) : undefined
+    const lastSession = bigWork?.project.sessions.at(-1)
+    const rows = {
+      trials: quest.summary.trials.map((t) => {
+        const project = t.project ? projects.find((p) => p.project.id === t.project) : undefined
+        return { id: t.id, title: t.title, day: t.day, days: PROPOSAL_LIMITS.trialDays, project: project ? { name: project.project.name, href: `projects/${project.project.id}/`, play: project.runnable } : null }
+      }),
+      bigWork: bigWork ? { name: bigWork.project.name, href: `projects/${bigWork.project.id}/`, step: lastSession ? { caption: lastSession.caption, day: noteDay(tz, lastSession.at) } : null } : null,
+      note: fieldNotes.notes[0] ? { title: fieldNotes.notes[0].title, href: `fieldnotes/${fieldNotes.notes[0].id}/`, day: noteDay(tz, fieldNotes.notes[0].writtenAt) } : null,
+    }
     const who = !firstDays ? null : mergeAbout.current ? { kind: 'about' as const, text: mergeAbout.current } : mergePage.current ? { kind: 'page' as const, text: mergePage.current } : { kind: 'code' as const }
     add('index.html', {
       title: 'Home',
@@ -404,6 +417,7 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
         proposals: quest.proposals.map((p) => ({ id: p.proposal.id, title: p.proposal.title, state: p.proposal.state })),
         proposalCount: quest.proposals.length,
         who,
+        rows,
         picture: frontPicture(),
         tipUrl: forkling.tipUrl ?? null,
         links: { ledger: 'quest/ledger/', quest: 'quest/', proposals: ids.size > 0 ? 'proposals/' : null, proposal: (id) => (ids.has(id) ? `proposals/${id}/` : null), logbook: 'journal/', entry: (date) => `journal/${date}.html`, about: hasAbout(mergeAbout) ? 'about/' : 'why/' },
@@ -417,6 +431,7 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
       }),
     })
     renderProposals({ proposals: quest.proposals, unreadable: quest.unreadable, summary: quest.summary, name, owner, timezone: tz, dayOne: forkling.dayOne, add })
+    renderFieldNotes({ notes: fieldNotes.notes, unreadable: fieldNotes.unreadable, name, timezone: tz, dayOne: forkling.dayOne, proposalTitle: (id) => quest.proposals.find((p) => p.proposal.id === id)?.proposal.title ?? null, waysPage: questPages(quest).ways, add })
     renderQuest({ quest, projects, name, owner, timezone: tz, dayOne: forkling.dayOne, tipUrl: forkling.tipUrl ?? null, nowMs: buildMs, add })
     for (const key of MENU5_KEYS) extraFiles.set(`icons5/${key}.svg`, icon5Svg(key))
     extraFiles.set('v5.css', STYLE_V5)

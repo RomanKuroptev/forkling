@@ -102,6 +102,11 @@ export const STYLE_V5 = `/* The v5 front page: two big windows (the rent, the lo
 .q-ledger .q-props { margin: 8px 0; }
 .q-notyet p { margin: 0 0 4px; }
 .q-strip .q-props { margin: 6px 0; }
+/* The small rows on the front page, and a field note's sources. */
+.q-rows .chip { font: 11px/1.3 var(--pixel); padding: 4px 6px; }
+.q-rows .btn { flex: 0 1 auto; }
+.q-says { color: var(--purple); }
+.q-note .q-log { margin: 8px 0; }
 code { overflow-wrap: anywhere; }
 .q-more { margin-top: 10px; color: var(--white); text-shadow: 2px 2px 0 var(--deep); }
 .q-more a { margin: 0 6px; white-space: nowrap; }

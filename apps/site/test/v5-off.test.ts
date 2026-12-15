@@ -28,7 +28,7 @@ describe('v5 off: the site is the v4 site', () => {
     const out = renderAt(world, 'day-20')
     const files = filesUnder(out)
     for (const f of V5_FILES) expect(files).not.toContain(f)
-    expect(files.filter((f) => f.startsWith('proposals/'))).toEqual([])
+    expect(files.filter((f) => /^(proposals|quest|fieldnotes|past)\//.test(f))).toEqual([])
     const html = page(out, 'index.html')
     expect(html).toContain('today.txt')
     expect(html).toContain('<script src="front.js" defer></script>')
