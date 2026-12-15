@@ -164,3 +164,11 @@ Also fixed after them (found by lane C): `fast-forward --sessions --dry-run` on 
 - A deadline rule allows 2 hours on top (the 5-minute issue poll and the tick).
 - `--money` takes payments separated by spaces or `;`, since `,` may be the decimal mark.
 - The logbook judge reads the entry without its heading and date lines. It judges every day of the run but the last (the entry is written at night).
+
+## 15 December, the two real runs on a migrated clone of Merge (coordinator)
+
+- **Run 1 ($1.003, before slice 9):** a real run had no search source and no page reader, so 0 searches and no proposal check. It showed the seed sentence at work (a long goal about paying the $23, a map of six ways with honest verdicts, 12 small works) at about $0.38 a day.
+- **Run 2 ($0.933, engine f5d4f36a):** search worked: 14 searches for $0.168, about $0.012 each. No page was read in three days: this machine's only DNS server is a local stub that does not answer the engine's direct queries, so every name "did not resolve" (44 reads refused, told to Merge as "the address is not a public one"). Merge noticed, and its one proposal asked Roman to look at why its trips read nothing; the fact check could not read the main claim's page twice and returned it, so nothing unchecked reached the simulated Roman and the second reader was not reached. The run failed on "a checked proposal by day 3".
+- **After it:** `--dns <a,b>` names DNS servers for such a run (`dnsResolver` in `web/address.ts`; the server always uses its own), and a real run of a v5 world looks up one name before the first model call and stops if it fails. Proved without a model call: with `--dns 1.1.1.1` the engine's page reader read esolangs.org and a blog page in full, was told an empty page was empty, and stayed away from a site whose robots file asks it to.
+- **Open:** the same lookup has never run on the server. Before the fresh start, look up one public name there with the engine's own resolver.
+

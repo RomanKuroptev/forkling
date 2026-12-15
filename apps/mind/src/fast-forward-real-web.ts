@@ -1,6 +1,6 @@
 import type { LlmClient } from './llm.ts'
 import type { FullPageReader } from './proposals/reader.ts'
-import { addressKeys, systemResolver, type Resolver } from './web/address.ts'
+import { addressKeys, dnsResolver, systemResolver, type Resolver } from './web/address.ts'
 import { normalHost } from './web/blocklist.ts'
 import type { FetcherOptions } from './web/fetch.ts'
 import type { SearchSource } from './web/search.ts'
@@ -24,6 +24,8 @@ export interface RealV5Options {
   publicAddresses?: string
   /** A run without a search source goes on all the same when this is false (default true: it stops before the first model call). */
   requireSearch?: boolean
+  /** DNS servers to ask in place of the machine's own (`--dns`), for a machine whose own resolver does not answer plain queries. */
+  dns?: readonly string[]
   /** Tests only: the search source in place of the model's web search call. */
   search?: SearchSource
   /** Tests only: a fake resolver, a fetch that is not pinned, and a web state of the test's own. Never set for a run on the real web. */
@@ -66,7 +68,7 @@ export function realV5Web(o: {
   seen: (request: { url: string; addresses: string[] }) => void
 }): RealV5Web {
   // What each name last resolved to, so a request can be judged by every address of its name, not only the one it was pinned to.
-  const inner = o.options.web?.resolver ?? systemResolver
+  const inner = o.options.web?.resolver ?? (o.options.dns && o.options.dns.length > 0 ? dnsResolver(o.options.dns) : systemResolver)
   const resolved = new Map<string, string[]>()
   const resolver: Resolver = async (host) => {
     const addresses = await inner(host)
