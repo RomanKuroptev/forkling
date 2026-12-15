@@ -116,6 +116,13 @@ describe('the fake model in a v5 world', () => {
     expect(next).not.toBe(id)
     expect((await llm.fetchBatch(next, SleepRewriteAnswer)).status).toBe('done')
   })
+  it('plans the map on day 1 with build sessions on too (a v5 run with --sessions failed "no map on day 1" without it)', async () => {
+    const answer = (await fakeModel({ v5: true, build: true }).complete(morning)).parsed as { plan: { verb: string; target: string | null }[] }
+    expect(answer.plan.map((s) => s.verb)).toEqual(['wander', 'propose', 'build', 'rest', 'rest'])
+    expect(answer.plan[1]!.target).toBe('ways')
+    const v4 = (await fakeModel({ build: true }).complete(morning)).parsed as { plan: { verb: string }[] }
+    expect(v4.plan.map((s) => s.verb)).toEqual(['build', 'rest', 'rest'])
+  })
   it('answers as before without v5', async () => {
     const answer = (await fakeModel().complete(morning)).parsed as { plan: Record<string, unknown>[] }
     for (const s of answer.plan) expect(s).not.toHaveProperty('plain')

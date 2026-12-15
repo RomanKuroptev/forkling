@@ -165,8 +165,9 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
         const sketch = step('tinker', `a colour field ${sketches + 1}`, 45, 'I want to make a small thing to look at.', { size: 'sketch', ...v5Fields('making a colour field', acts && proposed ? { proposal: FAKE_V5_PROPOSAL_ID } : {}) })
         const rest = [step('rest', null, 30, 'Rest after.', v5Fields('resting')), step('rest', null, 30, 'Rest some more.', v5Fields('resting a bit more'))]
         // Under v5: the map first (a search, then the map), the proposal on a later morning, then the plain days as before.
+        // With build sessions on too: decided 14 judges the map and the proposal in every v5 run, so the quest steps are not left out.
         const quest =
-          !opts.v5 || opts.build
+          !opts.v5
             ? []
             : !mapped
               ? [step('wander', FAKE_V5_QUERY, 20, 'I want to see what is out there before I draw my map.', v5Fields('searching the web', { query: FAKE_V5_QUERY })), step('propose', 'ways', 30, 'My map of ways is due, so I draw it from what I found.', v5Fields('drawing my map of ways'))]
