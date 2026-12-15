@@ -46,6 +46,8 @@ export const BAD_ADDRESS = 'the open web is off: FORKLING_PUBLIC_ADDRESSES has a
 export const NOT_PUBLIC = 'the open web is off: FORKLING_PUBLIC_ADDRESSES has an entry that is not a public IP address'
 export const NO_MODEL_SEARCH = 'search is off: there is no model'
 export const V5_AFTER_START = 'the open web is off until the server restarts: v5.on was set after it started'
+/** The fast-forward's line when it runs with no list (`withoutList`): what is refused and what is not known. Never an address. */
+export const NO_LIST_RUN = "no public addresses were given: private ranges and this machine's own public interface addresses are refused; a router's public address is not known, so it is not"
 export const MISSING_FAMILY = (family: 4 | 6): string => `FORKLING_PUBLIC_ADDRESSES has no IPv${family} address, but this machine has a public one (it is refused all the same)`
 
 /**
@@ -125,10 +127,18 @@ export function serverWeb(o: {
   base: Omit<FetcherOptions, 'paused' | 'open'>
   /** The machine's network interfaces (`os.networkInterfaces` by default). */
   interfaces?: Interfaces
+  /**
+   * Only the fast-forward on a developer's machine sets this, never the server: with the variable not set at all, the open web opens
+   * all the same, refusing private ranges (as always) and the machine's own public interface addresses, and says so (`NO_LIST_RUN`).
+   * A variable that is set and has a bad entry still fails closed.
+   */
+  withoutList?: true
 }): ServerWeb {
   if (!v5OnIn(o.dir)) return { deps: {}, warnings: [], v5AtStart: false }
-  const listed = listedAddresses(o.env)
-  if (typeof listed === 'string') return { deps: {}, warnings: [listed], v5AtStart: true }
+  const fromEnv = listedAddresses(o.env)
+  const noList = fromEnv === NO_ADDRESSES && o.withoutList === true
+  if (typeof fromEnv === 'string' && !noList) return { deps: {}, warnings: [fromEnv], v5AtStart: true }
+  const listed = typeof fromEnv === 'string' ? [] : fromEnv
   // The machine's own public addresses are refused too, so a family the variable lacks is never read. The variable stays required:
   // behind NAT the interfaces show no public address at all.
   const machine = machineAddresses(o.interfaces ?? (networkInterfaces as Interfaces))
@@ -167,7 +177,7 @@ export function serverWeb(o: {
   const search: SearchSource | undefined = llm ? (query) => createSearchSource({ llm, blocklist: blocklist() })(query) : undefined
   return {
     deps: { openWeb: { selfAddresses: addresses, pauses }, pageReader, ...(search ? { search } : {}) },
-    warnings: [...(search ? [] : [NO_MODEL_SEARCH]), ...familyLines],
+    warnings: [...(search ? [] : [NO_MODEL_SEARCH]), ...(noList ? [NO_LIST_RUN] : familyLines)],
     v5AtStart: true,
   }
 }

@@ -62,6 +62,12 @@ export interface FetcherOptions {
    * Never set where the real web is read: the server's fetcher is always pinned.
    */
   unpinnedForTests?: true
+  /**
+   * Told of every request on the open web just before it is made, after the blocklist, the address check and robots.txt let it
+   * through: its address and the IP address the connection is pinned to. It only watches (the fast-forward judges a run on the real
+   * web from it); what it returns or throws changes nothing.
+   */
+  onOpenRequest?: (url: string, address: string) => void
   now?: () => number
   sleep?: (ms: number) => Promise<void>
   /** Hosts an earlier tick paused, with the time each pause ends. */
@@ -391,6 +397,13 @@ export function createFetcher(options: FetcherOptions = {}): Fetcher {
       // Pinned to the checked address, always: any fetchImpl (a wrapper around real fetch too) is not used on the open web.
       // Only a fake or recorded web that says so (`unpinnedForTests`) gets its own fetch here, called after the check passed.
       const pinned = pin && options.unpinnedForTests !== true ? pinnedFetch(pin) : null
+      if (pin && options.onOpenRequest) {
+        try {
+          options.onOpenRequest(url, pin.address)
+        } catch {
+          // A watcher never stops a read.
+        }
+      }
       try {
         return await oneHop(url, host, accept, pinned ? pinned.fetch : fetchImpl)
       } catch (error) {

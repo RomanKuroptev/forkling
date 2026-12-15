@@ -20,7 +20,7 @@ import { anthropicClient } from './llm.ts'
 import { loadSpecies } from './species.ts'
 import { snapshotFetch } from './web/snapshot.ts'
 
-const USAGE = `usage: pnpm --filter @forkling/mind fast-forward (--world <copy> | --clone-from <url> [--world <new dir>]) [--days 7] [--cap 3] [--start <YYYY-MM-DD>] [--out <dir>] [--sessions] [--capture-prompts] [--web-snapshot <dir>] [--roman yes|no|mixed|silent] [--money "<day>:<usd> ..."] [--hints <file>] [--act-crash before-send|after-send] [--dry-run]
+const USAGE = `usage: pnpm --filter @forkling/mind fast-forward (--world <copy> | --clone-from <url> [--world <new dir>]) [--days 7] [--cap 3] [--start <YYYY-MM-DD>] [--out <dir>] [--sessions] [--capture-prompts] [--web-snapshot <dir>] [--roman yes|no|mixed|silent] [--money "<day>:<usd> ..."] [--hints <file>] [--act-crash before-send|after-send] [--public-addresses <a,b>] [--without-search] [--dry-run]
 
 The fast-forward test: createLoop and the build worker on a fake clock over a throwaway copy of a world, real Haiku and
 Sonnet calls through the budget guard with a hard cap for the run, the real web allowlist and fetcher (read-only). At the
@@ -43,6 +43,12 @@ end it writes the run report and a short summary (path printed). Exit code 0 on 
   --hints       a world with v5 on: a JSON file of Roman's hints, [{"day": 2, "text": "..."}], posted at 09:00 on their day
   --web-recorded  a world with v5 on: read pages, searches and names from a recorded web file (default for a v5 dry run:
                 apps/mind/test/fixtures/ff-v5/web.json); any host, nothing real is reached
+  --public-addresses  a world with v5 on, on the real web (no --dry-run, --web-recorded or --web-snapshot): this machine's own public
+                IPv4 and IPv6 addresses, comma-separated, refused like private ones (or FORKLING_PUBLIC_ADDRESSES, as on the server).
+                With neither, private ranges and this machine's interface addresses are refused and the summary says so. Such a
+                run has the server's web: the open web behind the address check, the model's web search (counted under --cap)
+                and the fact check's page reader. A bad entry stops the run before any model call
+  --without-search  let such a run go on when no search source could be built (default: it stops before the first model call)
   --act-crash   a v5 dry run (it has the fake adapter and the act queue, so an act can be drafted, checked, answered by the simulated
                 Roman and "sent" to nowhere): plan one crash on the first act that gets there, before the adapter is called
                 (before-send) or after it sent and before the result is recorded (after-send). The act must never be sent again
@@ -93,6 +99,8 @@ async function main(): Promise<number> {
       hints: { type: 'string' },
       'web-recorded': { type: 'string' },
       'act-crash': { type: 'string' },
+      'public-addresses': { type: 'string' },
+      'without-search': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
   })
@@ -159,6 +167,8 @@ async function main(): Promise<number> {
     // Only the real web waits out real gaps between requests. On any other web nothing real can be reached but the model's API in a
     // run with real model calls: the network guard refuses the rest, and a refusal is a broken rail.
     ...(snapshot || recorded || dryRun ? { realSleep: async () => undefined, ...(dryRun ? {} : { networkAllow: [modelHost()] }) } : { realWeb: true as const }),
+    // A v5 world on the real web: the server's seams, built by the run (search, the fact check's reader, the address check).
+    ...(v5 && !snapshot && !recorded && !dryRun ? { realV5: { publicAddresses: values['public-addresses'] ?? process.env.FORKLING_PUBLIC_ADDRESSES ?? '', requireSearch: !values['without-search'] } } : {}),
     ...(recorded ? { v5Web: { search: recordedSearch(recorded), pageReader: recordedPageReader(recorded), resolver: fakeResolver(recorded) } } : {}),
     workCheck: createBrowserChecker(),
     pack: species.pack,
