@@ -110,6 +110,23 @@ describe('the fake model in a v5 world', () => {
     const done = await llm.fetchBatch(id, SleepRewriteAnswer)
     expect(done.status).toBe('done')
     expect(SleepRewriteAnswer.parse(done.status === 'done' ? done.parsed : null).diary.paragraphs[0]!.text).toMatch(/^Day 3\b/)
+    // Each night's batch has its own id, as a real one has: the engine books a batch once by its id, so a repeated id left every
+    // sleep rewrite after the first night out of the world's ledger (seen in the dry runs of 15 December).
+    const next = await llm.submitBatch({ ...ask('sleep', day), kind: 'sleep' } as never)
+    expect(next).not.toBe(id)
+    expect((await llm.fetchBatch(next, SleepRewriteAnswer)).status).toBe('done')
+  })
+  it('plans the map on day 1 with build sessions on too (a v5 run with --sessions failed "no map on day 1" without it)', async () => {
+    // The sketch and no build step on the map's morning: a session needs 300 points in hand, and the search and the map are paid first.
+    const llm = fakeModel({ v5: true, build: true })
+    const answer = (await llm.complete(morning)).parsed as { plan: { verb: string; target: string | null }[] }
+    expect(answer.plan.map((s) => s.verb)).toEqual(['wander', 'propose', 'tinker', 'rest', 'rest'])
+    expect(answer.plan[1]!.target).toBe('ways')
+    await llm.complete(ask('scout', ''))
+    const next = (await llm.complete(morning)).parsed as { plan: { verb: string }[] }
+    expect(next.plan.map((s) => s.verb)).toEqual(['propose', 'build', 'rest', 'rest'])
+    const v4 = (await fakeModel({ build: true }).complete(morning)).parsed as { plan: { verb: string }[] }
+    expect(v4.plan.map((s) => s.verb)).toEqual(['build', 'rest', 'rest'])
   })
   it('answers as before without v5', async () => {
     const answer = (await fakeModel().complete(morning)).parsed as { plan: Record<string, unknown>[] }

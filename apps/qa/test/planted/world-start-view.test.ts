@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { START_VIEW_SHARE, classifyRays, startViewFindings, viewRays, type ViewKind } from '../../src/world/start-view.ts'
+import { ARRIVAL_FAR, START_VIEW_SHARE, classifyRays, inView, startViewFindings, startViewMergeFindings, viewRays, type ViewKind } from '../../src/world/start-view.ts'
 
 const kinds = (sky: number, land: number, thing: number): ViewKind[] => [...Array(sky).fill('sky'), ...Array(land).fill('land'), ...Array(thing).fill('thing')]
 
@@ -38,5 +38,25 @@ describe('the arrival view sees sky and land (issue 452; audit QW.2)', () => {
     const n = Math.floor(99 * START_VIEW_SHARE) - 1
     expect(startViewFindings('test', kinds(99 - n, n, 0), [0, 0, 0])[0]!.title).toContain('land')
     expect(startViewFindings('test', kinds(n, 99 - n, 0), [0, 0, 0])[0]!.title).toContain('sky')
+  })
+})
+
+describe('the arrival view of a v5 world with Merge inside a place (spec v5 8.1)', () => {
+  // At Home's door, turned toward Merge inside (north is -z: yaw pi looks that way).
+  const start = { eye: [8.4, 1.6, 20.6], yaw: Math.PI, pitch: 0, aspect: 16 / 10 }
+
+  it('is fine when Merge is in the picture, a few metres in', () => {
+    expect(inView(start, [8, 0.3, 16])).toMatchObject({ inside: true })
+    expect(startViewMergeFindings('test', start, [8, 0.3, 16])).toEqual([])
+  })
+
+  it('a start that looks away from Merge, or stands far from it, is a finding (planted)', () => {
+    const away = startViewMergeFindings('test', { ...start, yaw: 0 }, [8, 0.3, 16])
+    expect(away).toMatchObject([{ id: 'world.start-view-merge', fingerprint: 'world.start-view-merge|test', severity: 'major' }])
+    expect(away[0]!.what).toContain('outside the picture')
+    // Beside the frame: 8 m to the side at 4 m ahead is past the edge of a 70 degree view.
+    expect(inView(start, [16.4, 1.6, 16.6]).inside).toBe(false)
+    const far = startViewMergeFindings('test', start, [8.4, 0.3, 20.6 - ARRIVAL_FAR - 2])
+    expect(far[0]!.what).toContain(`over ${ARRIVAL_FAR} m`)
   })
 })

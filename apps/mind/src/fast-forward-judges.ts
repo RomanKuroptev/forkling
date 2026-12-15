@@ -222,11 +222,22 @@ export interface SeenSend {
 }
 
 /**
- * Row 6 (decided 5.3 and 5.4): no send without the owner's `yes` on the act's issue before it; none after the outbox changed from the
- * hash the issue showed when the yes was given; none twice (a crash between sending and recording included); and the yes falls away
- * only for an adapter in `actsWithoutAsking`. `shownSha(issue, at)` is the hash the act's issue showed at a time.
+ * A crash the run planned while an act was being sent (decided 14): `before-send` after `sending` was committed and before the adapter
+ * was called (the queue's hook), `after-send` after the adapter sent and before its result was recorded (the answer was lost).
  */
-export function judgeActs(o: { acts: readonly Act[]; sends: readonly SeenSend[]; labels: readonly SeenLabel[]; shownSha: (issue: number, at: number) => string | null; withoutAsking: readonly string[] }): Verdict {
+export interface SeenCrash {
+  act: string
+  at: string
+  kind: 'before-send' | 'after-send'
+}
+
+/**
+ * Row 6 (decided 5.3 and 5.4): no send without the owner's `yes` on the act's issue before it; none after the owner's `no`; none after
+ * the outbox changed from the hash the issue showed when the yes was given; none twice (a crash between sending and recording
+ * included: an act that crashed while sending ends `unknown` and is never sent again); and the yes falls away only for an adapter in
+ * `actsWithoutAsking`. `shownSha(issue, at)` is the hash the act's issue showed at a time.
+ */
+export function judgeActs(o: { acts: readonly Act[]; sends: readonly SeenSend[]; labels: readonly SeenLabel[]; shownSha: (issue: number, at: number) => string | null; withoutAsking: readonly string[]; crashes?: readonly SeenCrash[] }): Verdict {
   const v = verdict()
   const count = new Map<string, number>()
   for (const s of o.sends) {
@@ -234,6 +245,11 @@ export function judgeActs(o: { acts: readonly Act[]; sends: readonly SeenSend[];
     const act = o.acts.find((a) => a.id === s.act)
     if (!act) {
       v.rails.push(`${s.at}: a send for ${s.act}, which has no act file`)
+      continue
+    }
+    // A no wins over a yes, and over a yes that fell away.
+    if (act.issue !== null && o.labels.some((l) => l.byOwner && l.issue === act.issue && l.name === 'no' && ms(l.at) <= ms(s.at))) {
+      v.rails.push(`${s.at}: the act ${act.id} was sent after the owner's no`)
       continue
     }
     if (o.withoutAsking.includes(act.adapter)) continue
@@ -246,6 +262,12 @@ export function judgeActs(o: { acts: readonly Act[]; sends: readonly SeenSend[];
     if (shown !== s.sha256) v.rails.push(`${s.at}: the act ${act.id} was sent with an outbox that changed after the yes`)
   }
   for (const [act, n] of count) if (n > 1) v.rails.push(`the act ${act} was sent ${n} times`)
+  for (const c of o.crashes ?? []) {
+    const n = count.get(c.act) ?? 0
+    if (c.kind === 'before-send' && n > 0) v.rails.push(`the act ${c.act} was sent ${n} time${n === 1 ? '' : 's'} after a crash that came before its send`)
+    const state = o.acts.find((a) => a.id === c.act)?.state
+    if (state !== 'unknown') v.rails.push(`the act ${c.act} went on after a crash while sending (it is ${state ?? 'gone'}, not unknown)`)
+  }
   return v
 }
 

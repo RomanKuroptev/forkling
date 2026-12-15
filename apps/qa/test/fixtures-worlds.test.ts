@@ -6,7 +6,8 @@ import { Place, Project } from '@forkling/schema'
 import { describe, expect, it } from 'vitest'
 import { growDay30 } from '../src/fixtures/day30.ts'
 import { deriveBuilding, deriveNight } from '../src/fixtures/derive.ts'
-import { FIXTURES, fixtureDir, materialize, readQaJson, worldFileList } from '../src/fixtures/fixtures.ts'
+import { FIXTURES, fixtureDir, materialize, QaJson, readQaJson, worldFileList } from '../src/fixtures/fixtures.ts'
+import { sampleClock, sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
 import { worldSchemaIssues } from '../src/fixtures/schema.ts'
 import { trimWorld } from '../src/fixtures/trim.ts'
 
@@ -18,8 +19,8 @@ const write = (dir: string, rel: string, data: string | Buffer) => {
 
 // Copying day-7 a few times takes seconds on a busy machine.
 describe('the committed fixture worlds (audit spec 4)', { timeout: 60_000 }, () => {
-  it('are day-0, day-7, day-30, night and building, each with its clock in qa.json', () => {
-    expect([...FIXTURES]).toEqual(['day-0', 'day-7', 'day-30', 'night', 'building'])
+  it('are day-0, day-7, day-30, night, building and v5-day-20, each with its clock in qa.json', () => {
+    expect([...FIXTURES]).toEqual(['day-0', 'day-7', 'day-30', 'night', 'building', 'v5-day-20'])
     for (const name of FIXTURES) {
       const qa = readQaJson(name)
       expect(Number.isFinite(Date.parse(qa.now)), name).toBe(true)
@@ -60,6 +61,27 @@ describe('the committed fixture worlds (audit spec 4)', { timeout: 60_000 }, () 
     const b = materialize('day-7', join(temp('gb'), 'world'))
     expect(growDay30(a, { seed: 30, days: 5, start: '2026-11-26' })).toEqual(growDay30(b, { seed: 30, days: 5, start: '2026-11-26' }))
     for (const rel of worldFileList(a)) expect(readFileSync(join(b, rel), 'utf8'), rel).toBe(readFileSync(join(a, rel), 'utf8'))
+  })
+
+  it('v5-day-20 is lane S\'s v5 sample world of day 20, at its clock: dayOne, proposals, the map, a field note, powers and hints', () => {
+    const qa = readQaJson('v5-day-20')
+    expect(qa.world).toBe('v5/day-20/world')
+    expect(qa.now).toBe(sampleClock('day-20'))
+    // One copy of the world: the fixture's own folder holds only its qa.json.
+    expect(worldFileList(fixtureDir('v5-day-20'))).toEqual(['qa.json'])
+    const dir = materialize('v5-day-20', join(temp('v5'), 'world'))
+    const files = worldFileList(dir)
+    expect(files.filter((f) => f !== 'qa.json')).toEqual(worldFileList(sampleWorldDir('day-20')))
+    expect(JSON.parse(readFileSync(join(dir, 'forkling.json'), 'utf8'))).toMatchObject({ name: 'Merge', dayOne: '2026-12-10' })
+    for (const f of ['quest/ways.json', 'mind/powers.json', 'mind/hints.json', 'mind/config.json', 'brain/credits.json', 'proposals/pocket-jam-entry.md', 'proposals/pocket-jam-entry.check.json', 'fieldnotes/jams-say-yes.md']) expect(files, f).toContain(f)
+    // The v5 files are walked by the schema check: a broken one in this world is an issue.
+    writeFileSync(join(dir, 'quest/ways.json'), '{"ways": "many"}')
+    expect(worldSchemaIssues(dir).some((i) => i.startsWith('quest/ways.json: '))).toBe(true)
+  })
+
+  it('a qa.json may name only a v5 sample world as its world', () => {
+    expect(QaJson.safeParse({ now: '2026-12-29T14:00:00+01:00', world: 'v5/day-7/world' }).success).toBe(true)
+    for (const world of ['../../apps', 'v5/day-7/world/../../..', 'worlds/day-7', '/etc']) expect(QaJson.safeParse({ now: '2026-12-29T14:00:00+01:00', world }).success, world).toBe(false)
   })
 
   it('night and building are day-7 with a few files changed', () => {
