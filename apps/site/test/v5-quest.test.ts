@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { BudgetLedger, Hints, Powers, Project, QuestSummary, WaysMap, withPolicy, type Credit } from '@forkling/schema'
 import { SAMPLE_WORLDS, sampleNow } from '../../../test/fixtures/v5/samples.ts'
@@ -16,6 +17,7 @@ import {
   noProposalLine,
   noWaysLine,
   POWERS_UNKNOWN_LINE,
+  TEST_ADAPTER_ID,
   WAYS_UNREADABLE_LINE,
 } from '../src/quest.ts'
 import { usd } from '../src/stamps.ts'
@@ -83,16 +85,29 @@ describe('/quest/ on day 20', () => {
     expect(t).toContain('<a class="btn go" href="../projects/pocket-toy/">&#9654; PLAY POCKET TOY</a>')
     expect(t).toContain('>OPEN PUZZLE SHEET</a>')
   })
-  it('the proposals, each with its stamp, and the way to all of them', () => {
+  it('the proposals that are not on trial, each with its stamp, and the way to all of them', () => {
     const p = windowOf(html, 'proposals')
-    expect(p.match(/<li><span class="stamp/g)).toHaveLength(5)
+    // The two on trial stand in the trials window above, and are not listed a second time.
+    expect(p.match(/<li><span class="stamp/g)).toHaveLength(3)
+    expect(p).not.toContain('proposals/tiny-prints/')
+    expect(p).not.toContain('proposals/pocket-jam-entry/')
+    expect(windowOf(html, 'trials')).toContain('<a href="../proposals/tiny-prints/">Sell tiny printable puzzles</a>')
     expect(p).toContain('<span class="stamp s-back">SENT BACK</span><span class="q-ptitle"><a href="../proposals/pattern-mugs/">Patterns on mugs</a></span><small class="quiet">Day 19. Checked once.</small>')
     expect(p).toContain('<a href="../proposals/">All 5 proposals, each with its facts and their marks</a>')
   })
-  it('the powers: the adapter, its state, when it was granted and for which proposal', () => {
-    const p = windowOf(html, 'powers')
-    expect(p).toContain('<li><span class="stamp s-trial">ON TRIAL</span><span class="q-ptitle">the “fake” adapter</span><small class="quiet">Granted 17 Dec, day 8, for “<a href="../proposals/tiny-prints/">Sell tiny printable puzzles</a>”.</small></li>')
-    expect(p).toContain('A power is one way to act outside its own site. Roman grants it, for one proposal.')
+  it('no proposals window when every proposal is on trial: the trials window has them', () => {
+    const world = copyOfSample('day-20')
+    for (const id of ['ads-on-my-site', 'pattern-mugs', 'puzzle-letter']) for (const f of [`${id}.md`, `${id}.check.json`]) rmSync(join(world, 'proposals', f), { force: true })
+    const page20 = page(renderAt(world, 'day-20'), 'quest/index.html')
+    expect(windowOf(page20, 'proposals')).toBe('')
+    expect(windowOf(page20, 'trials')).toContain('proposals/pocket-jam-entry/')
+    expect(page20).not.toContain(noProposalLine('Merge'))
+  })
+  it('the sample’s one power is the engine’s test adapter (the mind’s own tests need it there): it is not shown, and the page says there is none', () => {
+    expect(Powers.parse(readJsonFile(copyOfSample('day-20'), 'mind/powers.json')).map((p) => p.adapter)).toEqual([TEST_ADAPTER_ID])
+    expect(windowOf(html, 'powers')).toBe('')
+    expect(windowOf(html, 'not-yet')).toContain(`<p>${noPowersLine('Merge')}</p>`)
+    expect(html).not.toContain('fake')
   })
   it('is short: the map and the hints are one line and a link each (change 4)', () => {
     expect(windowOf(html, 'ways')).toContain('<p>Merge has looked at 4 ways to earn: 2 it wants to propose, 1 not now, 1 no.</p><p class="quiet"><a href="ways/">The map of ways</a></p>')
@@ -100,10 +115,15 @@ describe('/quest/ on day 20', () => {
     expect(windowOf(html, 'rent')).toContain('<a href="ledger/">The whole ledger</a>')
     expect(html).not.toContain('q-way')
     expect(html).not.toContain('Have you looked at ads')
-    expect(html).not.toContain('id="not-yet"')
+    // The one thing the sample does not have is a power a visitor may see: the window of what is not here yet holds that line and no other.
+    expect(windowOf(html, 'not-yet').match(/<p>/g)).toHaveLength(1)
     for (const f of ['quest/ways/index.html', 'quest/hints/index.html', 'quest/ledger/index.html']) expect(existsSync(join(out, f)), f).toBe(true)
   })
   it('the windows stand in the order of decided 10.8', () => {
+    const world = copyOfSample('day-20')
+    put(world, 'mind/powers.json', Powers.parse([{ adapter: 'file-upload', proposal: 'tiny-prints', grantedAt: '2026-12-17T09:00:00+01:00', state: 'trial' }]))
+    const html = page(renderAt(world, 'day-20'), 'quest/index.html')
+    expect(html).not.toContain('id="not-yet"')
     const at = ['rent', 'trials', 'proposals', 'ways', 'powers', 'hints'].map((id) => html.indexOf(`id="${id}"`))
     expect(at.every((n) => n > 0)).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
@@ -145,6 +165,7 @@ describe('/quest/ when there is little', () => {
   it('the owner’s name and the forkling’s are the world’s', () => {
     const world = copyOfSample('day-20')
     put(world, 'forkling.json', { ...readJsonFile(world, 'forkling.json'), name: 'Patch', ownerName: 'Anna' })
+    put(world, 'mind/powers.json', Powers.parse([{ adapter: 'file-upload', proposal: 'tiny-prints', grantedAt: '2026-12-17T09:00:00+01:00', state: 'trial' }]))
     const out = renderAt(world, 'day-20')
     const html = page(out, 'quest/index.html')
     expect(html).toContain('Anna has sent 2 hints. Patch has answered 2.')
@@ -364,12 +385,32 @@ describe('/quest/ledger/', () => {
 })
 
 describe('the powers file in the engine’s own shape', () => {
-  it('kept and taken back', () => {
+  const power = (adapter: string, proposal: string, state: 'trial' | 'kept' | 'revoked', grantedAt: string) => ({ adapter, proposal, grantedAt, state })
+  it('on trial, kept and taken back: the adapter, its state, when it was granted and for which proposal', () => {
     const world = copyOfSample('day-20')
-    put(world, 'mind/powers.json', Powers.parse([{ adapter: 'jam-upload', proposal: 'pocket-jam-entry', grantedAt: '2026-12-12T09:00:00+01:00', state: 'kept' }, { adapter: 'old-one', proposal: 'gone-proposal', grantedAt: '2026-12-11T09:00:00+01:00', state: 'revoked' }]))
+    put(world, 'mind/powers.json', Powers.parse([power('file-upload', 'tiny-prints', 'trial', '2026-12-17T09:00:00+01:00'), power('jam-upload', 'pocket-jam-entry', 'kept', '2026-12-12T09:00:00+01:00'), power('old-one', 'gone-proposal', 'revoked', '2026-12-11T09:00:00+01:00')]))
     const p = windowOf(page(renderAt(world, 'day-20'), 'quest/index.html'), 'powers')
+    expect(p).toContain('<li><span class="stamp s-trial">ON TRIAL</span><span class="q-ptitle">the “file-upload” adapter</span><small class="quiet">Granted 17 Dec, day 8, for “<a href="../proposals/tiny-prints/">Sell tiny printable puzzles</a>”.</small></li>')
+    expect(p).toContain('A power is one way to act outside its own site. Roman grants it, for one proposal.')
     expect(p).toContain('<span class="stamp s-kept">KEPT</span><span class="q-ptitle">the “jam-upload” adapter</span>')
     expect(p).toContain('<span class="stamp s-dropped">TAKEN BACK</span><span class="q-ptitle">the “old-one” adapter</span><small class="quiet">Granted 11 Dec, day 2, for gone-proposal.</small>')
+  })
+  it('the test adapter is never shown as a power', () => {
+    const world = copyOfSample('day-20')
+    put(world, 'mind/powers.json', Powers.parse([power(TEST_ADAPTER_ID, 'tiny-prints', 'trial', '2026-12-17T09:00:00+01:00'), power('jam-upload', 'pocket-jam-entry', 'kept', '2026-12-12T09:00:00+01:00')]))
+    const p = windowOf(page(renderAt(world, 'day-20'), 'quest/index.html'), 'powers')
+    expect(p.match(/<li>/g)).toHaveLength(1)
+    expect(p).toContain('the “jam-upload” adapter')
+    expect(p).not.toContain(TEST_ADAPTER_ID)
+    // Only the test adapter: there is no power to show, and the page says so.
+    put(world, 'mind/powers.json', Powers.parse([power(TEST_ADAPTER_ID, 'tiny-prints', 'trial', '2026-12-17T09:00:00+01:00')]))
+    const html = page(renderAt(world, 'day-20'), 'quest/index.html')
+    expect(windowOf(html, 'powers')).toBe('')
+    expect(windowOf(html, 'not-yet')).toContain(`<p>${noPowersLine('Merge')}</p>`)
+  })
+  it('the test adapter’s id is the engine’s own (apps/mind/src/acts/fake-adapter.ts)', () => {
+    const src = readFileSync(fileURLToPath(new URL('../../mind/src/acts/fake-adapter.ts', import.meta.url)), 'utf8')
+    expect(src.match(/^\s+id: '([^']+)',$/m)?.[1]).toBe(TEST_ADAPTER_ID)
   })
 })
 

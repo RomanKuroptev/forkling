@@ -44,6 +44,12 @@ export const noProposalLine = (name: string): string => `${name} has not written
 export const noWaysLine = (name: string): string => `${name} has not written its map of ways yet.`
 export const WAYS_UNREADABLE_LINE = 'The map of ways is there and does not read, so nothing of it is shown.'
 export const noPowersLine = (name: string): string => `No powers yet. ${name} can read and search, and nothing more.`
+/**
+ * The engine's test adapter (`apps/mind/src/acts/fake-adapter.ts`: it proves the frame and sends nothing anywhere). It is never a power
+ * on a built site. The engine has no mark for a test adapter yet, so the site holds its id, and a test reads the engine's file and
+ * fails if the two drift.
+ */
+export const TEST_ADAPTER_ID = 'fake'
 export const POWERS_UNKNOWN_LINE = 'What powers it has is not known: the powers file is missing or does not read.'
 export const noHintLine = (owner: string): string => `${owner} has not sent a hint.`
 export const HINTS_MISSING_LINE = 'Whether there are hints is not known: the hints file is missing.'
@@ -118,16 +124,20 @@ export function questBody(i: QuestPagesInput): string {
 
   let proposals = ''
   const unread = quest.unreadable.length
-  if (quest.proposals.length === 0 && unread === 0) notYet.push(noProposalLine(name))
-  else {
-    const rows = proposalRows(quest.proposals, { owner, timezone: i.timezone, dayOne: i.dayOne, to: (id) => `../proposals/${id}/` })
+  // A proposal on trial stands in the trials window above, and is not listed a second time here.
+  const onTrial = new Set(q.trials.map((t) => t.id))
+  const notOnTrial = quest.proposals.filter((p) => !onTrial.has(p.proposal.id))
+  const all = quest.proposals.length
+  if (all === 0 && unread === 0) notYet.push(noProposalLine(name))
+  else if (notOnTrial.length > 0 || unread > 0) {
+    const rows = proposalRows(notOnTrial, { owner, timezone: i.timezone, dayOne: i.dayOne, to: (id) => `../proposals/${id}/` })
     proposals = win(
       'proposals',
       'proposals',
       [
         rows.length > 0 ? `<ul class="q-props q-all">${rows.join('')}</ul>` : '',
         unread > 0 ? `<p class="quiet">${unread === 1 ? 'One proposal file does not read and is not shown.' : `${unread} proposal files do not read and are not shown.`}</p>` : '',
-        `<p class="quiet"><a href="../proposals/">${rows.length === 1 ? 'The proposal' : `All ${rows.length} proposals`}, each with its facts and their marks</a></p>`,
+        all > 0 ? `<p class="quiet"><a href="../proposals/">${all === 1 ? 'The proposal' : `All ${all} proposals`}, each with its facts and their marks</a></p>` : '',
       ]
         .filter(Boolean)
         .join('\n'),
@@ -152,9 +162,9 @@ export function questBody(i: QuestPagesInput): string {
 
   let powers = ''
   if (quest.powers.state !== 'ok') notYet.push(POWERS_UNKNOWN_LINE)
-  else if (quest.powers.data.length === 0) notYet.push(noPowersLine(name))
+  else if (quest.powers.data.every((p) => p.adapter === TEST_ADAPTER_ID)) notYet.push(noPowersLine(name))
   else {
-    const rows = quest.powers.data.map((p) => {
+    const rows = quest.powers.data.filter((p) => p.adapter !== TEST_ADAPTER_ID).map((p) => {
       const [cls, label] = POWER_STAMP[p.state]
       const title = titleOf(p.proposal)
       const href = proposalHref(p.proposal)
