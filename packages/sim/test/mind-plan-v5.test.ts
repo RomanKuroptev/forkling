@@ -108,7 +108,7 @@ describe('the propose verb (spec v5 3.2, decided 3.3)', () => {
   })
 })
 
-describe('ending a trial early costs nothing (decided 17.45)', () => {
+describe('ending a trial early costs nothing (decided 17.47)', () => {
   it('a propose step on a running trial is free, whatever the price of a proposal', () => {
     expect(stepCost({ verb: 'propose', endsTrial: true })).toBe(0)
     expect(stepCost({ verb: 'propose', endsTrial: true }, { ...PRICES, propose: 200 })).toBe(0)

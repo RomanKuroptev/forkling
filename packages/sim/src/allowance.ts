@@ -69,7 +69,7 @@ export interface PricedStep {
   map?: boolean
   /**
    * Only a propose: its target is one of Merge's proposals on trial, so the step ends the trial (decided 3.2.10). It makes no paid
-   * call and uses no daily slot, and it costs nothing (decided 17.45): a Merge short of points must be able to leave a failing trial.
+   * call and uses no daily slot, and it costs nothing (decided 17.47): a Merge short of points must be able to leave a failing trial.
    */
   endsTrial?: boolean
 }

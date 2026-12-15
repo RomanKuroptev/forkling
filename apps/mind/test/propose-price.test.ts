@@ -66,7 +66,7 @@ describe('a propose step takes the price it was told', () => {
     expect(started({ verb: 'propose', targetId: 'ways' }, { ...stored, propose: 120 })).toBe(50)
     expect(started({ verb: 'propose', targetId: 'Sell small prints' }, { ...stored, propose: 120, proposeMap: 46 })).toBe(120)
   })
-  it('nothing for ending a trial early, by id or by title (decided 17.45); a proposal that is not on trial costs its price', () => {
+  it('nothing for ending a trial early, by id or by title (decided 17.47); a proposal that is not on trial costs its price', () => {
     const trial = (state: string) => [{ id: 'small-prints', title: 'Sell small prints', state }]
     for (const state of ['trial', 'review', 'kept']) {
       expect(started({ verb: 'propose', targetId: 'small-prints' }, undefined, trial(state)), state).toBe(0)

@@ -33,4 +33,4 @@
 - Roman in Claude Code, 2026-12-15: "you dont have to ask for my approval on these things every time. i trust your judgement".
 - Roman in Claude Code, 2026-12-15, on #599's prompt lines: "I approve the reader lines".
 - The readiness audit of 15 December (the trial-end price, the start points and the missing seed sentence were its findings).
-- The rules: [`docs/spec/v5/decided.md`](../spec/v5/decided.md) section 17, items 43 and 45 to 49.
+- The rules: [`docs/spec/v5/decided.md`](../spec/v5/decided.md) section 17, items 43 and 47 to 51.

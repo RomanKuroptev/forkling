@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { isRunningTrial, localDateIn, PROPOSAL_LIMITS, type AdapterId, type Power, type Powers, type Proposal } from '@forkling/schema'
 import { writePowers } from '../tick/write.ts'
 import { readPowers, readProposalsChecked } from '../world.ts'
-import { v5OnIn } from './adapter.ts'
+import { testAdapterIds, v5OnIn, type Adapter } from './adapter.ts'
 
 /**
  * Powers (decided 5.5). `mind/powers.json` is derived from the proposal files, which lane B's queue writes from Roman's labels. A power is
@@ -11,13 +11,14 @@ import { v5OnIn } from './adapter.ts'
  * never grant anything, so a need added after the yes is never granted. A trial in trial or review holds its powers as `trial`, `kept` as
  * `kept`; `dropped`, `ended`, `no`, a proposal that is gone, or an adapter no longer in `granted` revokes. A power is one adapter for one
  * proposal, so revoking one trial's power leaves the same adapter granted while another running trial holds it. A revoked power never
- * comes back on its own: that would take a new proposal and a new yes.
+ * comes back on its own: that would take a new proposal and a new yes. A power granted through a test adapter (`testAdapters`, from the
+ * adapters' own mark) is written with `test: true`; a power already in the file is never given the mark or loses it.
  */
 export function syncPowers(
   proposals: readonly Pick<Proposal, 'id' | 'state' | 'granted' | 'trial'>[],
   powers: Powers,
   nowIso: string,
-  o: { unreadable?: readonly string[]; today?: string } = {},
+  o: { unreadable?: readonly string[]; today?: string; testAdapters?: readonly string[] } = {},
 ): Powers {
   const today = o.today ?? nowIso.slice(0, 10)
   // A trial whose dates reach further than one trial from today cannot be trusted (the schema bounds them from its start, but not its
@@ -42,7 +43,7 @@ export function syncPowers(
     if (!isRunningTrial(p.state) || pastBackstop(p, today)) continue
     for (const adapter of p.granted ?? []) {
       if (next.some((x) => x.adapter === adapter && x.proposal === p.id)) continue
-      next.push({ adapter, proposal: p.id, grantedAt: nowIso, state: p.state === 'kept' ? 'kept' : 'trial', approvalsInARow: 0 })
+      next.push({ adapter, proposal: p.id, grantedAt: nowIso, state: p.state === 'kept' ? 'kept' : 'trial', approvalsInARow: 0, ...(o.testAdapters?.includes(adapter) ? { test: true as const } : {}) })
     }
   }
   return next
@@ -118,14 +119,17 @@ export const isGrantedFor = (powers: Powers, adapter: AdapterId, proposal: strin
 /** The granted adapters, each once, sorted. */
 export const grantedAdapters = (powers: Powers): AdapterId[] => [...new Set(powers.filter((p) => p.state !== 'revoked').map((p) => p.adapter))].sort()
 
-/** The intake step: reads the proposals and `mind/powers.json`, writes the powers when they changed. Returns whether the file changed. */
-export function syncPowersStep(dir: string, nowIso: string): boolean {
+/**
+ * The intake step: reads the proposals and `mind/powers.json`, writes the powers when they changed. Returns whether the file changed.
+ * `adapters` are the engine's (the queue's), read only for which of them are test adapters.
+ */
+export function syncPowersStep(dir: string, nowIso: string, adapters: Readonly<Record<string, Pick<Adapter, 'test'>>> = {}): boolean {
   if (!v5OnIn(dir)) return false
   const { proposals, unreadable, blind } = readProposalsChecked(dir)
   const today = todayIn(dir, nowIso)
   // Fail closed: when the proposals cannot all be opened, or today cannot be known, no power is granted and none changes.
   if (blind || today === null) return false
   const before = readPowers(dir)
-  const after = syncPowers(proposals, before, nowIso, { unreadable, today })
+  const after = syncPowers(proposals, before, nowIso, { unreadable, today, testAdapters: testAdapterIds(adapters) })
   return JSON.stringify(before) === JSON.stringify(after) ? false : writePowers(dir, after)
 }

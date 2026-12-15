@@ -16,6 +16,7 @@ export function fakeAdapter(o: { failWith?: string; refuseWith?: string; at?: ()
   const sent: FakeAdapter['sent'] = []
   return {
     id: 'fake',
+    test: true,
     describe: 'Sends an act to a pretend place that only the tests can see.',
     limits: { maxTargets: 10, maxFiles: 20, maxBytes: 5_000_000, perDay: 5 },
     keyEnv: null,

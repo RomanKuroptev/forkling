@@ -29,6 +29,7 @@ import { createLoop } from './tick/loop.ts'
 import { createVisitCounter } from './visits.ts'
 import { cloneRunner, ensureWorld } from './world-dir.ts'
 import { readTools } from './world.ts'
+import { liveAdapters } from './acts/adapter.ts'
 import { recoverActs } from './acts/queue.ts'
 import { v5OnIn } from './acts/adapter.ts'
 import { actQueueCommit, type ActQueueSeam } from './acts/step.ts'
@@ -71,7 +72,10 @@ async function main(): Promise<void> {
   const dir = resolve(env.INIT_CWD ?? process.cwd(), worldArg)
   console.log(`world: ${await ensureWorld(dir, values.repo ?? env.FORKLING_REPO_URL, cloneRunner)} (${dir})`)
   // The rail of spec v4 8: a tool of class act in mind/tools.json stops the engine here, in plain words, before anything runs.
-  readTools(dir)
+  // The server's adapters (spec v5 4.3): none in this build. A real one is listed here when a proposal that needs it has Roman's yes.
+  // `liveAdapters` is the only way in, and it refuses a test adapter, so the fake can never run in a live server (decided 5.9).
+  const adapters = liveAdapters([])
+  readTools(dir, { adapters })
 
   const speciesId = (JSON.parse(readFileSync(join(dir, 'forkling.json'), 'utf8')) as { species?: string }).species ?? 'cat'
   const species = loadSpecies(speciesId)
@@ -141,6 +145,7 @@ async function main(): Promise<void> {
       visits,
       ...(issues ? { issues } : {}),
       ...(actQueue ? { actQueue } : {}),
+      ...(Object.keys(adapters).length > 0 ? { adapters } : {}),
       engine: env.FORKLING_REF ?? 'dev',
     },
   })
