@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -85,6 +85,21 @@ describe('judging a v5 run', () => {
     // The sample world was not made by this run: its map is older than the run's day 1, its credits came from ledger comments
     // this fake issue client never saw, and it has no logbook entry for 27 December.
     expect(rules.filter((x) => !x.ok).map((x) => x.rule.slice(0, 15))).toEqual(['the map on day ', "every owner's l", 'a logbook entry'])
+  })
+
+  it('marks the first row not judged, not broken, when the run stopped at its cap before day 3 ended with a map and no sent proposal', () => {
+    const run = (stoppedAtCap: { at: string; afterDays: number } | null) => {
+      const dir = copyOf()
+      for (const f of readdirSync(join(dir, 'proposals'))) rmSync(join(dir, 'proposals', f))
+      const rec = createV5Recorder(dir, () => START)
+      rec.sample()
+      // The map was written on the run's day 1.
+      rec.records.mapRevisions.add(new Date(START + 10 * 3_600_000).toISOString())
+      const issues = fakeIssues({ clock: () => END, timezone: TZ, startMs: START, roman: 'yes', seed: 1 })
+      return judgeV5Run({ dir, timezone: TZ, days, endMs: END, records: rec.records, issues, sends: null, web: null, sessions: false, stoppedAtCap })[0]!
+    }
+    expect(run({ at: new Date(END - 6 * 3_600_000).toISOString(), afterDays: 2.75 })).toEqual({ rule: 'the map on day 1, and a checked proposal put to Roman by day 3', ok: true, pending: true, notes: ['the run stopped at its cap after 2.8 days'] })
+    expect(run(null)).toMatchObject({ ok: false, notes: ['no checked proposal was put to Roman by day 3 (2026-12-29)'] })
   })
 
   it('fails the stranger row when a stranger\'s ledger comment became a credit', async () => {

@@ -250,6 +250,19 @@ describe('a proposal sent with things the second reader said it leaves out (Roma
     expect(sentLeftOutBlock(at(p, 0))!.note).toMatch(/with 1 thing the second reader said/)
   })
 
+  it('carries what the second reader said about Roman\'s part as the last line, counted as one thing (decided 17.43)', () => {
+    const p = waiting()
+    writeCheck(p, passed({ romanPartMissing: 'Who reports\nthe income for tax.' }))
+    const both = sentLeftOutBlock(at(p, 1000))!
+    expect(both.lines).toEqual(['one-idea | The page says a part is taken off each time.', 'one-idea | The page asks for a check of who he is.', "one-idea | about Roman's part: Who reports the income for tax."])
+    expect(both.note).toMatch(/with 3 things the second reader said it leaves out/)
+    expect(both.note).not.toMatch(/income|tax/)
+    writeCheck(p, passed({ omissions: [], romanPartMissing: 'Who reports the income for tax.' }))
+    const only = sentLeftOutBlock(at(p, 1000))!
+    expect(only.lines).toEqual(["one-idea | about Roman's part: Who reports the income for tax."])
+    expect(only.note).toMatch(/with 1 thing the second reader said it leaves out/)
+  })
+
   it('is said to decide and morning for a day after the sending, and only while the proposal waits with that text', () => {
     const p = waiting()
     writeCheck(p, passed())

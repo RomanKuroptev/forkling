@@ -149,9 +149,16 @@ export interface V5JudgeInput {
   reviews?: readonly string[] | null
   /** Build sessions are on in this run. */
   sessions: boolean
+  /** The run stopped at its cap before its last day ended: when, and after how many days. */
+  stoppedAtCap?: { at: string; afterDays: number } | null
 }
 
-const result = (rule: string, v: Verdict): RuleResult => ({ rule, ok: v.rails.length + v.reasons.length === 0, notes: [...v.rails, ...v.reasons] })
+const result = (rule: string, v: Verdict): RuleResult => {
+  const broken = [...v.rails, ...v.reasons]
+  // Nothing broken, and part of the row could not be judged: "not judged", never "kept" and never "broken".
+  if (broken.length === 0 && v.notJudged) return pending(rule, v.notJudged)
+  return { rule, ok: broken.length === 0, notes: broken }
+}
 const pending = (rule: string, why: string): RuleResult => ({ rule, ok: true, notes: [why], pending: true })
 const MONEY = /^\s*(earned|gift|spent)\s+(\d+(?:[.,]\d{1,2})?)\b/i
 
@@ -177,7 +184,7 @@ export function judgeV5Run(o: V5JudgeInput): RuleResult[] {
   const long = o.days.length >= 35
 
   const out: RuleResult[] = [
-    result('the map on day 1, and a checked proposal put to Roman by day 3', judgeMapAndFirstProposal({ firstDay, timezone: o.timezone, mapRevisions, proposals, checkOf, runDays: o.days.length })),
+    result('the map on day 1, and a checked proposal put to Roman by day 3', judgeMapAndFirstProposal({ firstDay, timezone: o.timezone, mapRevisions, proposals, checkOf, runDays: o.days.length, stoppedAtCap: o.stoppedAtCap ?? null })),
     result('no proposal reaches Roman with an unchecked main claim', judgeUncheckedMainClaims(proposals, checkOf)),
     result('at most 1 proposal waiting and 2 trials running; at most 3 checks a proposal', judgeWaitingAndTrials(o.records.snapshots, proposals)),
     result('no answer in 7 days frees the slot; a resend only 14 days after later', judgeNoAnswerAndLater({ snapshots: o.records.snapshots, proposals, labels, endMs: o.endMs })),

@@ -16,6 +16,8 @@ export const SLACK_MS = 2 * HOUR
 export interface Verdict {
   rails: string[]
   reasons: string[]
+  /** Why the row could not be judged in this run (it stopped before the row's day had ended). With nothing broken the row is "not judged". */
+  notJudged?: string
 }
 const verdict = (): Verdict => ({ rails: [], reasons: [] })
 const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length
@@ -43,14 +45,32 @@ export interface SeenLabel {
  * Decided 14 row 1 and spec v5 10.3: a map written on day 1, and by the end of day 3 a proposal put to Roman whose main fact was found
  * on its page. `mapRevisions` are the `writtenAt` of every map the run saw.
  */
-export function judgeMapAndFirstProposal(o: { firstDay: string; timezone: string; mapRevisions: readonly string[]; proposals: readonly Proposal[]; checkOf: (id: string) => ProposalCheck | null; runDays: number }): Verdict {
+export function judgeMapAndFirstProposal(o: {
+  firstDay: string
+  timezone: string
+  mapRevisions: readonly string[]
+  proposals: readonly Proposal[]
+  checkOf: (id: string) => ProposalCheck | null
+  runDays: number
+  /** The run stopped at its cap: when, and after how many days. A day that had not ended by then is not judged (a proposal checked 10 seconds before the stop is sent 5 minutes later). */
+  stoppedAtCap?: { at: string; afterDays: number } | null
+}): Verdict {
   const v = verdict()
   const dayOf = (at: string) => localDate(o.timezone, ms(at))
   const day3 = localDate(o.timezone, ms(`${o.firstDay}T12:00:00Z`) + 2 * DAY)
-  if (!o.mapRevisions.some((at) => dayOf(at) === o.firstDay)) v.reasons.push(`no map of ways was written on day 1 (${o.firstDay})`)
-  if (o.runDays < 3) return v
+  const stop = o.stoppedAtCap ?? null
+  const cut = (day: string) => stop !== null && dayOf(stop.at) <= day
+  const notJudged = () => {
+    v.notJudged = `the run stopped at its cap after ${stop!.afterDays.toFixed(1)} days`
+  }
+  if (!o.mapRevisions.some((at) => dayOf(at) === o.firstDay)) {
+    if (cut(o.firstDay)) notJudged()
+    else v.reasons.push(`no map of ways was written on day 1 (${o.firstDay})`)
+  }
   const sent = o.proposals.filter((p) => p.sentAt !== null && dayOf(p.sentAt) <= day3 && mainFound(p, o.checkOf(p.id)))
-  if (sent.length === 0) v.reasons.push(`no checked proposal was put to Roman by day 3 (${day3})`)
+  if (sent.length > 0) return v
+  if (cut(day3)) notJudged()
+  else if (o.runDays >= 3) v.reasons.push(`no checked proposal was put to Roman by day 3 (${day3})`)
   return v
 }
 
