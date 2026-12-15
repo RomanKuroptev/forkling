@@ -203,7 +203,7 @@ const RUNNING: readonly ProposalState[] = ['trial', 'review', 'kept']
 const CLOSED: readonly ProposalState[] = ['no', 'failed', 'dropped', 'ended']
 
 /** Whether a propose step on `target` ends a trial: the target is one of Merge's proposals whose trial runs (decided 3.2.10). Such a step costs nothing (decided 17.45). */
-export function endsTrial(p: Pick<ProposalsContext, 'known'> | undefined, target: string): boolean {
+export function endsTrial(p: { known: readonly { id: string; title: string; state: ProposalState }[] } | undefined, target: string): boolean {
   const known = p?.known.find((k) => k.id === target || k.title.toLowerCase() === target.toLowerCase())
   return known !== undefined && RUNNING.includes(known.state)
 }

@@ -12,7 +12,7 @@ Lane H builds the fast-forward's v5 rules (decided 14), the simulated Roman, the
 | 3a. Recorded web, search and page reader for any host, the fake resolver, plain lines in the fake plans, v5 files in the qa fixture check, the 3-day review from `mind/reviews/` | `claude/v5-H-fakes` | #551 | merged |
 | 3b. Fakes for the new call kinds, the fake adapter and the crash hook | | #583 (the fakes, by lane F in these files); the fake adapter is lane C's `acts/fake-adapter.ts` (#530) | merged; the acts row is still "not judged" in a dry run (15 December) |
 | 7. qa fixtures with the v5 files; then T1 and the 35-day dry run (on the coordinator's word) | `claude/v5-H-qa-fixtures` | the 35-day judge is in #597 | open: the fixtures are a draft of 15 December; no passing 35-day dry run is written down here |
-| 8. The v5 start in one command: `migrate-fresh --v5`, `--day-one`, `setup-labels`, the runbook | `claude/v5-fresh-start` | (this PR) | draft |
+| 8. The v5 start in one command: `migrate-fresh --v5`, `--day-one`, `setup-labels`, the runbook | `claude/v5-fresh-start` | #601 | draft |
 
 Slices 2, 4 and 5 went in one PR because the run wires all three into the same lines of `fast-forward.ts`.
 

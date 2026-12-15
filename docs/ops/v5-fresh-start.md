@@ -235,7 +235,14 @@ Not changed by any of this: `brain/budget.json` (the month's spend and the $15 c
    ```
 
    Expect `up: true`, `sandbox: ok`, a `quest` block under `spend`, and none of these warnings: "the open web is off: …", "push failing", "budget journal …".
-3. Rebuild the site, a fresh run (not "Re-run jobs"):
+3. The two pinned issues. Within about 10 minutes of the start the server opens the ledger and the hints issue (it does this asleep too):
+
+   ```bash
+   gh issue list --repo RomanKuroptev/merge --state open
+   ```
+
+   If neither is there, look for a 403 in `journalctl -u forkling-mind --since "15 min ago" | grep -i issue`: that is the token's Issues right (step 2).
+4. Rebuild the site, a fresh run (not "Re-run jobs"):
 
    ```bash
    gh workflow run pages.yml --repo RomanKuroptev/merge
@@ -243,13 +250,13 @@ Not changed by any of this: `brain/budget.json` (the month's spend and the $15 c
    ```
 
    When it is green, open https://romankuroptev.github.io/merge/ : the v5 front page, day 1 from `<day one>` on.
-4. Write what was done in `STATUS.md`, `CHANGELOG.md` (if anything changed) and `docs/spec/v4/lanes/server-log.md`, with the commit ids.
+5. Write what was done in `STATUS.md`, `CHANGELOG.md` (if anything changed) and `docs/spec/v4/lanes/server-log.md`, with the commit ids.
 
 ## 10. The first morning (Roman, with Claude)
 
-Merge wakes between about 06:00 and 08:00.
+Merge wakes at about 07:00 Stockholm time (later at a weekend).
 
-- **Roman:** open https://github.com/RomanKuroptev/merge/issues . Two new issues should be there within about 10 minutes of waking: **"Merge's ledger"** (label `ledger`) and **"Hints for Merge"** (label `hints`). On each, click **Pin issue** in the right-hand column, so they stay at the top. These are where you book money (`earned 3.50 where note`, `gift 5.00 note`) and leave hints.
+- **Roman:** open https://github.com/RomanKuroptev/merge/issues . Two new issues should be there: **"Merge's ledger"** (label `ledger`) and **"Hints for Merge"** (label `hints`). The server opens them within minutes of its start, so they are likely there before Merge wakes. On each, click **Pin issue** in the right-hand column, so they stay at the top. These are where you book money (`earned 3.50 where note`, `gift 5.00 note`) and leave hints.
 - **Claude:** `/health` again (no warning, `spend.monthUsd` moving); the tick log shows a morning plan with a plain line on each step; `mind/state.json` has 600 points for `<day one>` and one grant, "fresh start"; the first wander with a search books a `search` call. If no issue opened, the journal says why: `journalctl -u forkling-mind --since today | grep -i issue` (a 403 means the token's Issues right, step 2).
 - **In the first three days:** a map of ways (`quest/ways.json`) on day 1, a first proposal issue by about day 3. Roman answers a proposal by adding the label `yes`, `no` or `later` from his phone.
 - **Spend:** the model cap is $15 for the month; the fresh start does not reset the month's spend.
