@@ -34,5 +34,6 @@ All seven are v5 fast-forward runs with real models on the recorded web (`--web-
 | 2026-12-14 | v5 | Fast-forward, real models, recorded web (run 5; `--cap 0.6`, held on the run's own count before the cap counted searches) | $0.60 | $0.612 | $3.49 |
 | 2026-12-14 | v5 | Fast-forward, real models, recorded web (run 6) | within the approval | $0.628 | $4.11 |
 | 2026-12-14 | v5 | Fast-forward, real models, recorded web (run 7) | within the approval | $0.549 | $4.66 |
+| 2026-12-15 | v5 | Fast-forward, real models, real web, 3 days on a migrated clone of Merge (Roman's go, 15 December; stopped at its cap after 2.6 days; no search source in a real run, so 0 searches and no proposal check) | $1.00 | $1.003 | $5.66 |
 
-December so far: **$4.66** of $10.
+December so far: **$5.66** of $10.
