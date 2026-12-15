@@ -139,6 +139,9 @@ const fakeRewrite = (user: string) => {
  * it, at most `FAKE_V5_ACTS` in a run. It answers the act's second reader with "send". `trial`: the world already has that proposal
  * as a running trial, so there is no map and no proposal to write first.
  */
+/** What the fake's sketches are of, in turn. A world may have Roman's `sameWorkTinker` rule on (Merge's has, limit 2): the fake cannot read why a plan was turned down, so it never plans the same work twice in a row. */
+const FAKE_SKETCH_SUBJECTS = ['a colour field', 'a slow clock', 'a paper tide'] as const
+
 export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: boolean; acts?: boolean; trial?: boolean } = {}): LlmClient & { calls: LlmRequest[] } {
   const calls: LlmRequest[] = []
   const v5Fields = (plain: string, over: { proposal?: string; query?: string } = {}) => (opts.v5 ? { plain, proposal: over.proposal ?? null, kind: null, query: over.query ?? null } : {})
@@ -162,7 +165,7 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
       const scripted = opts.answers?.[req.kind]
       if (scripted) parsed = scripted(req as LlmRequest, n)
       else if (req.kind === 'morning') {
-        const sketch = step('tinker', `a colour field ${sketches + 1}`, 45, 'I want to make a small thing to look at.', { size: 'sketch', ...v5Fields('making a colour field', acts && proposed ? { proposal: FAKE_V5_PROPOSAL_ID } : {}) })
+        const sketch = step('tinker', `${FAKE_SKETCH_SUBJECTS[sketches % FAKE_SKETCH_SUBJECTS.length]} ${sketches + 1}`, 45, 'I want to make a small thing to look at.', { size: 'sketch', ...v5Fields('making a colour field', acts && proposed ? { proposal: FAKE_V5_PROPOSAL_ID } : {}) })
         const rest = [step('rest', null, 30, 'Rest after.', v5Fields('resting')), step('rest', null, 30, 'Rest some more.', v5Fields('resting a bit more'))]
         // Under v5: the map first (a search, then the map), the proposal on a later morning, then the plain days as before.
         // With build sessions on too: decided 14 judges the map and the proposal in every v5 run, so the quest steps are not left out.
