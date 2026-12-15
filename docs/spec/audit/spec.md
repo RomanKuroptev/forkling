@@ -116,6 +116,7 @@ All page, world and end-to-end checks run on fixed, committed worlds, so a check
 | `long-text` | `day-7` with every text at its schema maximum and long unbroken words | wrapping, cut text, no sideways scroll |
 | `broken` | `day-7` with a work whose files are missing, a place with a bad id, a 404 picture | errors shown kindly, nothing crashes |
 | `tools` | `day-7` with tool requests in every status and a `mind/tools.json` | requests page and "Things you can do" |
+| `v5-day-20` | lane S's v5 sample world (`test/fixtures/v5/day-20/world`), named by the fixture's `qa.json` as its `world`, not copied | a world with `dayOne` and the quest files: the schema check, the world checks and the v5 pages (`page.v5-pages`) |
 
 Fixtures carry a fixed clock (`qa.json` beside `forkling.json`: `{ "now": "2026-11-26T14:00:00+01:00" }`). The site build and the viewer take that time (section 6 and 7) so nothing depends on the real date.
 

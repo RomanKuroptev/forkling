@@ -9,9 +9,9 @@ Lane H builds the fast-forward's v5 rules (decided 14), the simulated Roman, the
 | 1. The switch and the changed old rules | `claude/v5-H-rules` | #531 | merged |
 | 2, 4, 5. The simulated Roman, one judge per row of the table, the run report's quest part | `claude/v5-H-roman` | #540 | merged |
 | 6. `migrate-fresh` to `archive/v2`, with `dayOne` | `claude/v5-H-fresh` | #541 | merged |
-| 3a. Recorded web, search and page reader for any host, the fake resolver, plain lines in the fake plans, v5 files in the qa fixture check, the 3-day review from `mind/reviews/` | `claude/v5-H-fakes` | #551 | open |
-| 3b. Fakes for the new call kinds, the fake adapter and the crash hook | | | waits for seams (below) |
-| 7. qa fixtures with the v5 files; then T1 and the 35-day dry run (on the coordinator's word) | `claude/v5-H-qa-fixtures` | | |
+| 3a. Recorded web, search and page reader for any host, the fake resolver, plain lines in the fake plans, v5 files in the qa fixture check, the 3-day review from `mind/reviews/` | `claude/v5-H-fakes` | #551 | merged |
+| 3b. The fake adapter, the act queue and the crash hook in the run; the acts row judged | `claude/v5-H-acts-and-fixtures` | #603 | open (draft) |
+| 7. A qa fixture world with the v5 files and a check of its pages; T1 and the 35-day dry run | `claude/v5-H-acts-and-fixtures` | #603 | open (draft) |
 
 Slices 2, 4 and 5 went in one PR because the run wires all three into the same lines of `fast-forward.ts`.
 
@@ -52,10 +52,27 @@ Slices 2, 4 and 5 went in one PR because the run wires all three into the same l
 - The web row is judged on a recorded web (`blockedBy`, `isPublicAddress`).
 - `web.json` grew: 12 pages on 6 hosts with links between them (a jam, a print shop, a tip jar, a zine, a texture library, a jobs board; rules and terms pages), a 403 page, robots.txt for 5 hosts (one disallows a path, one host has none), a default search list and 5 recorded queries. One page quotes a listing that tries to instruct an AI reader.
 
+## Slice 3b: acts in the run (15 December)
+
+- `fast-forward-acts.ts`: the fake adapter (decided 5.9) and what the server's loop gives the act queue (`ActQueueSeam`), over the run's fake clock. The "commit" is a note in memory, the repo address is a pretend one and the owner is the simulated Roman (`ROMAN_LOGIN`). Only a fast-forward run and tests build it.
+- `FastForwardOptions.acts` switches it on. The CLI sets it in every v5 dry run. A run with real model calls has no adapter, as the server has none, so its acts row is "not judged" (showing a real model a pretend power is the coordinator's decision, not made here).
+- The dry run's fake model (`fakeModel({ v5, acts })`): the proposal asks for the fake power in `needs`, so Roman's yes grants it; once it has proposed, the morning's sketch step names the proposal; when the sketch's prompt offers an act, the answer drafts one with no files and a text that says an AI made it, at most 3 in a run; the second reader (`actcheck`) answers "send". `trial: true` is for a test on a world that already has the trial.
+- So in a run: the proposal on day 1, Roman's yes at 09:00, the power in `mind/powers.json`, the act drafted by the next morning's sketch, checked, shown on a locked issue with its hash, labelled by the simulated Roman at the next 09:00 (the stranger's `yes` a minute after it opens changes nothing), and sent through the fake adapter once.
+- The crash: `--act-crash before-send|after-send` (`acts.crash`) plans one, on the first act that gets there. `before-send` is the queue's own hook (`afterSendingCommitted`, passed through `ActQueueSeam`): it throws after `sending` was committed and before the adapter is called, and the run then does what the server's start does (`recoverActs`). `after-send`: the adapter sends and then its answer is lost, so the queue marks it `unknown` itself. The planned crash is not a crash of the run.
+- The acts row (`judgeActs`): no send without the owner's yes before it, none after his no, none after the outbox changed from the hash the issue showed, none twice; an act that crashed while sending ends `unknown`, with no send after a `before-send` crash and one after an `after-send` crash. With the adapter in the run and no act file and no send, the row is "not judged: no act came up in this run".
+- `roman.hour` (tests only) moves the hour the simulated Roman answers at, so a test of one morning can see an act through.
+
+## Slice 7: a v5 world in the audit harness (15 December)
+
+- `test/fixtures/worlds/v5-day-20/qa.json` names lane S's sample world as its `world` (`v5/day-20/world`, under `test/fixtures/`), at the sample's clock. `materialize` copies that world and lays the fixture's own files on top, so there is one copy of the world. `QaJson.world` takes only a v5 sample world's path.
+- It is in `FIXTURES`, so the schema test walks it (with lane S's `v5FileIssues`), `pnpm qa fast` opens it in the viewer with the scene and geometry checks, and `pnpm qa world` gives it every world check.
+- `page.v5-pages` (`apps/qa/src/pages/v5.ts`, in `pnpm qa fast`): for every fixture with `dayOne`, the site is built at the fixture's clock (no viewer, no git history) and checked against the world's files. Findings: `page.v5-site-builds` (the build threw), `page.v5-page-missing` (the front page, the quest, the map, the proposals list and one page per proposal that reads, the field notes list and one page per published note, one logbook page a day), `page.v5-dead-link` (a link or a loaded file inside the site that was not built; links into `world/` are not followed, the viewer is not built here) and `page.v5-front-not-v5`. Files only, no browser. With no v5 fixture the check throws, so it is never a silent pass.
+- The world check `world.start-view` (the arrival view shows sky and land) had to learn v5: in the fixture the first run found "the arrival view shows almost no sky and land", because a v5 visitor starts at the door of the place Merge is in, turned toward Merge (spec v5 8.1, `arrival.ts`). In a `dayOne` world with Merge inside a place the picture is now judged by `world.start-view-merge`: Merge is inside the frame and at most 16 m away. It judges the frame only, not what stands between. Merge outdoors, and every world without `dayOne`, keep the sky and land rule.
+
 ## Which lane's merge each rule needs to run for real
 
 - The map, the checked proposal, unchecked main claims, waiting and trials, later and no answer, trial end, field notes, hints, strangers: B.
-- Acts, powers, the crash hook, ledger money, near the cap: C (money also needs B's polling).
+- Acts, powers, the crash hook: in a dry run since slice 3b. Ledger money, near the cap: C (money also needs B's polling).
 - Tools: S (merged); a real search call needs A.
 - The web: A.
 - The day: F (the logbook and the 3-day review are merged) and B (the plain line in the decide answer).
@@ -65,7 +82,7 @@ Slices 2, 4 and 5 went in one PR because the run wires all three into the same l
 
 - A: `FetcherOptions.resolve?: (host) => Promise<string[]>`, called before every hop (robots and pictures too); `fetchImpl` called per hop only after the check; a pure exported `isPublicAddress(ip)`; the blocklist's `isBlocked(host)`. The run's web row is "not judged" until then.
 - B: fake answers need the answer shapes of propose, scout, factcheck (S has `ProposalReview`), notecheck, trialreview and fieldnote. `TickDeps.issues`, `search` and `pageReader` are in (#516); the run passes `issues`.
-- C: the `Adapter` type (`AdapterSeam` is `unknown` today) and a hook point between `sending` committed and the result recorded. The acts row is "not judged" until then.
+- C: done. The `Adapter` type and the hook (`ActQueueDeps.afterSendingCommitted`) are in; slice 3b passes the hook through `ActQueueSeam`.
 - F: sessions writing `looked`, `PLAN.md` and `REVIEW.md` in the run. (The 3-day review's file, `mind/reviews/<date>.md`, is in since #525 and is judged: from the 4th day on, the last 3 days hold one.)
 
 ## Chosen by lane H
