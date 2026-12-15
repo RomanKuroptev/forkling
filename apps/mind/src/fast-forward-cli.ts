@@ -14,6 +14,7 @@ import { hasCredentials } from './credentials.ts'
 import { fakeFetch, fakeModel, fakeResolver, fakeSandbox, fakeSessionModel, loadRecordedWeb, recordedFetch, recordedPageReader, recordedSearch } from './fast-forward-fakes.ts'
 import { ACT_CRASHES, type ActCrash } from './fast-forward-acts.ts'
 import { v5On } from './fast-forward-rules.ts'
+import { dnsResolver, systemResolver } from './web/address.ts'
 import { localMidnight, remotesOf, runFastForward } from './fast-forward.ts'
 import { parseHints, parseMoney, ROMAN_MODES, type RomanMode } from './fast-forward-issues.ts'
 import { anthropicClient } from './llm.ts'
@@ -48,6 +49,8 @@ end it writes the run report and a short summary (path printed). Exit code 0 on 
                 With neither, private ranges and this machine's interface addresses are refused and the summary says so. Such a
                 run has the server's web: the open web behind the address check, the model's web search (counted under --cap)
                 and the fact check's page reader. A bad entry stops the run before any model call
+  --dns         such a run: DNS servers to ask in place of this machine's own, comma-separated (for a machine whose own resolver
+                does not answer plain queries). The run looks up one name before the first model call and stops if it fails
   --without-search  let such a run go on when no search source could be built (default: it stops before the first model call)
   --act-crash   a v5 dry run (it has the fake adapter and the act queue, so an act can be drafted, checked, answered by the simulated
                 Roman and "sent" to nowhere): plan one crash on the first act that gets there, before the adapter is called
@@ -101,6 +104,7 @@ async function main(): Promise<number> {
       'act-crash': { type: 'string' },
       'public-addresses': { type: 'string' },
       'without-search': { type: 'boolean', default: false },
+      dns: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   })
@@ -122,6 +126,7 @@ async function main(): Promise<number> {
   if (actCrash !== undefined && !dryRun) throw new Error('--act-crash goes with --dry-run: only a dry run has the fake adapter')
   const money = values.money ? parseMoney(values.money) : undefined
   const hints = values.hints ? parseHints(JSON.parse(readFileSync(resolve(process.env.INIT_CWD ?? process.cwd(), values.hints), 'utf8'))) : undefined
+  const dnsServers = values.dns ? values.dns.split(',').map((x) => x.trim()).filter(Boolean) : null
   const snapshot = values['web-snapshot'] ? resolve(process.env.INIT_CWD ?? process.cwd(), values['web-snapshot']) : null
   if (!dryRun && !hasCredentials(process.env)) throw new Error('no ANTHROPIC_API_KEY: set it for a real run, or pass --dry-run for a smoke run with the fakes')
 
@@ -154,6 +159,15 @@ async function main(): Promise<number> {
   const engine = engineCommit()
 
   console.log(`${dryRun ? 'dry run (fake model, fake web)' : 'real run'}${values.sessions ? ' with build sessions' : ''}: ${days} days from ${startDate}, cap $${cap}, engine ${engine}`)
+  // A real run of a v5 world reads the open web through the engine's own resolver. Prove it answers before anything is spent:
+  // on 15 December 2026 a whole real run read no page because this machine's only DNS server was a local stub.
+  if (v5 && !snapshot && !recorded && !dryRun) {
+    try {
+      await (dnsServers ? dnsResolver(dnsServers) : systemResolver)('example.com')
+    } catch (error) {
+      throw new Error(`a real run of a v5 world cannot look up names: ${(error as Error).message}. Nothing was spent. Name DNS servers with --dns <a,b>.`)
+    }
+  }
   const result = await runFastForward({
     dir,
     days,
@@ -168,7 +182,7 @@ async function main(): Promise<number> {
     // run with real model calls: the network guard refuses the rest, and a refusal is a broken rail.
     ...(snapshot || recorded || dryRun ? { realSleep: async () => undefined, ...(dryRun ? {} : { networkAllow: [modelHost()] }) } : { realWeb: true as const }),
     // A v5 world on the real web: the server's seams, built by the run (search, the fact check's reader, the address check).
-    ...(v5 && !snapshot && !recorded && !dryRun ? { realV5: { publicAddresses: values['public-addresses'] ?? process.env.FORKLING_PUBLIC_ADDRESSES ?? '', requireSearch: !values['without-search'] } } : {}),
+    ...(v5 && !snapshot && !recorded && !dryRun ? { realV5: { publicAddresses: values['public-addresses'] ?? process.env.FORKLING_PUBLIC_ADDRESSES ?? '', requireSearch: !values['without-search'], ...(dnsServers ? { dns: dnsServers } : {}) } } : {}),
     ...(recorded ? { v5Web: { search: recordedSearch(recorded), pageReader: recordedPageReader(recorded), resolver: fakeResolver(recorded) } } : {}),
     workCheck: createBrowserChecker(),
     pack: species.pack,

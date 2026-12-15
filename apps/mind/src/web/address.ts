@@ -31,8 +31,16 @@ export function withTimeout(resolver: Resolver, ms = RESOLVE_TIMEOUT_MS): Resolv
  * after 2 seconds and 2 tries, the whole lookup after 5 seconds, and a lookup that ran out of time is cancelled. Names in
  * `/etc/hosts` are not read, which a public site does not need.
  */
-export const systemResolver: Resolver = (host) => {
+export const systemResolver: Resolver = (host) => dnsResolver()(host)
+
+/**
+ * The same lookup, asked of the given DNS servers and not the machine's own. Only the fast-forward on a developer's machine names
+ * servers (`--dns`): a machine whose only DNS server is a local stub that does not answer plain queries resolves nothing otherwise
+ * (15 December 2026: every page of a real run "did not resolve"). The server always uses its own.
+ */
+export const dnsResolver = (servers?: readonly string[]): Resolver => (host) => {
   const dns = new DnsResolver({ timeout: 2_000, tries: 2 })
+  if (servers && servers.length > 0) dns.setServers([...servers])
   const both = Promise.allSettled([dns.resolve4(host), dns.resolve6(host)]).then(([v4, v6]) => {
     const addresses = [...(v4.status === 'fulfilled' ? v4.value : []), ...(v6.status === 'fulfilled' ? v6.value : [])]
     if (addresses.length > 0) return addresses
