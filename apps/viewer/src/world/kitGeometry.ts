@@ -1,7 +1,7 @@
 import type { Kit, KitColor, KitPalette, KitPart, Place, PlaceRequest } from '@forkling/schema'
 import { DARK_GLOW, dayInteriorFloor, furnitureColour, furniturePalette, repaint } from './theme.ts'
 import { DOOR_HALF, STAIRS_PART, WALL, chunkAt, neglectFor, placeCentre, toLandPlace, type NeglectLevel } from '@forkling/sim'
-import { buildingModel, partKey, windowLayout } from './building.ts'
+import { OUTER_FACE, buildingModel, partKey, windowLayout } from './building.ts'
 import { constructionInstances } from './constructionGeometry.ts'
 import { wireframeInstances } from './wireframe.ts'
 import { plotInstances } from './plotGeometry.ts'
@@ -293,7 +293,11 @@ export interface WallBox {
   y0?: number
 }
 
-/** The walls of a place for the visitor's physics: the same 0.8 m ring, and the same door gap, as the body's world (`buildBodyWorld`). */
+/**
+ * The walls of a place for the visitor's physics: the same door gap as the body's world (`buildBodyWorld`), reaching in as far as its
+ * 0.8 m ring, but out only to the drawn wall's outer face (`OUTER_FACE`). Out to the footprint's edge they stopped the visitor 20 cm
+ * before the drawn wall, so its eyes slid past the wall's face and a jamb or a corner felt like an invisible wall (issues 611, 612, 617).
+ */
 export function wallBoxes(place: Place): WallBox[] {
   const [px, pz] = placeCentre(toLandPlace(place))
   const [fw, fd] = place.exterior.footprint
@@ -301,17 +305,18 @@ export function wallBoxes(place: Place): WallBox[] {
   const x1 = px + fw / 2
   const z0 = pz - fd / 2
   const z1 = pz + fd / 2
+  const o = OUTER_FACE
   const height = floorHeight(place) * place.exterior.floors
   return [
-    { x0, x1, z0, z1: z0 + WALL, height },
-    { x0, x1: x0 + WALL, z0, z1, height },
-    { x0: x1 - WALL, x1, z0, z1, height },
-    { x0, x1: px - DOOR_HALF, z0: z1 - WALL, z1, height },
-    { x0: px + DOOR_HALF, x1, z0: z1 - WALL, z1, height },
+    { x0: x0 + o, x1: x1 - o, z0: z0 + o, z1: z0 + WALL, height },
+    { x0: x0 + o, x1: x0 + WALL, z0: z0 + o, z1: z1 - o, height },
+    { x0: x1 - WALL, x1: x1 - o, z0: z0 + o, z1: z1 - o, height },
+    { x0: x0 + o, x1: px - DOOR_HALF, z0: z1 - WALL, z1: z1 - o, height },
+    { x0: px + DOOR_HALF, x1: x1 - o, z0: z1 - WALL, z1: z1 - o, height },
     // A boarded door (spec 9.9) cannot be walked through.
-    ...(place.state.closed ? [{ x0: px - DOOR_HALF, x1: px + DOOR_HALF, z0: z1 - WALL, z1, height }] : []),
+    ...(place.state.closed ? [{ x0: px - DOOR_HALF, x1: px + DOOR_HALF, z0: z1 - WALL, z1: z1 - o, height }] : []),
     // The door is on the ground floor only: over it, the front wall of the floors above is whole (issue 333).
-    ...(!place.state.closed && place.exterior.floors > 1 ? [{ x0: px - DOOR_HALF, x1: px + DOOR_HALF, z0: z1 - WALL, z1, height, y0: floorHeight(place) }] : []),
+    ...(!place.state.closed && place.exterior.floors > 1 ? [{ x0: px - DOOR_HALF, x1: px + DOOR_HALF, z0: z1 - WALL, z1: z1 - o, height, y0: floorHeight(place) }] : []),
   ]
 }
 
