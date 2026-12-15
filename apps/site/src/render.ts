@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { z } from 'zod'
-import { Beliefs, BudgetLedger, Forkling, Goals, Health, Interests, isOpenRequest, MindState, ownerNameOf, PROPOSAL_LIMITS, SourceStats, Souvenir, TimelineEntry, Trail, type Belief, type InterestSource } from '@forkling/schema'
+import { Beliefs, BudgetLedger, dayNumber, Forkling, Goals, Health, Interests, isOpenRequest, MindState, ownerNameOf, PROPOSAL_LIMITS, SourceStats, Souvenir, TimelineEntry, Trail, type Belief, type InterestSource } from '@forkling/schema'
 import { localDate } from '@forkling/sim'
 import { STYLE } from './style.ts'
 import { buildToday } from './today.ts'
@@ -27,7 +27,7 @@ import { diaryBody } from './diary.ts'
 import { hasV1, loadV1, v1Body } from './v1.ts'
 import { loadProjects, projectChangeLookup, projectFeedItems, publishProjects, renderProjects } from './projects.ts'
 import { loadQuest, v5On } from './quest-data.ts'
-import { frontBodyV5, frontPicture, FRONT_SCRIPT_V5, logbookEntry } from './front5.ts'
+import { frontBodyV5, frontPicture, FRONT_SCRIPT_V5, logbookEntry, logbookShare } from './front5.ts'
 import { renderProposals } from './proposals.ts'
 import { STYLE_V5 } from './style5.ts'
 import { icon5Svg, menu5, menu5Html, MENU5_KEYS, type Menu5Entry } from './menu5.ts'
@@ -348,8 +348,20 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
     extraFiles.set(file, png)
     ogImages.set(rel, file)
   }
-  const firstCard = today.cards[0]
-  makeOg('index.html', 'og/today.png', `Today ${name}`, firstCard ? `${firstCard.title}: ${firstCard.caption}` : `${name} is an AI. It lives here and makes things.`, firstCard?.image ?? null)
+  if (quest) {
+    // v5 (decided 10.11): the today.txt cards are gone, and the picture comes from the newest logbook entry, with the day and the rent.
+    const newest = journal[0]
+    const words = logbookShare({ name, day: quest.summary.day, earnedUsd: quest.summary.earnedUsd, rentUsd: quest.rentUsd, moneyKnown: quest.moneyKnown, logbook: newest ? logbookEntry(newest) : null })
+    const png = sharePicturePng({ heading: words.heading, caption: words.caption, address, image: desktopPicturePng() })
+    if (png) {
+      extraFiles.set('og/logbook.png', png)
+      ogImages.set('index.html', 'og/logbook.png')
+      if (newest) ogImages.set(`journal/${newest.date}.html`, 'og/logbook.png')
+    }
+  } else {
+    const firstCard = today.cards[0]
+    makeOg('index.html', 'og/today.png', `Today ${name}`, firstCard ? `${firstCard.title}: ${firstCard.caption}` : `${name} is an AI. It lives here and makes things.`, firstCard?.image ?? null)
+  }
   // Each framed picture costs about 0.2 s, so only the newest works and projects get one; an older page uses its own picture as it is.
   let framed = 0
   for (const { meta, hasThumb } of works) {
@@ -473,17 +485,27 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   // The night's entry is written on the Batch API and can take a while (spec 9.4); until it lands the page says so. Only that one field of the state is read.
   const writing = readJson(world, 'mind/state.json', MindState.pick({ sleepRewrite: true }))?.sleepRewrite ?? null
   add('journal/index.html', {
-    title: 'Journal',
+    title: quest ? 'Logbook' : 'Journal',
     active: 'journal/',
-    body: diaryBody({ journal, tz, nowMs: buildMs, made: works.filter((w) => w.meta.status !== 'scrap').length + projects.reduce((n, p) => n + p.project.sessions.length, 0), retired: works.filter((w) => w.meta.status === 'retired').length, writing }),
+    body: diaryBody({ journal, tz, nowMs: buildMs, made: works.filter((w) => w.meta.status !== 'scrap').length + projects.reduce((n, p) => n + p.project.sessions.length, 0), retired: works.filter((w) => w.meta.status === 'retired').length, writing, ...(quest ? { logbook: true } : {}) }),
   })
+  // v5 (decided 10.8): an entry keeps its address and gets "Day N" in its title, counted from the world's day one. A date before day
+  // one, or a world with no day one, keeps the date.
+  const dayLabel = (date: string): string | null => {
+    if (!quest || !forkling.dayOne) return null
+    const n = dayNumber(forkling.dayOne, date)
+    return n >= 1 ? `Day ${n}` : null
+  }
   journal.forEach((j, n) => {
     const newer = journal[n - 1]
     const older = journal[n + 1]
+    const day = dayLabel(j.date)
     add(`journal/${j.date}.html`, {
-      title: j.date,
+      title: day ? `${day} (${j.date})` : j.date,
       active: 'journal/',
-      body: `${markdown(j.text)}\n<p class="pager">${older ? `<a href="${esc(older.date)}.html">← ${esc(older.date)}</a>` : ''} ${newer ? `<a href="${esc(newer.date)}.html">${esc(newer.date)} →</a>` : ''}</p>`,
+      body: quest
+        ? `${markdown(j.text)}\n<p class="pager">${[older ? `<a href="${esc(older.date)}.html">← ${esc(dayLabel(older.date) ?? older.date)}</a>` : '', '<a href="./">All entries</a>', newer ? `<a href="${esc(newer.date)}.html">${esc(dayLabel(newer.date) ?? newer.date)} →</a>` : ''].filter(Boolean).join(' ')}</p>`
+        : `${markdown(j.text)}\n<p class="pager">${older ? `<a href="${esc(older.date)}.html">← ${esc(older.date)}</a>` : ''} ${newer ? `<a href="${esc(newer.date)}.html">${esc(newer.date)} →</a>` : ''}</p>`,
     })
   })
 
@@ -672,7 +694,8 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   write('icons/asleep-face.svg', asleepFaceSvg())
   write('icons/error.svg', errorIconSvg())
   write('share.png', desktopPicturePng())
-  write('today.json', `${JSON.stringify(today, null, 2)}
+  // v5 (decided 10.11): the today.txt cards are gone, and so are the two files only they read.
+  if (!quest) write('today.json', `${JSON.stringify(today, null, 2)}
 `)
   write('feed.xml', renderFeed({ name, items: feedItems, baseUrl: opts.baseUrl }))
   write('changes.json', `${JSON.stringify(changes)}
@@ -680,7 +703,7 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   write('since.js', SINCE_SCRIPT)
   write('notes.js', NOTES_SCRIPT)
   write('front.js', FRONT_SCRIPT)
-  write('cards.js', CARDS_SCRIPT)
+  if (!quest) write('cards.js', CARDS_SCRIPT)
   write('share.js', SHARE_SCRIPT)
   written.push(...publishWorks(world, out, works))
   written.push(...publishProjects(world, out, projects))

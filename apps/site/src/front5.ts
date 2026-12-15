@@ -1,4 +1,5 @@
 import type { Note, ProposalState, QuestSummary } from '@forkling/schema'
+import { cutAtSentence } from '@forkling/sim'
 import { bootScreen, chat, FRONT_SCRIPT, sleepDialog, win } from './front.ts'
 import { esc, markdown } from './md.ts'
 import { noteFormCompact } from './notes.ts'
@@ -74,6 +75,21 @@ export function logbookEntry(j: { date: string; text: string }): LogbookEntry {
   // The entry starts "Day N." by rule (decided 8.1), and the label already says it.
   if (text.startsWith(`${label}.`)) text = text.slice(label.length + 1).trim()
   return { date: j.date, label, text }
+}
+
+/** As many characters as the share picture's caption holds: 8 lines of 22 (`sharePictureSvg`). */
+const SHARE_CAPTION_CHARS = 176
+
+/**
+ * The words of the picture a link preview shows (decided 10.11: it comes from the logbook entry). The heading has the day and what was
+ * earned of the rent this month, each only when it is known; the caption is the newest entry, cut at a sentence end, or the headline
+ * before the first entry.
+ */
+export function logbookShare(i: { name: string; day: number | null; earnedUsd: number; rentUsd: number; moneyKnown: boolean; logbook: LogbookEntry | null }): { heading: string; caption: string } {
+  const money = i.moneyKnown ? `${usd(i.earnedUsd)} of ${usd(i.rentUsd)} this month` : ''
+  const who = `${i.name}${i.day !== null ? `, day ${i.day}` : ''}`
+  const entry = i.logbook ? `${i.logbook.label}. ${i.logbook.text.replace(/\s+/g, ' ').trim()}` : ''
+  return { heading: money ? `${who}: ${money}` : who, caption: entry ? cutAtSentence(entry, SHARE_CAPTION_CHARS) : headline(i.name, i.rentUsd) }
 }
 
 const paragraphs = (text: string) =>

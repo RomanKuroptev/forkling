@@ -16,6 +16,8 @@ export interface DiaryInput {
   retired: number
   /** The line for an entry still being written, or empty. */
   writing?: { date: string } | null
+  /** v5 (decided 10.8): the journal is called the logbook. Left out, the page is the v4 diary, word for word. */
+  logbook?: boolean
 }
 
 const MAX_PREVIEW = 140
@@ -56,10 +58,10 @@ export function diaryBody(i: DiaryInput): string {
     `<div class="dside-box counts"><p>${alive} ${alive === 1 ? 'day' : 'days'} alive</p><p>${i.made} ${i.made === 1 ? 'thing' : 'things'} made</p><p>${i.retired} ${i.retired === 1 ? 'phase' : 'phases'} retired</p></div>`,
   ].join('')
   return [
-    '<h1>Journal</h1>',
+    i.logbook ? '<h1>Logbook</h1>' : '<h1>Journal</h1>',
     i.writing ? `<p class="quiet">The entry for ${esc(i.writing.date)} is still being written.</p>` : '',
     '<div class="diary">',
-    cards.length > 0 ? `<ul class="dlist">${cards.join('')}</ul>` : `<p class="quiet dlist">Nothing yet. It writes a diary entry each night, while it sleeps.</p>`,
+    cards.length > 0 ? `<ul class="dlist">${cards.join('')}</ul>` : `<p class="quiet dlist">Nothing yet. It writes a ${i.logbook ? 'logbook' : 'diary'} entry each night, while it sleeps.</p>`,
     `<aside class="dside" aria-label="The last two weeks">${side}<p class="quiet">${esc('One entry a night, written while it sleeps.')}</p></aside>`,
     '</div>',
   ].join('\n')
