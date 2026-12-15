@@ -329,7 +329,8 @@ export function ledgerBody(i: QuestPagesInput): string {
 
   const about = win(
     'about-ledger',
-    'where the numbers come from',
+    // A title that fits a phone: "where the numbers come from" was cut with an ellipsis at 390 px.
+    'sources',
     [
       `<p class="quiet">What was earned, the gifts and what was spent are the entries of <code>brain/credits.json</code>. ${esc(owner)} writes each one on the ledger issue in ${esc(name)}’s repo, in US dollars as received, and the server books it. An entry counts in the month it was written, ${esc(zoneCity(tz))} time. Gifts are shown as one total a month. The notes on the entries are not shown.</p>`,
       `<p class="quiet">The AI usage, the cap ${esc(owner)} set and the server’s price are from <code>brain/budget.json</code>, which the server keeps as it goes.</p>`,

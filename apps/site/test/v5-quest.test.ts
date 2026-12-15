@@ -325,7 +325,8 @@ describe('/quest/ledger/', () => {
   it('what the month cost so far and the cap, each from its file', () => {
     const world = copyOfSample('day-20')
     put(world, 'brain/budget.json', budget({ history: [{ month: '2026-11', spentUsd: 12.4, calls: 900 }] }))
-    const html = page(renderAt(world, 'day-20'), 'quest/ledger/index.html')
+    const out = renderAt(world, 'day-20')
+    const html = page(out, 'quest/ledger/index.html')
     const c = windowOf(html, 'cost')
     expect(c).toContain('<p class="q-amount"><strong>$6.12</strong> <span>of AI usage so far this month</span></p>')
     expect(c).toContain('<p>The most AI usage it may have this month: $28. That is $15 set by Roman, plus $5 of gifts, plus $8 it earned over the rent.</p>')
@@ -333,6 +334,9 @@ describe('/quest/ledger/', () => {
     expect(c).toContain('<li><span class="q-amt">$12.40</span><span class="q-ptitle">of AI usage in November 2026</span></li>')
     const about = windowOf(html, 'about-ledger')
     expect(about).toContain('<code>brain/credits.json</code>')
+    // A title that fits a phone, and the file names in the page's own font (v5.css), not the browser's monospace.
+    expect(about).toContain('<h2>sources</h2>')
+    expect(page(out, 'v5.css')).toContain('code { font: inherit; overflow-wrap: anywhere; }')
     expect(about).toContain('<code>brain/budget.json</code>')
     expect(about).toContain('An entry counts in the month it was written, Stockholm time.')
     expect(about).toContain('The notes on the entries are not shown.')

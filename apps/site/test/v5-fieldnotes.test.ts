@@ -110,21 +110,29 @@ describe('the small rows on the front page', () => {
   it('day 20: a row for each trial, the big work and the newest field note, one line each', () => {
     const rows = windowOf(page(renderAt(copyOfSample('day-20'), 'day-20'), 'index.html'), 'rows')
     expect(rows.match(/<li>/g)).toHaveLength(4)
-    expect(rows).toContain('<li><span class="chip on">TRIAL</span><span class="q-ptitle"><a href="proposals/pocket-jam-entry/">Enter the Pocket Jam with one small toy</a>, day 17 of 30</span><a class="btn" href="projects/pocket-toy/">OPEN POCKET TOY</a></li>')
-    expect(rows).toContain('<li><span class="chip on">TRIAL</span><span class="q-ptitle"><a href="proposals/tiny-prints/">Sell tiny printable puzzles</a>, day 13 of 30</span><a class="btn" href="projects/puzzle-sheet/">OPEN PUZZLE SHEET</a></li>')
+    expect(rows).toContain('<li><span class="stamp s-trial">ON TRIAL</span><span class="q-ptitle"><a href="proposals/pocket-jam-entry/">Enter the Pocket Jam with one small toy</a>, day 17 of 30</span><a class="btn" href="projects/pocket-toy/">OPEN POCKET TOY</a></li>')
+    expect(rows).toContain('<li><span class="stamp s-trial">ON TRIAL</span><span class="q-ptitle"><a href="proposals/tiny-prints/">Sell tiny printable puzzles</a>, day 13 of 30</span><a class="btn" href="projects/puzzle-sheet/">OPEN PUZZLE SHEET</a></li>')
     expect(rows).toContain('<li><span class="chip">THE BIG WORK</span><span class="q-ptitle"><a href="projects/tide-atlas/">Tide atlas</a>. Latest step, 26 Dec: Fourteen harbours drawn as rings of high and low water.</span></li>')
     expect(rows).toContain('<li><span class="chip">FIELD NOTE</span><span class="q-ptitle"><a href="fieldnotes/jams-say-yes/">Small jams say yes, big markets say no</a>, 24 Dec</span></li>')
   })
   it('the rows stand after the logbook and before the proposals (spec v5 7)', () => {
     const html = page(renderAt(copyOfSample('day-20'), 'day-20'), 'index.html')
-    const at = ['logbook', 'rows', 'proposals', 'notebox'].map((id) => html.indexOf(`id="${id}"`))
+    const at = ['logbook', 'rows', 'proposals'].map((id) => html.indexOf(`id="${id}"`))
     expect(at.every((n) => n > 0)).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
+    // The notes are the last window of the left column (so the two columns end near each other on a laptop); on a phone the
+    // stylesheet puts them last (`order`), which the browser test holds.
+    const left = html.slice(html.indexOf('<div class="col-a">'), html.indexOf('<div class="col-b">'))
+    expect(['rent', 'live', 'notebox'].map((id) => left.indexOf(`id="${id}"`)).every((n, k, all) => n > 0 && (k === 0 || n > all[k - 1]!))).toBe(true)
+    expect(html).toContain('<h2>notes.exe</h2>')
+    expect(html).not.toContain('say hi to')
   })
   it('day 7: the one trial and nothing else; day 1: no window at all', () => {
     const rows = windowOf(page(renderAt(copyOfSample('day-7'), 'day-7'), 'index.html'), 'rows')
     expect(rows.match(/<li>/g)).toHaveLength(1)
-    expect(rows).toContain('<span class="chip on">TRIAL</span>')
+    expect(rows).toContain('<span class="stamp s-trial">ON TRIAL</span>')
+    // The one stamp of a trial on every page: no green "TRIAL" chip of the front page's own.
+    expect(rows).not.toContain('chip on')
     expect(rows).not.toContain('THE BIG WORK')
     expect(rows).not.toContain('FIELD NOTE')
     expect(page(renderAt(copyOfSample('day-1'), 'day-1'), 'index.html')).not.toContain('id="rows"')

@@ -145,6 +145,51 @@ describe.skipIf(!browser)('the v5 pages in a browser', () => {
     await page.context().close()
   }, 60_000)
 
+  it('day 20 on a laptop: the two columns end near each other, with the notes in the left one; on a phone the notes are last', async () => {
+    const out = site('day-20')
+    const laptop = await open(out, 'index.html', 1280)
+    const box = async (page: Page, sel: string) => (await page.locator(sel).boundingBox())!
+    const a = await box(laptop, '.q-desk .col-a')
+    const b = await box(laptop, '.q-desk .col-b')
+    // The left column used to end about 700 px above the right one.
+    expect(Math.abs(a.y + a.height - (b.y + b.height))).toBeLessThan(250)
+    const notes = await box(laptop, '#notebox')
+    expect(notes.x).toBeLessThan(b.x)
+    expect(notes.y).toBeGreaterThan((await box(laptop, '#live')).y)
+    await laptop.context().close()
+    const phone = await open(out, 'index.html', 390)
+    const tops = await phone.evaluate(() => Array.from(document.querySelectorAll('.q-desk .w95')).map((w) => ({ id: w.id, top: w.getBoundingClientRect().top })).sort((x, y) => x.top - y.top).map((w) => w.id))
+    expect(tops).toEqual(['rent', 'live', 'logbook', 'rows', 'proposals', 'notebox'])
+    await phone.context().close()
+  }, 60_000)
+
+  it('on a phone every stamp has its own line above its title, on the front page, the quest and the lists', async () => {
+    const out = site('day-20')
+    for (const rel of ['index.html', 'quest/index.html', 'proposals/index.html', 'proposals/pocket-jam-entry/index.html']) {
+      const page = await open(out, rel, 390)
+      const beside = await page.evaluate(() => {
+        const bad: string[] = []
+        for (const row of Array.from(document.querySelectorAll('.q-props li, .q-phead'))) {
+          const stamp = row.querySelector(':scope > .stamp, :scope > .chip')?.getBoundingClientRect()
+          const next = row.querySelector(':scope > .stamp, :scope > .chip')?.nextElementSibling?.getBoundingClientRect()
+          if (stamp && next && next.top < stamp.bottom - 0.5) bad.push(`${row.textContent ?? ''}`.trim().slice(0, 50))
+        }
+        return { bad, rows: document.querySelectorAll('.q-props li > .stamp, .q-props li > .chip, .q-phead > .stamp').length }
+      })
+      expect(beside.rows, rel).toBeGreaterThan(0)
+      expect(beside.bad, rel).toEqual([])
+      await page.context().close()
+    }
+    // The stamp of a trial on the front page is the cyan ON TRIAL of every other page.
+    const front = await open(out, 'index.html', 390)
+    expect(await front.locator('#rows .stamp.s-trial').allTextContents()).toEqual(['ON TRIAL', 'ON TRIAL'])
+    const colour = (sel: string, p: Page) => p.locator(sel).first().evaluate((el) => getComputedStyle(el).backgroundColor)
+    const quest = await open(out, 'quest/index.html', 390)
+    expect(await colour('#rows .stamp.s-trial', front)).toBe(await colour('#trials .stamp.s-trial', quest))
+    await front.context().close()
+    await quest.context().close()
+  }, 60_000)
+
   it('day 1 on a phone is not an empty page: who Merge is fills the screen under the logbook (change 6)', async () => {
     const page = await open(site('day-1'), 'index.html', 390)
     const who = (await page.locator('#who').boundingBox())!
@@ -274,6 +319,7 @@ describe.skipIf(!browser)('slice 9: no page of a v5 site is wider than a 390 px 
     const page = await context.newPage()
     const wide: string[] = []
     const broken: string[] = []
+    const cut: string[] = []
     for (const rel of pages) {
       await page.goto(pathToFileURL(join(out, rel)).href)
       await page.evaluate(() => document.fonts.ready)
@@ -289,10 +335,13 @@ describe.skipIf(!browser)('slice 9: no page of a v5 site is wider than a 390 px 
         return new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size
       })
       if (lines !== 1) broken.push(`${rel}: the start button's label is on ${lines} lines`)
+      // No window's title is cut with an ellipsis.
+      for (const t of await page.evaluate(() => Array.from(document.querySelectorAll('.w95 > .title h2')).filter((h) => h.scrollWidth > h.clientWidth).map((h) => h.textContent ?? ''))) cut.push(`${rel}: "${t}"`)
     }
     await context.close()
     expect(wide).toEqual([])
     expect(broken).toEqual([])
+    expect(cut).toEqual([])
   }, 240_000)
 
   it('the pages of slices 6 to 8 are among them', () => {

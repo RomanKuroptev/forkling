@@ -117,7 +117,8 @@ details.q-cap summary { cursor: pointer; min-height: 44px; }
 .q-rows .btn { flex: 0 1 auto; }
 .q-says { color: var(--purple); }
 .q-note .q-log { margin: 8px 0; }
-code { overflow-wrap: anywhere; }
+/* A file name in a sentence is in the page's own font and size, not the browser's monospace. */
+code { font: inherit; overflow-wrap: anywhere; }
 .q-more { margin-top: 10px; color: var(--white); text-shadow: 2px 2px 0 var(--deep); }
 .q-more a { margin: 0 6px; white-space: nowrap; }
 /* The v5 menu (decided 10.7): eight icons in one column on a laptop, and the start menu of the mockup on any screen. */
@@ -138,6 +139,16 @@ ${MENU5_KEYS.map((k) => `.m5-${k} { background-image: url('icons5/${k}.svg'); }`
 .m5-page, .taskbar.m5 .tray { font-size: 19px; line-height: 1.2; padding: 3px 10px; color: var(--ink); white-space: nowrap; border: 2px solid; border-color: #5a1a7a var(--white) var(--white) #5a1a7a; }
 .m5-page { min-width: 0; overflow: hidden; text-overflow: ellipsis; background: #ffe9f8; }
 .taskbar.m5 .tray { flex: none; }
+/* On a phone a stamp always has its own line above the title: never beside it in one row and above it in the next. */
+@media (max-width: 599px) {
+  .q-props li:has(> .stamp), .q-props li:has(> .chip), .q-phead { flex-direction: column; align-items: flex-start; }
+  .q-props li:has(> .stamp) > *, .q-props li:has(> .chip) > *, .q-phead > * { flex: 0 0 auto; max-width: 100%; }
+}
+/* The front page in one column: the windows in reading order, with the notes last. In two columns the notes are under the forkling's own window. */
+@media (max-width: 1099px) {
+  .q-desk .col-a, .q-desk .col-b { display: contents; }
+  .q-desk #notebox { order: 1; }
+}
 @media (min-width: 900px) {
   .icons.m5, .shell:has(> .bare) .icons.m5 { display: flex; flex-direction: column; gap: 8px; width: 96px; }
 }

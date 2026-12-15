@@ -109,11 +109,11 @@ export interface FrontRows {
   note: { title: string; href: string; day: string } | null
 }
 
-/** The rows as list items. Words of the forkling's (titles, names, a caption) are escaped; the labels are code's. */
+/** The rows as list items. Words of the forkling's (titles, names, a caption) are escaped; the labels are code's. A trial has the ON TRIAL stamp it has on every other page. */
 export function frontRows(r: FrontRows, proposal: (id: string) => string | null): string[] {
   const linked = (href: string | null, text: string) => (href ? `<a href="${esc(href)}">${esc(text)}</a>` : esc(text))
   return [
-    ...r.trials.map((t) => `<li><span class="chip on">TRIAL</span><span class="q-ptitle">${linked(proposal(t.id), t.title)}, day ${t.day}${t.day <= t.days ? ` of ${t.days}` : ''}</span>${t.project ? `<a class="btn${t.project.play ? ' go' : ''}" href="${esc(t.project.href)}">${t.project.play ? '&#9654; PLAY' : 'OPEN'} ${esc(t.project.name.toUpperCase())}</a>` : ''}</li>`),
+    ...r.trials.map((t) => `<li>${stamp('trial', '')}<span class="q-ptitle">${linked(proposal(t.id), t.title)}, day ${t.day}${t.day <= t.days ? ` of ${t.days}` : ''}</span>${t.project ? `<a class="btn${t.project.play ? ' go' : ''}" href="${esc(t.project.href)}">${t.project.play ? '&#9654; PLAY' : 'OPEN'} ${esc(t.project.name.toUpperCase())}</a>` : ''}</li>`),
     ...(r.bigWork ? [`<li><span class="chip">THE BIG WORK</span><span class="q-ptitle">${linked(r.bigWork.href, r.bigWork.name)}. ${r.bigWork.step ? `Latest step, ${esc(r.bigWork.step.day)}: ${esc(r.bigWork.step.caption)}` : 'No step yet.'}</span></li>`] : []),
     ...(r.note ? [`<li><span class="chip">FIELD NOTE</span><span class="q-ptitle">${linked(r.note.href, r.note.title)}, ${esc(r.note.day)}</span></li>`] : []),
   ]
@@ -286,14 +286,16 @@ export function frontBodyV5(i: FrontV5Input): string {
     i.mailbox ? noteFormCompact(i.mailbox, '') : '<p><strong>The mailbox is closed for now.</strong> Notes cannot be left at the moment.</p>',
     '<p class="quiet"><a href="notes/">All the notes</a></p>',
   ].join('\n')
-  const notes = win('notebox', `notes.exe - say hi to ${name}`, noteBody)
+  // The title is short enough for a phone: "notes.exe - say hi to Merge" was cut with an ellipsis at 390 px.
+  const notes = win('notebox', 'notes.exe', noteBody)
 
   return [
     bootScreen(i),
     `<h1 class="headline q-headline">${esc(headline(name, i.rentUsd))}</h1>`,
     '<div class="desk q-desk">',
-    `<div class="col-a">${rent}${live}</div>`,
-    `<div class="col-b">${logbook}${who}${rows}${strip}${notes}</div>`,
+    // On a laptop the notes stand in the left column, so the two columns end near each other; on a phone they stay last (`order` in v5.css).
+    `<div class="col-a">${rent}${live}${notes}</div>`,
+    `<div class="col-b">${logbook}${who}${rows}${strip}</div>`,
     '</div>',
     i.asleep ? sleepDialog(i) : '',
     '<p class="foot"><a href="under-the-hood/">Under the hood: the budget, the points and the numbers</a></p>',
