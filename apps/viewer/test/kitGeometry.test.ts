@@ -4,7 +4,7 @@ import { kit } from '@forkling/schema/kit'
 import { DOOR_HALF, WALL, createLand, placeCentre, toLandPlace } from '@forkling/sim'
 import { FIXTURE_NOW, makeFixtureWorld } from '@forkling/sim/fixture'
 import { compose, multiply } from '../src/world/matrix.ts'
-import { buildingModel, partKey, windowLayout } from '../src/world/building.ts'
+import { OUTER_FACE, buildingModel, partKey, windowLayout } from '../src/world/building.ts'
 import { SIGN_OUT, signSpot } from '../src/world/exhibitGeometry.ts'
 import { partInDoorway } from '../src/world/doorway.ts'
 import { MODEL_LIMITS, SHAPES, SHAPE_TRIANGLES, exteriorInstances, floorHeight, interiorInstances, interiorsToLoad, modelFiles, partInstances, renderBudget, resolveColor, sceneInstances, wallBoxes } from '../src/world/kitGeometry.ts'
@@ -145,16 +145,45 @@ describe('the walls you cannot walk through (the same walls the cat\'s world has
   it('is five boxes: back, left, right, and the front in two pieces either side of the door', () => {
     expect(boxes).toHaveLength(5)
   })
-  it('is as thick as the cat\'s walls, along the edge of the footprint', () => {
-    const back = boxes.find((b) => Math.abs(b.z0 - (pz - fd / 2)) < 1e-6 && Math.abs(b.x1 - b.x0 - fw) < 1e-6)!
-    expect(back.z1 - back.z0).toBeCloseTo(WALL, 6)
+  it('reaches in as far as the cat\'s walls, and out only to the drawn wall\'s outer face (issues 611, 612, 617)', () => {
+    const back = boxes.find((b) => Math.abs(b.z1 - (pz - fd / 2 + WALL)) < 1e-6 && b.x1 - b.x0 > fw / 2)!
+    expect(back.z0).toBeCloseTo(pz - fd / 2 + OUTER_FACE, 6)
   })
   it('leaves the door open: nothing stands in the gap, and the gap is as wide as the cat\'s', () => {
-    const front = boxes.filter((b) => Math.abs(b.z1 - (pz + fd / 2)) < 1e-6 && Math.abs(b.z1 - b.z0 - WALL) < 1e-6 && b.x1 - b.x0 < fw)
+    const front = boxes.filter((b) => Math.abs(b.z0 - (pz + fd / 2 - WALL)) < 1e-6 && b.x1 - b.x0 < fw)
     expect(front).toHaveLength(2)
     const [left, right] = front.sort((a, b) => a.x0 - b.x0)
     expect(left!.x1).toBeCloseTo(px - DOOR_HALF, 6)
     expect(right!.x0).toBeCloseTo(px + DOOR_HALF, 6)
+  })
+  // A visitor stopped by a wall must have that wall drawn right in front of its eyes, not 20 cm further on: from Home's doorway the
+  // eyes slid past the drawn front wall's face while the collider still held the body, and the porch showed through (issues 611, 617).
+  // (The tower's walls lean in as they rise, so a box round each would prove nothing; its walls stand on the same line at the foot.)
+  it.each(['timber', 'stone', 'glass', 'tin-shack'])('has a drawn wall just inside each outer face of its colliders (%s)', (style) => {
+    const p = withStyle(home, style)
+    const boxesDrawn = exteriorInstances(p, kit, 0)
+      .filter((i) => i.shape === 'box')
+      .map((i) => {
+        const m = i.matrix
+        const half = [0, 1, 2].map((r) => (Math.abs(m[r]!) + Math.abs(m[r + 4]!) + Math.abs(m[r + 8]!)) / 2)
+        return { min: [m[12]! - half[0]!, m[13]! - half[1]!, m[14]! - half[2]!], max: [m[12]! + half[0]!, m[13]! + half[1]!, m[14]! + half[2]!] }
+      })
+    const drawnAt = (x: number, y: number, z: number) => boxesDrawn.some((b) => x >= b.min[0]! && x <= b.max[0]! && y >= b.min[1]! && y <= b.max[1]! && z >= b.min[2]! && z <= b.max[2]!)
+    const EYE_Y = 1.6
+    const IN = 0.03
+    const walls = wallBoxes(p)
+    const back = walls.find((b) => b.x1 - b.x0 > fw / 2 && b.z0 < pz)!
+    const left = walls.find((b) => b.z1 - b.z0 > fd / 2 && b.x0 < px)!
+    const right = walls.find((b) => b.z1 - b.z0 > fd / 2 && b.x0 > px)!
+    const frontRight = walls.find((b) => b.z0 > pz && b.x0 > px)!
+    const frontLeft = walls.find((b) => b.z0 > pz && b.x1 < px)!
+    // Just inside each collider's outer face, at eye height, near the door's jamb and along the walls.
+    expect(drawnAt(frontRight.x0 + 0.1, EYE_Y, frontRight.z1 - IN)).toBe(true)
+    expect(drawnAt(frontLeft.x1 - 0.1, EYE_Y, frontLeft.z1 - IN)).toBe(true)
+    expect(drawnAt(frontRight.x0 + IN, EYE_Y, frontRight.z1 - 0.1)).toBe(true)
+    expect(drawnAt(px, EYE_Y, back.z0 + IN)).toBe(true)
+    expect(drawnAt(left.x0 + IN, EYE_Y, pz)).toBe(true)
+    expect(drawnAt(right.x1 - IN, EYE_Y, pz)).toBe(true)
   })
   it('stays inside the footprint and as tall as the building', () => {
     for (const b of boxes) {

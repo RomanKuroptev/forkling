@@ -55,6 +55,12 @@ const DOOR_HEIGHT = 2.2
 const TAPER = 0.35
 /** How far in from the footprint's edge the inside face of the walls is, lining included: the furniture stands inside this (`insideWalls.ts`). */
 export const INNER_FACE = INSET + WALL_THICKNESS / 2 + SKIN + LINING
+/**
+ * How far inside the footprint's edge a wall's outer face stands, at its foot (meters). The visitor's wall colliders stop here
+ * (`wallBoxes`): out to the footprint's edge they held the body 20 cm short of the drawn wall, so the eyes slid past its face and
+ * the porch showed through it (issues 611, 612, 617).
+ */
+export const OUTER_FACE = INSET - WALL_THICKNESS / 2 + SKIN
 /** How far each floor's walls stand in from the ground floor's, on every side. */
 export function floorTaper(place: Place, floor: number): number {
   const [fw, fd] = place.exterior.footprint
