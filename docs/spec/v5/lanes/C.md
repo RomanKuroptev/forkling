@@ -22,7 +22,7 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 7b. The wiring follow-up: an earlier month's entry is booked, a sleep batch is booked once, the session gap written down | `claude/v5-C-journal3` | #580 | merged |
 | 4d. Acts: a proposal file counts only under its own name, an unreadable one waits at most 7 days, powers end by date | `claude/v5-C-acts-backstop` | #576 | merged |
 | 4e. The act queue in the server's loop | `claude/v5-C-acts-wiring` | (draft) | waiting for the safety check |
-| 8. A mark for a test adapter, the live server's adapter list, the day-20 sample's powers as the engine leaves them | `lane-c/test-adapter-mark` | (draft) | open |
+| 8. A mark for a test adapter, the live server's adapter list, the day-20 sample's powers as the engine leaves them | `lane-c/test-adapter-mark` | #602 | draft |
 
 ## The Opus price (decided 9.2)
 
