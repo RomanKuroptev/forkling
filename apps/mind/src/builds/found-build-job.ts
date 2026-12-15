@@ -11,6 +11,7 @@ import { readRequests } from '../requests.ts'
 import { createWorkerComplete, unpackResult } from './complete.ts'
 import { FOUND_BUILD_LIMITS, FOUND_BUILD_MAX_TOKENS, FoundBuildAnswer, buildFoundBuildUser, toFoundBuildPlace } from './found-build.ts'
 import { requestId } from './found.ts'
+import { holdUnderV5 } from './hold.ts'
 
 const SONNET = 'claude-sonnet-5-5'
 
@@ -38,6 +39,7 @@ const NEIGHBOURS: readonly [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1
  * used and the exhibits are empty. The place stands on the request's chunk when that is free and touches a place, otherwise where
  * the rule of 4.2 puts it. **It writes nothing in the world and never the ledger**: the checked place and what the calls cost go back
  * in the result, and the loop checks it again and writes `places/`. A place that breaks a rule gets one repair call with every reason.
+ * Under v5 its calls are also journalled as they come back and it waits while Merge is asleep (complete.ts, hold.ts).
  */
 export function createFoundBuildHandler(o: FoundBuildHandlerOptions): BuildHandler {
   return async (raw) => {
@@ -46,6 +48,9 @@ export function createFoundBuildHandler(o: FoundBuildHandlerOptions): BuildHandl
     const job = parsed.data
     const llm = o.llm
     if (!llm) return { status: 'later' }
+    // Under v5 the job waits while Merge is in bed or the world is being synced, as a session does (hold.ts). With v5 off, nothing changes.
+    const hold = holdUnderV5(o.dir, o.now())
+    if (hold) return { status: 'later', reason: hold }
     const fail = (reason: string, calls?: ReturnType<typeof createWorkerComplete>['calls']) => ({ status: 'failed' as const, reason, extra: { requestId: job.requestId, ...(calls ? { calls } : {}) } })
 
     const nowMs = o.now()
@@ -70,7 +75,7 @@ export function createFoundBuildHandler(o: FoundBuildHandlerOptions): BuildHandl
     }
     if (!chunk) return fail('the world has no room for another place')
 
-    const { complete, calls, nowIso } = createWorkerComplete({ dir: o.dir, llm, nowMs })
+    const { complete, calls, nowIso } = createWorkerComplete({ dir: o.dir, llm, nowMs, job: job.id, now: o.now })
     const placeId = requestId(request.name, new Set(places.map((p) => p.id)))
     const today = localDate(forkling?.timezone ?? 'Europe/Stockholm', nowMs)
     const user = buildFoundBuildUser({ request, kit, chunk })

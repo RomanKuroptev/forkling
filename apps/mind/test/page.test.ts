@@ -80,7 +80,7 @@ describe('reading the page', () => {
         return { parsed: { ok: 'x' }, usage: { input: 10, cacheRead: 0, cacheWrite: 0, output: 5 }, stopReason: 'end_turn' }
       },
     } as unknown as LlmClient
-    const { complete } = createWorkerComplete({ dir, llm, nowMs: Date.parse('2026-11-03T09:00:00Z') })
+    const { complete } = createWorkerComplete({ dir, llm, nowMs: Date.parse('2026-11-03T09:00:00Z'), job: 'tinker-test' })
     await complete('tinker', 'claude-sonnet-5-5', 'make something', z.object({ ok: z.string() }), 100)
     expect(seen[0]!.system).toContain('Rest when the fog comes in.')
     expect(seen[0]!.system).toContain('## Your own notes to yourself')

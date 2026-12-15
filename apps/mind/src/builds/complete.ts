@@ -3,11 +3,12 @@ import { join } from 'node:path'
 import { MindState, type BudgetCall } from '@forkling/schema'
 import { livePrices, type Prices } from '@forkling/sim'
 import { readMoney } from '../credits.ts'
-import { canSpend, guardLedger, costUsd, estimateCallUsd, estimateTokens, MAX_PROMPT_TOKENS, monthOf, readBudgetNow, recordCall } from '../budget.ts'
+import { canSpend, guardLedger, costUsd, estimateCallUsd, estimateTokens, journalSessionCall, MAX_PROMPT_TOKENS, monthOf, readBudgetNow, recordCall } from '../budget.ts'
 import { v5OnIn } from '../acts/adapter.ts'
 import { cacheFor, effortFor, stopFailure, thinkingFor, type LlmClient, type LlmResult } from '../llm.ts'
 import { buildSystem } from '../prompts.ts'
 import { DEFAULT_SEED } from '../seed.ts'
+import { asleepAt } from './hold.ts'
 import type { Complete } from './tinker.ts'
 import type { TickDeps } from '../tick/context.ts'
 import { collect, V5_WORKER_BLOCKS } from '../tick/v5-seams.ts'
@@ -30,8 +31,14 @@ function storedPrices(dir: string): Partial<Prices> | undefined {
  * The model call a build worker's handler makes: the system prompt from the seed, the guards the tick's `ask` has (the prompt
  * size and the month's budget, read once from the ledger), and a list of what each call cost. Nothing is booked here: the worker
  * never writes `brain/budget.json`, so the costs go back in the result for the mind to book (spec 2.2).
+ *
+ * Under v5 two things are added, both as a build session does them (session-job.ts). Each paid call goes to the budget journal the
+ * moment it comes back, marked with the job's id (`job`), so a server that dies before the result is written loses nothing and
+ * `settleJobs` does not book it again; a call that could not be journalled goes back unmarked and is booked at the settle, as before.
+ * And no call is made while Merge is in bed (`now` is the clock; the job's own start when it is not given): the handler holds the
+ * job at night (hold.ts), and this stops a later call of a job that ran into bedtime. With v5 off neither is read.
  */
-export function createWorkerComplete(o: { dir: string; llm: LlmClient; nowMs: number }): { complete: Complete; calls: BudgetCall[]; nowIso: string } {
+export function createWorkerComplete(o: { dir: string; llm: LlmClient; nowMs: number; job: string; now?: () => number }): { complete: Complete; calls: BudgetCall[]; nowIso: string } {
   const nowIso = new Date(o.nowMs).toISOString()
   const seed = existsSync(join(o.dir, 'self/seed.md')) ? readFileSync(join(o.dir, 'self/seed.md'), 'utf8') : DEFAULT_SEED
   const page = existsSync(join(o.dir, 'self/page.md')) ? readFileSync(join(o.dir, 'self/page.md'), 'utf8') : ''
@@ -50,12 +57,16 @@ export function createWorkerComplete(o: { dir: string; llm: LlmClient; nowMs: nu
   const complete: Complete = async (kind, model, user, schema, maxTokens) => {
     const tokens = estimateTokens(system) + estimateTokens(user)
     if (tokens > MAX_PROMPT_TOKENS || !canSpend(ledger, estimateCallUsd(model, tokens, maxTokens))) return null
+    if (v5 && asleepAt(o.dir, o.now ? o.now() : o.nowMs)) return null
     const effort = effortFor(kind)
     const thinking = thinkingFor(model, effort)
     const cache = cacheFor(kind, model, v5)
     const result = await o.llm.complete({ kind, model, system, user, maxTokens, effort, ...(thinking ? { thinking } : {}), ...(cache ? { cache } : {}), schema })
     const call: BudgetCall = { at: nowIso, kind, model, ...result.usage, usd: costUsd(model, result.usage) }
-    calls.push(call)
+    if (v5) {
+      const marked: BudgetCall = { ...call, job: o.job }
+      calls.push(journalSessionCall(o.dir, marked) ? marked : call)
+    } else calls.push(call)
     ledger = recordCall(ledger, call)
     return result
   }

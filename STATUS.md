@@ -17,7 +17,7 @@ The live Merge is v0.19.4 with `v5.on` off, unchanged. `main` holds all of v5 be
 
 **Open (drafts of 15 December, in parallel):**
 - **The fresh start as one command, and its runbook (#601, a draft):** `migrate-fresh --archive v2 --v5 --ref <tag> --start-points 600 --day-one <date>` (v5.on, the approved seed sentence, credits, `.gitignore`, the template's workflows, `ownerName`, `mind/reviews/` archived; a dry run without `--apply`, a no-op the second time, unchanged without `--v5`); `setup-labels` for the nine labels; the seed sentence in the template and the three sample worlds (no prompt golden changed); ending a trial early costs 0 points; [`docs/ops/v5-fresh-start.md`](docs/ops/v5-fresh-start.md); [the decisions of 15 December](docs/decisions/2026-12-15-fresh-start-choices.md).
-- The site's look fixes; a real mark for the test adapter; the other build jobs' calls in the budget journal; the fast-forward and qa fixtures. Each is its own draft.
+- The site's look fixes; a real mark for the test adapter; the other build jobs' calls in the budget journal, and those jobs held while Merge is asleep (#600); the fast-forward and qa fixtures. Each is its own draft.
 
 **Left before launch,** in the runbook's order ([`docs/ops/v5-fresh-start.md`](docs/ops/v5-fresh-start.md)):
 1. The drafts above merged; Roman's look at the starting blocklist (`apps/mind/src/web/blocklist.ts`, merged without it).
