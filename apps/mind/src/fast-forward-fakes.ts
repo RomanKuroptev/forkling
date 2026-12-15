@@ -166,6 +166,7 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
         const rest = [step('rest', null, 30, 'Rest after.', v5Fields('resting')), step('rest', null, 30, 'Rest some more.', v5Fields('resting a bit more'))]
         // Under v5: the map first (a search, then the map), the proposal on a later morning, then the plain days as before.
         // With build sessions on too: decided 14 judges the map and the proposal in every v5 run, so the quest steps are not left out.
+        // The map's morning has the sketch and no build step: a session needs the whole day's 300 points in hand, and the search and the map come first.
         const quest =
           !opts.v5
             ? []
@@ -178,7 +179,7 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
           thought: 'A small thing first.',
           longGoal: null,
           dropLongGoal: false,
-          plan: [...quest, opts.build ? step('build', 'Colour clock', 45, 'I want to make a clock out of colour, a bit at a time.', v5Fields('building the colour clock')) : sketch, ...rest],
+          plan: [...quest, opts.build && !(opts.v5 && !mapped) ? step('build', 'Colour clock', 45, 'I want to make a clock out of colour, a bit at a time.', v5Fields('building the colour clock')) : sketch, ...rest],
           planReason: 'A day with one small thing in it.',
           stayUpLate: null,
         }

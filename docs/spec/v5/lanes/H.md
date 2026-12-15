@@ -116,6 +116,8 @@ pnpm --filter @forkling/mind fast-forward --world <copy> --days 35 --cap 3 --sta
 
 Found in these runs and fixed after them: the run's own count of spend ($0.228) was higher than what the world's ledger booked ($0.165), by the sleep rewrite of every night after the first ($0.0105 each). The fake model gave every sleep batch the same id (`fake-batch-1`), and the engine books a batch once by its id, so it took each later night's rewrite for one already booked ("booked before a tick that died"). A real batch id is never repeated; the fake's now is not either. T1 was run again after the fix (the numbers above; before it, on c9981997, the same verdicts with $0.165 in the ledger). The mixed run and the 35-day run were made before the fix; no rule's verdict depends on it.
 
+Also fixed after them (found by lane C): `fast-forward --sessions --dry-run` on a v5 world failed "no map on day 1, no checked proposal by day 3". The judge was right and the fake was wrong: with sessions on, the fake model left the search, the map and the proposal out of its morning plan. It plans them now; the map's morning has the sketch and no build step, because a session needs the day's 300 points in hand and the search and the map are paid first. A 3-day v5 dry run with `--sessions` (engine 95a2b99c with this fix): PASS, 18,723 ticks, 0 crashes, 2 build sessions, 12 rules kept, 0 broken, 3 not judged (the trial's end; acts, "no act came up in this run", since a sessions run has no sketch on the trial; and the build plan and review, which wait for lane F in the run).
+
 ## Which lane's merge each rule needs to run for real
 
 - The map, the checked proposal, unchecked main claims, waiting and trials, later and no answer, trial end, field notes, hints, strangers: B.

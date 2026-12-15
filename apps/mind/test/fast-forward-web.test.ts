@@ -117,9 +117,14 @@ describe('the fake model in a v5 world', () => {
     expect((await llm.fetchBatch(next, SleepRewriteAnswer)).status).toBe('done')
   })
   it('plans the map on day 1 with build sessions on too (a v5 run with --sessions failed "no map on day 1" without it)', async () => {
-    const answer = (await fakeModel({ v5: true, build: true }).complete(morning)).parsed as { plan: { verb: string; target: string | null }[] }
-    expect(answer.plan.map((s) => s.verb)).toEqual(['wander', 'propose', 'build', 'rest', 'rest'])
+    // The sketch and no build step on the map's morning: a session needs 300 points in hand, and the search and the map are paid first.
+    const llm = fakeModel({ v5: true, build: true })
+    const answer = (await llm.complete(morning)).parsed as { plan: { verb: string; target: string | null }[] }
+    expect(answer.plan.map((s) => s.verb)).toEqual(['wander', 'propose', 'tinker', 'rest', 'rest'])
     expect(answer.plan[1]!.target).toBe('ways')
+    await llm.complete(ask('scout', ''))
+    const next = (await llm.complete(morning)).parsed as { plan: { verb: string }[] }
+    expect(next.plan.map((s) => s.verb)).toEqual(['propose', 'build', 'rest', 'rest'])
     const v4 = (await fakeModel({ build: true }).complete(morning)).parsed as { plan: { verb: string }[] }
     expect(v4.plan.map((s) => s.verb)).toEqual(['build', 'rest', 'rest'])
   })
