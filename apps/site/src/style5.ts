@@ -78,15 +78,16 @@ export const STYLE_V5 = `/* The v5 front page: two big windows (the rent, the lo
 .mark.out { background: var(--sun); }
 .mark.none { background: #d9d3e8; color: var(--quiet); border-style: dashed; }
 .q-quote { color: var(--ink); }
-/* One rule for a source: its link follows the quote on the same line, and breaks where the line ends. It never drops to a line of its own. */
-.q-quote a { word-break: break-all; }
+/* One rule for a source: its link is joined to the end of its quote, so it starts on the line the quote ends on, and it breaks between its parts (the page writes the places). */
+.q-quote a { overflow-wrap: normal; }
 .q-sr, .q-data { margin: 4px 0; padding: 4px 10px; background: #f3ecff; border: 0; border-left: 6px solid var(--purple); font-size: 24px; line-height: 1.15; }
 .q-data { background: #fff7e6; border-left-color: var(--peach); }
 .q-srwho { color: var(--purple); }
 /* The quest pages: trials, the map of ways, hints, the ledger. */
 .q-trial { display: grid; gap: 4px; padding: 4px 0 10px; }
 .q-trial + .q-trial { border-top: 2px solid var(--ink); padding-top: 10px; }
-.q-trial .stamp { justify-self: start; }
+/* A trial's stamp stands above its title, as a stamp does in every list on a phone. */
+.q-trial .stamp { justify-self: start; order: -1; }
 .q-trial p { margin: 0; }
 .q-trial .actions { margin-top: 6px; }
 .q-ttl { font-size: 28px; line-height: 1.1; }
@@ -115,6 +116,7 @@ details.q-cap summary { cursor: pointer; min-height: 44px; }
 .timelapse { list-style: none; padding: 0; counter-reset: lapse; }
 .timelapse .session { counter-increment: lapse; margin: 0 0 14px; }
 .timelapse .session > p:last-child::before { content: counter(lapse) ". "; }
+.timelapse time::after { content: ":"; }
 .q-lives { list-style: none; padding: 0; }
 .q-lives li { padding: 8px 0; border-bottom: 2px dotted #c9a5d8; }
 /* The small rows on the front page, and a field note's sources. */
@@ -147,8 +149,10 @@ ${MENU5_KEYS.map((k) => `.m5-${k} { background-image: url('icons5/${k}.svg'); }`
 /* On a phone a stamp always has its own line above the title: never beside it in one row and above it in the next. */
 @media (max-width: 599px) {
   .q-props li:has(> .stamp), .q-props li:has(> .chip), .q-phead { flex-direction: column; align-items: flex-start; }
-  .q-props li:has(> .stamp) > *, .q-props li:has(> .chip) > *, .q-phead > * { flex: 0 0 auto; max-width: 100%; }
+  .q-props li:has(> .stamp) > *, .q-props li:has(> .chip) > *, .q-phead > *, .q-phead > span:last-child { flex: 0 0 auto; max-width: 100%; }
   .q-wh { flex-direction: column-reverse; align-items: flex-start; }
+  /* Room in the taskbar for a section's whole name ("Field notes") beside the clock. */
+  .m5-page, .taskbar.m5 .tray { padding: 3px 5px; }
   .q-wh p { flex: 0 0 auto; }
 }
 /* The front page in one column: the windows in reading order, with the notes last. In two columns the notes are under the forkling's own window. */

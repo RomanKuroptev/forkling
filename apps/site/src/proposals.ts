@@ -1,6 +1,7 @@
 import { dayNumber, localDateIn, PROPOSAL_LIMITS, type ProposalState, type QuestSummary } from '@forkling/schema'
 import { win } from './front.ts'
 import { esc } from './md.ts'
+import { breakable } from './page5.ts'
 import type { SiteProposal } from './quest-data.ts'
 import { stamp } from './stamps.ts'
 
@@ -79,7 +80,7 @@ export function reasonAdds(reason: string, line: string): boolean {
 }
 
 /** A web address as a link with its host and path as the words. Only https addresses reach here (the schema), and it is escaped. */
-const source = (url: string) => `<a href="${esc(url)}" rel="noopener noreferrer">${esc(url.replace(/^https:\/\//, '').replace(/\/$/, ''))}</a>`
+const source = (url: string) => `<a href="${esc(url)}" rel="noopener noreferrer">${breakable(url.replace(/^https:\/\//, '').replace(/\/$/, ''))}</a>`
 
 /** The second reader's own words: quoted, marked as its own, escaped. Never markup, never a link. */
 const sr = (text: string) => `<blockquote class="q-sr"><span class="q-srwho">second reader:</span> ${esc(text)}</blockquote>`
@@ -152,7 +153,7 @@ export function proposalBody(p: SiteProposal, i: Omit<ProposalsInput, 'add' | 'p
         '<li class="q-fact">',
         mark,
         `<p>${f.main ? '<strong>Main claim:</strong> ' : ''}${esc(f.claim)}</p>`,
-        `<p class="q-quote">“${esc(f.quote)}” ${source(f.url)}</p>`,
+        `<p class="q-quote">“${esc(f.quote)}”&nbsp;${source(f.url)}</p>`,
         c && !c.found && c.readError ? `<p class="quiet">The page could not be read: ${esc(c.readError)}</p>` : '',
         c && !c.found && !c.readError ? '<p class="quiet">These words were not found on the page.</p>' : '',
         r ? `<p class="quiet">Does the page support the claim? The second reader says: <strong>${esc(r.supports)}</strong>.</p>${r.why ? sr(r.why) : ''}` : '',

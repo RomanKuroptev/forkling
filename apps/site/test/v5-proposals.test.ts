@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { PROPOSAL_LIMITS, ProposalCheck, type ProposalReview } from '@forkling/schema'
 import { CONTRADICTED_LINE, DRAFT_CHECK_LINE, keptPrivateLine, LEFT_OUT_LINE, LEFT_OUT_LINE_RETURN, leftOutHiddenLine, NO_CHECK_LINE, NO_REVIEW_LINE, omissionIsPrivate, OMISSIONS_PUBLIC, proposalBody, reasonAdds } from '../src/proposals.ts'
 import { loadQuest } from '../src/quest-data.ts'
+import { breakable } from '../src/page5.ts'
 import { copyOfSample, page, put, readJsonFile, renderAt, windowOf } from './v5-helpers.ts'
 
 /**
@@ -34,7 +35,7 @@ describe('a proposal page', () => {
     const f = windowOf(html, 'facts')
     expect(f.match(/<span class="mark ok">FOUND<\/span>/g)).toHaveLength(2)
     expect(f).toContain('<strong>Main claim:</strong> The jam welcomes AI-assisted entries if they say so.')
-    expect(f).toContain('“AI-assisted entries are welcome if you say so on the page.” <a href="https://jam.example.org/rules" rel="noopener noreferrer">jam.example.org/rules</a>')
+    expect(f).toContain('“AI-assisted entries are welcome if you say so on the page.”&nbsp;<a href="https://jam.example.org/rules" rel="noopener noreferrer">jam<wbr>.example<wbr>.org<wbr>/rules</a>')
     expect(f).toContain('The second reader says: <strong>yes</strong>.</p><blockquote class="q-sr"><span class="q-srwho">second reader:</span> The page says this in its own words.</blockquote>')
   })
   it('with nothing left out there is no second reader window', () => {
@@ -127,8 +128,9 @@ describe('change 7: what the second reader says it leaves out', () => {
   it('the facts: a source’s link stands after its quote, in the quote’s own line', () => {
     const out = renderAt(copyOfSample('day-20'), 'day-20')
     const f = windowOf(page(out, 'proposals/pocket-jam-entry/index.html'), 'facts')
-    expect(f.match(/<p class="q-quote">“[^<]+” <a href="https:\/\/jam\.example\.org\/rules" rel="noopener noreferrer">jam\.example\.org\/rules<\/a><\/p>/g)).toHaveLength(2)
-    expect(page(out, 'v5.css')).toContain('.q-quote a { word-break: break-all; }')
+    expect(f.match(/<p class="q-quote">“[^<]+”&nbsp;<a href="https:\/\/jam\.example\.org\/rules" rel="noopener noreferrer">jam<wbr>\.example<wbr>\.org<wbr>\/rules<\/a><\/p>/g)).toHaveLength(2)
+    // The address may break before a dot or a slash, so it starts on the quote's line; what is in it is still escaped.
+    expect(breakable('a.b/c<d>')).toBe('a<wbr>.b<wbr>/c&lt;d&gt;')
   })
   it('says the same two lines the owner reads on the issue', () => {
     const queue = readFileSync(fileURLToPath(new URL('../../mind/src/proposals/queue.ts', import.meta.url)), 'utf8')

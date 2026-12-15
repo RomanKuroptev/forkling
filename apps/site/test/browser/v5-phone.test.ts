@@ -161,6 +161,19 @@ describe.skipIf(!browser)('the v5 pages in a browser', () => {
     const tops = await phone.evaluate(() => Array.from(document.querySelectorAll('.q-desk .w95')).map((w) => ({ id: w.id, top: w.getBoundingClientRect().top })).sort((x, y) => x.top - y.top).map((w) => w.id))
     expect(tops).toEqual(['rent', 'live', 'logbook', 'rows', 'proposals', 'notebox'])
     await phone.context().close()
+    // Days 1 and 7 too: neither column ends far under the other, and the notes are last on a phone.
+    for (const name of ['day-1', 'day-7'] as const) {
+      const o = site(name)
+      const wide = await open(o, 'index.html', 1280)
+      const l = await box(wide, '.q-desk .col-a')
+      const r = await box(wide, '.q-desk .col-b')
+      expect(Math.abs(l.y + l.height - (r.y + r.height)), name).toBeLessThan(250)
+      await wide.context().close()
+      const small = await open(o, 'index.html', 390)
+      const last = await small.evaluate(() => Array.from(document.querySelectorAll('.q-desk .w95')).sort((x, y) => y.getBoundingClientRect().top - x.getBoundingClientRect().top)[0]!.id)
+      expect(last, name).toBe('notebox')
+      await small.context().close()
+    }
   }, 60_000)
 
   it('on a phone every stamp has its own line above its title, on the front page, the quest and the lists', async () => {
@@ -178,6 +191,9 @@ describe.skipIf(!browser)('the v5 pages in a browser', () => {
       })
       expect(beside.rows, rel).toBeGreaterThan(0)
       expect(beside.bad, rel).toEqual([])
+      // A row is as tall as its stamp and its words, with no empty room between them.
+      const gaps = await page.evaluate(() => Array.from(document.querySelectorAll('.q-props li, .q-phead')).filter((row) => { const kids = Array.from(row.children).map((k) => k.getBoundingClientRect()); return kids.some((k, n) => n > 0 && k.top - kids[n - 1]!.bottom > 12) }).length)
+      expect(gaps, rel).toBe(0)
       await page.context().close()
     }
     // The stamp of a trial on the front page is the cyan ON TRIAL of every other page.
@@ -186,6 +202,9 @@ describe.skipIf(!browser)('the v5 pages in a browser', () => {
     const colour = (sel: string, p: Page) => p.locator(sel).first().evaluate((el) => getComputedStyle(el).backgroundColor)
     const quest = await open(out, 'quest/index.html', 390)
     expect(await colour('#rows .stamp.s-trial', front)).toBe(await colour('#trials .stamp.s-trial', quest))
+    // On the quest page too a trial's stamp is above its title.
+    const trials = await quest.locator('.q-trial').evaluateAll((els) => els.map((t) => t.querySelector('.stamp')!.getBoundingClientRect().bottom <= t.querySelector('.q-ttl')!.getBoundingClientRect().top + 0.5))
+    expect(trials).toEqual([true, true])
     await front.context().close()
     await quest.context().close()
   }, 60_000)

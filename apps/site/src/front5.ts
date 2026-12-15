@@ -220,6 +220,9 @@ export function rentWindow(i: RentInput, extra = ''): string {
   )
 }
 
+/** From this many rows in the right column's two lists ("in short" and the proposals), the notes window moves to the left column. */
+export const NOTES_LEFT_ROWS = 5
+
 export function frontBodyV5(i: FrontV5Input): string {
   const { name, owner, quest: q } = i
   const rent = rentWindow(i)
@@ -289,13 +292,16 @@ export function frontBodyV5(i: FrontV5Input): string {
   // The title is short enough for a phone: "notes.exe - say hi to Merge" was cut with an ellipsis at 390 px.
   const notes = win('notebox', 'notes.exe', noteBody)
 
+  const notesLeft = rowItems.length + shown.length >= NOTES_LEFT_ROWS
   return [
     bootScreen(i),
     `<h1 class="headline q-headline">${esc(headline(name, i.rentUsd))}</h1>`,
     '<div class="desk q-desk">',
-    // On a laptop the notes stand in the left column, so the two columns end near each other; on a phone they stay last (`order` in v5.css).
-    `<div class="col-a">${rent}${live}${notes}</div>`,
-    `<div class="col-b">${logbook}${who}${rows}${strip}</div>`,
+    // On a laptop the two columns should end near each other. When the right one is long (five or more rows of trials, works, notes
+    // and proposals: day 20), the notes stand in the left one; else they end the right one. On a phone they are last either way
+    // (`order` in v5.css).
+    `<div class="col-a">${rent}${live}${notesLeft ? notes : ''}</div>`,
+    `<div class="col-b">${logbook}${who}${rows}${strip}${notesLeft ? '' : notes}</div>`,
     '</div>',
     i.asleep ? sleepDialog(i) : '',
     '<p class="foot"><a href="under-the-hood/">Under the hood: the budget, the points and the numbers</a></p>',

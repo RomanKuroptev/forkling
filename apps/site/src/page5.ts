@@ -44,6 +44,13 @@ export function framed5(o: { title: string; active: string; body: string }): str
   return [`<h1 class="headline q-headline">${heading}</h1>`, '<div class="q-stack">', win('page5', fileOf(o.active), body, 'q-page'), '</div>'].join('\n')
 }
 
+/**
+ * A web address as the words of a link that follows a quote: escaped, with a place to break before each dot and slash. So the link
+ * starts on the quote's own line and breaks between its parts ("jam.example.org" and "/rules"), never in the middle of a word and
+ * never by dropping whole to a line of its own.
+ */
+export const breakable = (text: string): string => text.split(/(?=[./])/).map(esc).join('<wbr>')
+
 // ---- the short date of a v5 page: "13 Dec, day 4"
 
 const dayMonth = (tz: string, at: Date, year = false) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) }).format(at)
