@@ -23,10 +23,9 @@ export const DRAFT_CHECK_LINE = 'Merge is still changing this proposal. The mark
 
 /**
  * THE ONE SWITCH for the second reader's list of what a proposal leaves out (`omissions`) on the public site.
- * OPEN QUESTION, asked of Roman on 14 December 2026 and not answered yet: are the omissions public? `decided.md` 10.9 says the second
- * reader's remarks about tax and payment are not shown; his change 7 of the same day puts the list on the proposal's page. Until he
- * answers, they are shown (`true`), without any line that `omissionIsPrivate` holds back. Set this to `false` and the page says only
- * how many things there are. What the second reader says about the owner's own part (`romanPartMissing`) is never shown, either way.
+ * Roman's decision of 15 December 2026 (decided 10.9, which it replaces): the list is public (`true`), without any line that
+ * `omissionIsPrivate` holds back; those are counted as "kept private". Set this to `false` and the page says only how many things
+ * there are. What the second reader says about the owner's own part (`romanPartMissing`) is never shown, either way.
  */
 export const OMISSIONS_PUBLIC: boolean = true
 

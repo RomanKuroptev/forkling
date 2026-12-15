@@ -39,13 +39,13 @@ Order: 6, 7, the rest of 8, 9.
 - **The ledger** reads `brain/credits.json` (earned rows with `source`, the day and the proposal; gifts and spent as one total a month; `note` never) and `brain/budget.json` (`spentUsd`, `capUsd`, `serverUsd`, `history`). The cap shown is decided 6.5: `capUsd` plus the month's gifts plus `capRaiseUsd`. A budget file of another month is said to be of that month. No sample world has a budget file; the picture with one is made through the schema.
 - **The menu.** World is the front page (as in the mockup). Who am I is `/about/`, else `/page/`; Past lives is `/v1/`, else `/archive/`; an entry without its page is not drawn. Workshop is also the current entry on `/gallery/` and `/projects/` (one page for the three is slice 8). The pages the eight do not name are linked from the front page ("More of Merge's pages:"). Every page of a v5 world links `v5.css`, which holds the menu's styles; the icons are `icons5/<key>.svg`.
 - **The time of the server's last answer** is said by `clockIn` and `liveStatus` in `front5.js` (kept as text in `front5.ts`, so the page and the test run the same lines).
-- **`OMISSIONS_PUBLIC`** (`proposals.ts`) is the one switch for the open question of whether the second reader's omissions are public. Shown until Roman answers; a line that names the owner or speaks of tax, a passport, an identity document or a bank account number is counted and not shown, whatever the switch says.
+- **`OMISSIONS_PUBLIC`** (`proposals.ts`) is the one switch for the second reader's list of what a proposal leaves out. Roman decided on 15 December 2026 that the list is public (decided 10.9); a line that names the owner or speaks of tax, a passport, an identity document or a bank account number is counted and not shown, whatever the switch says.
 
 ## Needs from other lanes
 
 - **Coordinator, `ci.yml` (done in #598, on the coordinator's word):** the `browser` job runs `pnpm vitest run apps/site/test/browser` with `FORKLING_BROWSER=1`; a missing browser fails there. In the `check` job the tests run with whatever Chrome the runner has, and are reported as skipped when it has none.
 - **Lane S, done in #598 on the coordinator's word:** the thought line in the day 1 and day 20 sample `now.json` (all three said the day 7 thought). `apps/site/test/v5-samples-now.test.ts` holds each sample's `now.json` to its own world.
-- **Roman, open:** are the second reader's omissions public? (`OMISSIONS_PUBLIC`.)
+- **Roman, answered on 15 December 2026:** the second reader's omissions are public, with the private lines counted; the ledger may show the budget split ([the decision](../../../decisions/2026-12-14-site-mockups.md)).
 - **Lane B, for information:** the site holds a copy of `LEFT_OUT_LINE` and `LEFT_OUT_LINE_RETURN`; a test reads `apps/mind/src/proposals/queue.ts` and fails if they drift.
 - **Lane S, for information:** `questSummary` writes "waiting for Roman" into `trying`. The site builds that line itself from the owner setting; the viewer's board and `now.json` still say "Roman".
 - **A build step for a still of the world** (Merge's own workflows): not started, nobody's yet.
