@@ -77,6 +77,14 @@ export function Forkling() {
     return solidBody(root)
   }, [gltf])
 
+  // How far the body reaches behind its middle at size 1 (it faces +z in its own frame): the same box the audit harness reads, since a
+  // skinned mesh keeps the box it is first measured with. The player keeps the visitor that far and more from its back (issue 613).
+  const reachBehind = useMemo(() => {
+    model.updateMatrixWorld(true)
+    const box = new THREE.Box3().setFromObject(model)
+    return box.isEmpty() ? 0 : Math.max(0, -box.min.z)
+  }, [model])
+
   // A body may have a screen: a mesh named `Face` is painted with the face (awake, in a step, asleep, no signal) from what the viewer has.
   // Made in an effect, not in render: React may render twice and keep the first result, which would paint a canvas the mesh does not show.
   const screen = useRef<ReturnType<typeof createFaceScreen> | null>(null)
@@ -203,6 +211,7 @@ export function Forkling() {
     mergeSpot.position = { x: view.shown.x, z: view.shown.z }
     if (scaler.current) mergeSpot.scale = scaler.current.scale.x
     mergeSpot.heading = view.heading
+    mergeSpot.back = reachBehind * mergeSpot.scale
 
     if (screen.current) {
       const now = clock.now()

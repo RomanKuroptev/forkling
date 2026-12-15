@@ -167,7 +167,7 @@ export function Player() {
     const speed = { x: onLand && onLand.x !== p.x ? 0 : v.x, z: onLand && onLand.z !== p.z ? 0 : v.z }
     // Near Merge only the speed toward Merge stops: the visitor slides on round it rather than stopping dead where it stands. The
     // full distance is in front of its face; behind it, less.
-    const round = merge ? keepAwayStep(merge, lastOnLand.current, onLand ?? { x: p.x, z: p.z }, speed, keepFor(mergeSpot.scale), mergeSpot.heading) : null
+    const round = merge ? keepAwayStep(merge, lastOnLand.current, onLand ?? { x: p.x, z: p.z }, speed, keepFor(mergeSpot.scale), mergeSpot.heading, mergeSpot.back) : null
     const kept = round?.at ?? onLand
     if (kept) {
       const keptSpeed = round?.v ?? speed

@@ -16,6 +16,23 @@ export const KEEP_FROM_MERGE = 1.6
  * visitor but air: an invisible wall short of the room's middle (day-30).
  */
 export const BEHIND_MERGE = 1.0
+/**
+ * How far the visitor's middle stays behind the back of Merge's drawn body, in meters: the 0.3 m that keeps the camera off it, and a
+ * little room for the visitor's capsule sliding round. The distance behind is at least this past how far the body reaches behind its
+ * middle (its tail and all): at Home's desk Merge's drawn box reaches 0.78 m behind it, and the plain 1.0 m left a visitor walking up
+ * from the room's middle 0.24 m from it, with the camera over its tail (issues 613, 608, 618; v5-day-20).
+ */
+export const CLEAR_OF_BODY = 0.4
+
+/**
+ * How near the visitor's middle comes to Merge's from behind, for the distance `keep` in front, with its drawn body reaching `back`
+ * behind its middle (at its drawing scale; unknown is 0): the usual share of `keep`, or further when the body reaches further back,
+ * but never more than `keep` itself.
+ */
+export function behindFor(keep: number, back = 0): number {
+  return Math.min(keep, Math.max((keep * BEHIND_MERGE) / KEEP_FROM_MERGE, back + CLEAR_OF_BODY))
+}
+
 /** Merge's drawn scale indoors (`INDOOR_SCALE` in `Forkling.tsx`), the size `KEEP_FROM_MERGE` is for. */
 const INDOOR_SCALE = 1.35
 
@@ -45,13 +62,13 @@ export function keepAwayFrom(merge: Point, prev: Point, next: Point, keep = KEEP
  * on sliding past. Stopping it dead each frame (the first try) left a visitor that Merge had walked up to stuck where it stood, unable
  * to walk on past Merge with nothing in front of it: an invisible wall (day-0, inside Home's door).
  */
-export function keepAwayStep(merge: Point, prev: Point, next: Point, v: Point, keep = KEEP_FROM_MERGE, heading?: number): { at: Point; v: Point } | null {
+export function keepAwayStep(merge: Point, prev: Point, next: Point, v: Point, keep = KEEP_FROM_MERGE, heading?: number, reach = 0): { at: Point; v: Point } | null {
   // The circle kept clear: round Merge's middle, or, when the way it faces is known, moved forward so it reaches `keep` in front of
-  // its face and only `keep * BEHIND_MERGE / KEEP_FROM_MERGE` behind it.
+  // its face and only `behindFor(keep, reach)` behind it (`reach`: how far its drawn body reaches behind its middle).
   let centre = merge
   let radius = keep
   if (heading !== undefined) {
-    const back = (keep * BEHIND_MERGE) / KEEP_FROM_MERGE
+    const back = behindFor(keep, reach)
     const shift = (keep - back) / 2
     centre = { x: merge.x + Math.sin(heading) * shift, z: merge.z + Math.cos(heading) * shift }
     radius = (keep + back) / 2
