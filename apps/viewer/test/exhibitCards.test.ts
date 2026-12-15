@@ -47,6 +47,13 @@ describe('what each exhibit shows on its face (issues 347, 355: no more blank bo
     expect(g.text).toContain('5 works')
   })
 
+  it('the gallery with no works yet says so, and does not invite a click into an empty list (#615)', () => {
+    const g = cardContent(exhibit({ kind: 'gallery', ref: null, label: 'Every work I have made, in one place.' }), 'terminal', null, 0)
+    expect(g.text).toBe('Every work I have made, in one place. No works yet.')
+    expect(g.text).not.toMatch(/click to open|0 works/i)
+    expect(cardContent(exhibit({ kind: 'gallery', ref: null, label: 'All of them.' }), 'terminal', null, 1).text).toBe('All of them. 1 work. Click to open.')
+  })
+
   it('a card with no words and no picture says so (what the scene list reports, and the harness flags)', () => {
     const c = cardContent(exhibit({ label: '   ' }), 'shelf', null, 0)
     expect(c.shows).toBe('nothing')

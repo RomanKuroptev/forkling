@@ -1,7 +1,7 @@
 import type { QuestSummary } from '@forkling/schema'
 import { describe, expect, it } from 'vitest'
 import { readQuest, questUrls } from '../src/world/questStore.ts'
-import { QUEST_BOARD_FIGURE, boardHeightFor, boardLines, dayFor, questHref } from '../src/world/questBoardLayout.ts'
+import { QUEST_BOARD_FIGURE, boardHeightFor, boardLines, dayFor, fitPx, questHref } from '../src/world/questBoardLayout.ts'
 
 const quest = (over: Partial<QuestSummary> = {}): QuestSummary => ({ day: 7, earnedUsd: 12.5, rentUsd: 10.5, ownUsd: 0, giftsUsd: 0, spentUsd: 0, capRaiseUsd: 0, trials: [], waiting: null, trying: 'scouting ways to earn', ...over })
 const texts = (l: ReturnType<typeof boardLines>) => l.map((o) => o.text)
@@ -32,7 +32,28 @@ describe('the quest board (spec v5 8.2)', () => {
     expect(texts(boardLines(quest({ trying: 'waiting for Roman: Tiny prints' }), 7))).toContain('now: waiting for Roman: Tiny prints')
   })
   it('shows NO SIGNAL and invents no number without quest data', () => {
-    expect(texts(boardLines(null, 4))).toEqual(['DAY 4', 'NO SIGNAL'])
+    const lines = boardLines(null, 4)
+    expect(texts(lines).slice(0, 2)).toEqual(['DAY 4', 'NO SIGNAL'])
+    expect(lines.filter((l) => l.role === 'signal')).toHaveLength(1)
+    // Under the bar, a small plain line or two in the board's own words, and no number at all.
+    const notes = lines.slice(2)
+    expect(notes.length).toBeGreaterThan(0)
+    for (const n of notes) {
+      expect(n.role).toBe('note')
+      expect(n.text).not.toMatch(/\d|\$/)
+    }
+  })
+  it('fits NO SIGNAL on one line inside its bar (#614: it wrapped onto two overlapping lines)', () => {
+    // Press Start 2P is square: a character is about as wide as the size in pixels.
+    const square = (text: string) => (px: number) => text.length * px
+    const room = 512 - 2 * 36
+    const px = fitPx(square('NO SIGNAL'), 54, room)
+    expect(square('NO SIGNAL')(px)).toBeLessThanOrEqual(room)
+    expect(px).toBeGreaterThanOrEqual(40)
+    expect(px).toBeLessThanOrEqual(54)
+    // A line that already fits keeps its size, and nothing goes below the smallest size.
+    expect(fitPx(square('NO'), 54, room)).toBe(54)
+    expect(fitPx(square('x'.repeat(200)), 54, room, 20)).toBe(20)
   })
   it('works out the day from dayOne alone, in the world time zone', () => {
     expect(dayFor('2026-12-10', 'Europe/Stockholm', Date.parse('2026-12-12T12:00:00Z'))).toBe(3)
