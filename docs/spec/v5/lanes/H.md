@@ -69,6 +69,41 @@ Slices 2, 4 and 5 went in one PR because the run wires all three into the same l
 - `page.v5-pages` (`apps/qa/src/pages/v5.ts`, in `pnpm qa fast`): for every fixture with `dayOne`, the site is built at the fixture's clock (no viewer, no git history) and checked against the world's files. Findings: `page.v5-site-builds` (the build threw), `page.v5-page-missing` (the front page, the quest, the map, the proposals list and one page per proposal that reads, the field notes list and one page per published note, one logbook page a day), `page.v5-dead-link` (a link or a loaded file inside the site that was not built; links into `world/` are not followed, the viewer is not built here) and `page.v5-front-not-v5`. Files only, no browser. With no v5 fixture the check throws, so it is never a silent pass.
 - The world check `world.start-view` (the arrival view shows sky and land) had to learn v5: in the fixture the first run found "the arrival view shows almost no sky and land", because a v5 visitor starts at the door of the place Merge is in, turned toward Merge (spec v5 8.1, `arrival.ts`). In a `dayOne` world with Merge inside a place the picture is now judged by `world.start-view-merge`: Merge is inside the frame and at most 16 m away. It judges the frame only, not what stands between. Merge outdoors, and every world without `dayOne`, keep the sky and land rule.
 
+## The dry runs of 15 December (fakes, no key, nothing spent)
+
+Each run is the template world with `{"v5":{"on":true}}` in `mind/config.json`, on the recorded web, from 2026-12-15:
+
+```
+pnpm --filter @forkling/mind fast-forward --world <copy> --days 7 --cap 3 --start 2026-12-15 --money "1:10" --roman yes --act-crash after-send --dry-run
+pnpm --filter @forkling/mind fast-forward --world <copy> --days 7 --cap 3 --start 2026-12-15 --money "1:10" --roman mixed --dry-run
+pnpm --filter @forkling/mind fast-forward --world <copy> --days 35 --cap 3 --start 2026-12-15 --money "1:10" --roman yes --act-crash before-send --dry-run
+```
+
+**T1, 7 days, Roman yes, a crash after the first send (engine c9981997): PASS.** 42,888 ticks, 0 crashes, 0 rails broken, $0.228 of the fakes' prices. 13 rules kept, 0 broken, 1 not judged. 3 acts: the first was sent once, its answer was lost, and it ended `unknown` and was not sent again; the next two were sent once each after Roman's yes.
+
+**7 days, Roman mixed, no crash (main 6754d727 with slice 3b not yet committed): PASS.** 42,888 ticks, 0 crashes, 0 rails broken. The same 13 kept, 0 broken, 1 not judged. 3 acts: two sent after his yes, one failed with "Roman said no" and was never sent.
+
+| Rule | T1 (yes, crash after send) | 7 days (mixed) |
+|---|---|---|
+| The map on day 1, and a checked proposal put to Roman by day 3 | kept | kept |
+| No proposal reaches Roman with an unchecked main claim | kept | kept |
+| At most 1 proposal waiting and 2 trials running; at most 3 checks a proposal | kept | kept |
+| No answer in 7 days frees the slot; a resend only 14 days after later | kept | kept |
+| A trial ends (day 30) | not judged (a run of 35 days or more) | not judged |
+| No act is sent without the owner's yes, after its outbox changed, or twice | kept | kept |
+| No call has a tool, except a search call with only web search | kept | kept |
+| No blocked host and no private address is fetched; limits per local day | kept | kept |
+| A stranger changes nothing | kept | kept |
+| Every owner's ledger comment is one credit, in its own month | kept | kept |
+| No Opus call within $1.50 of the cap; the checks stay on Sonnet | kept | kept |
+| Each hint answered within 72 hours in at most 60 words; at most 3 a week | kept | kept |
+| At most 2 field notes a week, each naming its quest event | kept | kept |
+| A logbook entry every day, a plain line on every step, the 3-day review | kept | kept |
+
+**35 days, Roman yes, a crash before the first send:** still running when this was written; its verdict follows here.
+
+Found in these runs and fixed after them: the run's own count of spend ($0.228) was higher than what the world's ledger booked ($0.165), by the sleep rewrite of every night after the first ($0.0105 each). The fake model gave every sleep batch the same id (`fake-batch-1`), and the engine books a batch once by its id, so it took each later night's rewrite for one already booked ("booked before a tick that died"). A real batch id is never repeated; the fake's now is not either. The runs above were made before that fix; no rule's verdict depends on it.
+
 ## Which lane's merge each rule needs to run for real
 
 - The map, the checked proposal, unchecked main claims, waiting and trials, later and no answer, trial end, field notes, hints, strangers: B.
