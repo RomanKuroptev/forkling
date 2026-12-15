@@ -21,16 +21,18 @@ export interface Tile {
 
 export const TAB_LABELS: Record<TileKind, string> = { sketch: 'sketches', work: 'works', build: 'builds' }
 
-export function tiles(projects: readonly SiteProject[], works: readonly SiteWork[]): Tile[] {
+/** `onePerProject` (v5, the phone repairs): a project is one tile, with its newest picture, not one tile for each session. */
+export function tiles(projects: readonly SiteProject[], works: readonly SiteWork[], o: { onePerProject?: boolean } = {}): Tile[] {
   const out: Tile[] = []
   for (const { meta, hasThumb } of works) {
     if (!hasThumb || meta.status === 'scrap') continue
     out.push({ kind: meta.size === 'sketch' ? 'sketch' : 'work', title: meta.title, image: `works/${meta.id}/thumb.png`, href: `workshop/${meta.id}.html`, at: meta.made })
   }
   for (const { project, shots } of projects) {
+    const newest = o.onePerProject ? shots.reduce((at, x, n) => (x ? n : at), -1) : -1
     project.sessions.forEach((s, n) => {
       const shot = shots[n]
-      if (shot) out.push({ kind: 'build', title: project.name, image: `projects/${project.id}/${shot}`, href: `projects/${project.id}/`, at: s.at })
+      if (shot && (!o.onePerProject || n === newest)) out.push({ kind: 'build', title: project.name, image: `projects/${project.id}/${shot}`, href: `projects/${project.id}/`, at: s.at })
     })
   }
   return out.sort((a, b) => b.at.localeCompare(a.at))

@@ -21,13 +21,13 @@ const V4_LABELS = ['Home', 'Journal', 'Notebook', 'Obsessions', 'Why?', 'Under t
 
 describe('the v5 menu', () => {
   it('the eight, in the order of the mockup, each only when its page exists', () => {
-    const all = menu5({ quest: true, proposals: true, about: true, page: true, v1: true, archive: true })
+    const all = menu5({ quest: true, proposals: true, about: true, page: true, past: true })
     expect(all.map((e) => e.label)).toEqual(['World', 'Quest', 'Logbook', 'Proposals', 'Workshop', 'Notes', 'Who am I', 'Past lives'])
-    expect(all.map((e) => e.path)).toEqual(['index.html', 'quest/', 'journal/', 'proposals/', 'workshop/', 'notes/', 'about/', 'v1/'])
+    expect(all.map((e) => e.path)).toEqual(['index.html', 'quest/', 'journal/', 'proposals/', 'workshop/', 'notes/', 'about/', 'past/'])
     expect(all.map((e) => e.key)).toEqual(MENU5_KEYS)
-    const few = menu5({ quest: true, proposals: false, about: false, page: false, v1: false, archive: false })
+    const few = menu5({ quest: true, proposals: false, about: false, page: false, past: false })
     expect(few.map((e) => e.label)).toEqual(['World', 'Quest', 'Logbook', 'Workshop', 'Notes'])
-    expect(menu5({ quest: true, proposals: false, about: false, page: true, v1: false, archive: true }).map((e) => e.path)).toEqual(['index.html', 'quest/', 'journal/', 'workshop/', 'notes/', 'page/', 'archive/'])
+    expect(menu5({ quest: true, proposals: false, about: false, page: true, past: true }).map((e) => e.path)).toEqual(['index.html', 'quest/', 'journal/', 'workshop/', 'notes/', 'page/', 'past/'])
   })
 
   it('day 20: six entries on every page (no about page and no past life in the sample), none of the v4 ones', () => {
@@ -59,7 +59,8 @@ describe('the v5 menu', () => {
     const html = page(out, 'quest/index.html')
     expect(labels(html, 'menu')).toEqual(['World', 'Quest', 'Logbook', 'Proposals', 'Workshop', 'Notes', 'Who am I', 'Past lives'])
     expect(html).toContain('<a href="../about/"><span class="m5-ic m5-me" aria-hidden="true"></span><span>Who am I</span></a>')
-    expect(html).toContain('<a href="../v1/"><span class="m5-ic m5-past" aria-hidden="true"></span><span>Past lives</span></a>')
+    expect(html).toContain('<a href="../past/"><span class="m5-ic m5-past" aria-hidden="true"></span><span>Past lives</span></a>')
+    expect(filesUnder(out)).toContain('past/index.html')
     expect(filesUnder(out)).toContain('about/index.html')
     expect(filesUnder(out)).toContain('v1/index.html')
   })

@@ -29,6 +29,8 @@ import { loadProjects, projectChangeLookup, projectFeedItems, publishProjects, r
 import { loadQuest, v5On } from './quest-data.ts'
 import { frontBodyV5, frontPicture, FRONT_SCRIPT_V5, logbookEntry, logbookShare } from './front5.ts'
 import { renderProposals } from './proposals.ts'
+import { FRAME_SCRIPT_V5 } from './frame5.ts'
+import { ORDINALS, pastBody, type PastLife } from './past.ts'
 import { STYLE_V5 } from './style5.ts'
 import { icon5Svg, menu5, menu5Html, MENU5_KEYS, type Menu5Entry } from './menu5.ts'
 import { questPages, renderQuest } from './quest.ts'
@@ -314,21 +316,29 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   const mergeAbout = loadAbout(world)
   const selfRequests = loadSelfRequests(world)
   const projects = loadProjects(world)
-  const galleryTiles = tiles(projects, loadWorks(world))
   const buildMs = (opts.now ?? new Date()).getTime()
   // v5 (spec v5 7): only a world whose config has `v5.on` gets the quest pages. Without it nothing below is read and the site is as it was.
   const owner = ownerNameOf(forkling)
   const quest = v5On(world) ? loadQuest({ world, forkling, goals, projects: projects.map((p) => p.project), nowMs: buildMs }) : null
+  const galleryTiles = tiles(projects, loadWorks(world), quest ? { onePerProject: true } : {})
+  // v5: the lives a fresh start put away, oldest first, and the one page that lists them (decided 10.7: Past lives).
+  const lives: PastLife[] = quest ? [{ key: 'v1', save: v1 }, { key: 'v2', save: loadV1(world, 'archive/v2') }].filter((l) => hasV1(l.save)) : []
+  const pastPage = quest !== null && (lives.length > 0 || archived.length > 0)
   const fieldNotes = quest ? loadFieldNotes(world) : { notes: [], unreadable: [] }
   const nav: [string, string][] = [...NAV, ...(galleryTiles.length > 0 ? [['Gallery', 'gallery/'] as [string, string]] : []), ...(projects.length > 0 ? [['Projects', 'projects/'] as [string, string]] : []), ...(quest && quest.proposals.length + quest.unreadable.length > 0 ? [['Proposals', 'proposals/'] as [string, string]] : []), ...(quest && hasFieldNotes(fieldNotes) ? [['Field notes', 'fieldnotes/'] as [string, string]] : []), ...(places.length > 0 ? [['Places', 'places/'] as [string, string]] : []), ...(requests.length + wishes.length + selfRequests.length > 0 ? [['Requests', 'requests/'] as [string, string]] : []), ...(trails.length > 0 ? [['Trails', 'trails/'] as [string, string]] : []), ...(hasAbout(mergeAbout) ? [['About', 'about/'] as [string, string]] : []), ...(hasPage(mergePage) ? [['Page', 'page/'] as [string, string]] : []), ...(archived.length > 0 ? [['Archive', 'archive/'] as [string, string]] : []), ...(hasV1(v1) ? [[`${name} v1`, 'v1/'] as [string, string]] : [])]
   // The v5 menu: an entry only for a page this build writes.
-  const menu = quest ? menu5({ quest: true, proposals: quest.proposals.length + quest.unreadable.length > 0, about: hasAbout(mergeAbout), page: hasPage(mergePage), v1: hasV1(v1), archive: archived.length > 0 }) : undefined
+  const menu = quest ? menu5({ quest: true, proposals: quest.proposals.length + quest.unreadable.length > 0, about: hasAbout(mergeAbout), page: hasPage(mergePage), past: pastPage }) : undefined
   const extraFiles = new Map<string, string | Buffer>()
   const counterCode = validCounterCode(opts.counterCode)
   const counterTag = counterScript(counterCode)
   const ogImages = new Map<string, string>()
   const sharable = (rel: string) => rel.startsWith('workshop/') && rel.endsWith('.html') && !rel.endsWith('/index.html') || /^projects\/[^/]+\/index\.html$/.test(rel)
-  const add = (rel: string, input: Omit<PageInput, 'name' | 'root' | 'nav'>) => pages.set(rel, layout({ name, path: rel, counter: counterTag, ogImage: ogImages.get(rel), root: '../'.repeat(rel.split('/').length - 1), nav, ...(menu ? { menu5: menu, css: 'v5.css' } : {}), night: forkling.asleep, timezone: forkling.timezone, nowMs: buildMs, baseUrl: opts.baseUrl, ...input, ...(ogImages.has(rel) && sharable(rel) ? { body: `${input.body}\n${shareRow({ root: '../'.repeat(rel.split('/').length - 1), title: input.title, save: ogImages.get(rel)! })}` } : {}) }))
+  // v5 (decided 10.12): a page that runs a toy scales its frame to the screen.
+  const withFrameScript = (rel: string, body: string) => (menu && body.includes('<div class="work-frame">') ? `${body}\n<script src="${'../'.repeat(rel.split('/').length - 1)}frame5.js" defer></script>` : body)
+  const add = (rel: string, raw: Omit<PageInput, 'name' | 'root' | 'nav'>) => {
+    const input = { ...raw, body: withFrameScript(rel, raw.body) }
+    pages.set(rel, layout({ name, path: rel, counter: counterTag, ogImage: ogImages.get(rel), root: '../'.repeat(rel.split('/').length - 1), nav, ...(menu ? { menu5: menu, css: 'v5.css' } : {}), night: forkling.asleep, timezone: forkling.timezone, nowMs: buildMs, baseUrl: opts.baseUrl, ...input, ...(ogImages.has(rel) && sharable(rel) ? { body: `${input.body}\n${shareRow({ root: '../'.repeat(rel.split('/').length - 1), title: input.title, save: ogImages.get(rel)! })}` } : {}) }))
+  }
 
   const works = loadWorks(world)
   // Home (step 7): the front page, a desktop of its own. What used to sit here (the plan with its reasons, what it wants) moved to /under-the-hood/.
@@ -391,7 +401,7 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   const mailbox0 = endpoint0 && siteKey0 ? { endpoint: endpoint0, siteKey: siteKey0 } : null
   if (quest) {
     // What exists in this build is what is linked. The pages the menu of eight does not name stay, and are linked from the front page.
-    const named = new Set(['index.html', 'under-the-hood/', ...menu!.map((e) => e.path)])
+    const named = new Set(['index.html', 'under-the-hood/', ...menu!.map((e) => e.path), ...(pastPage ? ['v1/', 'archive/'] : [])])
     const more = nav.filter(([, path]) => !named.has(path))
     const ids = new Set(quest.proposals.map((p) => p.proposal.id))
     const newest = journal[0]
@@ -448,6 +458,7 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
     for (const key of MENU5_KEYS) extraFiles.set(`icons5/${key}.svg`, icon5Svg(key))
     extraFiles.set('v5.css', STYLE_V5)
     extraFiles.set('front5.js', FRONT_SCRIPT_V5)
+    extraFiles.set('frame5.js', FRAME_SCRIPT_V5)
     // Decided 15.13: the quest numbers at the site's root, for the 3D world when the server does not answer.
     extraFiles.set('quest.json', `${JSON.stringify(quest.summary, null, 2)}\n`)
   } else {
@@ -535,6 +546,23 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
       })
     })
   }
+
+  // v5: the later lives (`archive/v2/`, by the second fresh start) as pages of their own, and the one page that lists every past life.
+  for (const [n, life] of lives.entries()) {
+    if (life.key === 'v1') continue
+    add(`${life.key}/index.html`, { title: `${name} ${life.key}`, active: `${life.key}/`, body: v1Body(name, life.save, { key: life.key, ordinal: ORDINALS[n] ?? 'earlier' }) })
+    life.save.journal.forEach((j, k) => {
+      const newer = life.save.journal[k - 1]
+      const older = life.save.journal[k + 1]
+      add(`${life.key}/journal/${j.date}.html`, {
+        title: `${j.date} (${name} ${life.key})`,
+        active: `${life.key}/`,
+        body: `${markdown(j.text)}
+<p class="pager">${older ? `<a href="${esc(older.date)}.html">← ${esc(older.date)}</a>` : ''} <a href="../">${esc(name)} ${esc(life.key)}</a> ${newer ? `<a href="${esc(newer.date)}.html">${esc(newer.date)} →</a>` : ''}</p>`,
+      })
+    })
+  }
+  if (pastPage) add('past/index.html', { title: 'Past lives', active: 'past/', body: pastBody({ name, lives, archived: archived.length }) })
 
   if (trails.length > 0) {
     const kept = (t: Trail) => t.pages.filter((p) => p.souvenirId && souvenirs.has(p.souvenirId)).length
@@ -636,7 +664,7 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   })
 
   // The workshop is always there (spec 8): an empty shelf says so. A work is shown only through its own page, in its sandbox.
-  renderWorkshop({ works, tz, goals, add })
+  renderWorkshop({ works, tz, goals, add, ...(quest ? { v5: { projects, gallery: galleryTiles.length > 0 } } : {}) })
   if (galleryTiles.length > 0) add('gallery/index.html', { title: 'Gallery', active: 'gallery/', body: galleryBody(galleryTiles, tz) })
   renderProjects({ projects, tz, stamp: (iso) => localStamp(iso, tz), add })
   renderPlaces({

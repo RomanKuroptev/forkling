@@ -25,8 +25,8 @@ const read = (file: string): string => {
   }
 }
 
-export function loadV1(world: string): V1Save {
-  const root = join(world, V1)
+export function loadV1(world: string, folder: string = V1): V1Save {
+  const root = join(world, folder)
   const journalDir = join(root, 'journal')
   const journal = existsSync(journalDir)
     ? readdirSync(journalDir)
@@ -58,13 +58,13 @@ const titleOf = (md: string) => /^# (.+)$/m.exec(md)?.[1] ?? ''
 const deeper = (md: string) => md.replace(/^(#{1,2}) /gm, '#$1 ')
 
 /** The window's page, `v1/index.html`. */
-export function v1Body(name: string, save: V1Save): string {
+export function v1Body(name: string, save: V1Save, life: { key: string; ordinal: string } = { key: 'v1', ordinal: 'first' }): string {
   const first = save.journal.at(-1)?.date
   const last = save.journal[0]?.date
   const span = first && last ? (first === last ? ` It ran on ${esc(first)}.` : ` It ran from ${esc(first)} to ${esc(last)}.`) : ''
   return [
-    `<h1>${esc(name)} v1</h1>`,
-    `<p class="quiet">An old save file: ${esc(name)}'s first life, before it started again.${span} It is kept as it was. The ${esc(name)} you meet now does not remember any of it.</p>`,
+    `<h1>${esc(name)} ${esc(life.key)}</h1>`,
+    `<p class="quiet">An old save file: ${esc(name)}'s ${esc(life.ordinal)} life, before it started again.${span} It is kept as it was. The ${esc(name)} you meet now does not remember any of it.</p>`,
     ...(save.journal.length > 0 ? ['<h2>Diary</h2>', `<ul>${save.journal.map((j) => `<li><a href="journal/${esc(j.date)}.html">${esc(j.date)}</a> ${esc(titleOf(j.text))}</li>`).join('')}</ul>`] : []),
     ...(save.page ? ['<h2>Its last notes to itself</h2>', markdown(deeper(save.page))] : []),
     ...(save.summary ? ['<h2>What it remembered last</h2>', markdown(deeper(save.summary))] : []),

@@ -19,7 +19,7 @@ export interface Menu5Entry {
 }
 
 /** The eight, in the order of the mockup. `path` is null where this build has no such page. */
-export function menu5(pages: { quest: boolean; proposals: boolean; about: boolean; page: boolean; v1: boolean; archive: boolean }): Menu5Entry[] {
+export function menu5(pages: { quest: boolean; proposals: boolean; about: boolean; page: boolean; past: boolean }): Menu5Entry[] {
   const all: (Omit<Menu5Entry, 'path'> & { path: string | null })[] = [
     { key: 'world', label: 'World', path: 'index.html', also: [] },
     { key: 'quest', label: 'Quest', path: pages.quest ? 'quest/' : null, also: [] },
@@ -28,7 +28,7 @@ export function menu5(pages: { quest: boolean; proposals: boolean; about: boolea
     { key: 'shop', label: 'Workshop', path: 'workshop/', also: ['gallery/', 'projects/'] },
     { key: 'notes', label: 'Notes', path: 'notes/', also: [] },
     { key: 'me', label: 'Who am I', path: pages.about ? 'about/' : pages.page ? 'page/' : null, also: ['about/', 'page/'] },
-    { key: 'past', label: 'Past lives', path: pages.v1 ? 'v1/' : pages.archive ? 'archive/' : null, also: ['v1/', 'archive/'] },
+    { key: 'past', label: 'Past lives', path: pages.past ? 'past/' : null, also: ['past/', 'v1/', 'v2/', 'archive/'] },
   ]
   return all.flatMap((e) => (e.path === null ? [] : [{ ...e, path: e.path }]))
 }

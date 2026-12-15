@@ -102,6 +102,15 @@ export const STYLE_V5 = `/* The v5 front page: two big windows (the rent, the lo
 .q-ledger .q-props { margin: 8px 0; }
 .q-notyet p { margin: 0 0 4px; }
 .q-strip .q-props { margin: 6px 0; }
+/* The phone repairs (decided 10.12): a caption on a tile ends at a sentence, or opens on a tap; a toy's frame is scaled to the screen. */
+.q-cap { display: block; margin: 6px 8px 8px; color: var(--quiet); font-size: 20px; line-height: 1.1; overflow-wrap: anywhere; }
+details.q-cap summary { cursor: pointer; min-height: 44px; }
+.gt.q-ptile, .work.gt { display: flex; flex-direction: column; background: var(--white); }
+.gt.q-ptile a, .work.gt a { height: auto; }
+.work-frame.scaled { max-width: 640px; overflow: hidden; }
+.work-frame.scaled iframe { width: 640px; max-width: none; height: 480px; transform-origin: 0 0; }
+.q-lives { list-style: none; padding: 0; }
+.q-lives li { padding: 8px 0; border-bottom: 2px dotted #c9a5d8; }
 /* The small rows on the front page, and a field note's sources. */
 .q-rows .chip { font: 11px/1.3 var(--pixel); padding: 4px 6px; }
 .q-rows .btn { flex: 0 1 auto; }
