@@ -34,6 +34,7 @@ import { ORDINALS, pastBody, type PastLife } from './past.ts'
 import { STYLE_V5 } from './style5.ts'
 import { icon5Svg, menu5, menu5Html, MENU5_KEYS, type Menu5Entry } from './menu5.ts'
 import { questPages, renderQuest } from './quest.ts'
+import { date5, framed5, when5 } from './page5.ts'
 import { hasFieldNotes, loadFieldNotes, noteDay, renderFieldNotes } from './fieldnotes.ts'
 
 /** A moment as `2026-11-03 10:05 (Europe/Stockholm)`: in the forkling's own time zone, as everything else on its site is. */
@@ -181,7 +182,7 @@ function layout(p: PageInput): string {
   const icons = links.map((l) => `<a class="icon" href="${l.href}"${cur(l.current)}><span class="icon-img ic-${iconFor(l.label)}" aria-hidden="true"></span><span>${esc(l.label)}</span></a>`).join('')
   const menu = links.map((l) => `<a href="${l.href}"${cur(l.current)}>${esc(l.label)}</a>`).join('')
   // v5: the menu of eight in place of the v4 links, the page's name in the taskbar, and the clock in a box of its own (the mockups).
-  const m5 = p.menu5 ? menu5Html(p.menu5, { root: p.root, active: p.active, title: p.title }) : null
+  const m5 = p.menu5 ? menu5Html(p.menu5, { root: p.root, active: p.active, title: p.title, section: p.nav.find(([, path]) => path === p.active)?.[0] }) : null
   const taskbar5 = m5
     ? `<footer class="taskbar m5"><div class="start"><input type="checkbox" id="start-toggle" class="start-toggle" aria-label="Open the start menu"><label class="start-btn" for="start-toggle"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Merge 95</label><nav class="menu m5" aria-label="Pages">${m5.menu}</nav></div><span class="m5-page">${esc(m5.page)}</span>${p.timezone ? `<span class="tray"><time class="clock" data-tz="${esc(p.timezone)}">${clockAt(p.timezone, p.nowMs ?? 0)}</time> ${esc((p.timezone.split('/').pop() ?? p.timezone).replaceAll('_', ' '))}</span>` : ''}</footer>`
     : null
@@ -336,9 +337,17 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   // v5 (decided 10.12): a page that runs a toy scales its frame to the screen.
   const withFrameScript = (rel: string, body: string) => (menu && body.includes('<div class="work-frame">') ? `${body}\n<script src="${'../'.repeat(rel.split('/').length - 1)}frame5.js" defer></script>` : body)
   const add = (rel: string, raw: Omit<PageInput, 'name' | 'root' | 'nav'>) => {
-    const input = { ...raw, body: withFrameScript(rel, raw.body) }
-    pages.set(rel, layout({ name, path: rel, counter: counterTag, ogImage: ogImages.get(rel), root: '../'.repeat(rel.split('/').length - 1), nav, ...(menu ? { menu5: menu, css: 'v5.css' } : {}), night: forkling.asleep, timezone: forkling.timezone, nowMs: buildMs, baseUrl: opts.baseUrl, ...input, ...(ogImages.has(rel) && sharable(rel) ? { body: `${input.body}\n${shareRow({ root: '../'.repeat(rel.split('/').length - 1), title: input.title, save: ogImages.get(rel)! })}` } : {}) }))
+    const root = '../'.repeat(rel.split('/').length - 1)
+    const shared = ogImages.has(rel) && sharable(rel) ? `${raw.body}\n${shareRow({ root, title: raw.title, save: ogImages.get(rel)! })}` : raw.body
+    // v5: one page frame for the whole site. A page written for the v4 window is put into the frame of the quest pages (`framed5`).
+    const reframe = menu !== undefined && raw.shell !== 'bare'
+    const input = { ...raw, body: withFrameScript(rel, reframe ? framed5({ title: raw.title, active: raw.active, body: shared }) : shared), ...(reframe ? { shell: 'bare' as const } : {}) }
+    pages.set(rel, layout({ name, path: rel, counter: counterTag, ogImage: ogImages.get(rel), root, nav, ...(menu ? { menu5: menu, css: 'v5.css' } : {}), night: forkling.asleep, timezone: forkling.timezone, nowMs: buildMs, baseUrl: opts.baseUrl, ...input }))
   }
+  // v5: a date the short way ("13 Dec, day 4"), counted from the world's day one as the rent window counts. A past life's days are
+  // never counted from this life's day one.
+  const clock5 = { timezone: tz, dayOne: forkling.dayOne }
+  const pastDate = (d: string) => (quest ? date5({ dayOne: undefined }, d) : d)
 
   const works = loadWorks(world)
   // Home (step 7): the front page, a desktop of its own. What used to sit here (the plan with its reasons, what it wants) moved to /under-the-hood/.
@@ -390,7 +399,8 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   const today0 = localDate(tz, buildMs)
   const nextWake = wakeInfo({ nowMs: buildMs, seed: forkling.seed, timezone: tz, lateNight: forkling.lateNight, asleep: forkling.asleep })
   const firstEntry = journal.at(-1)?.date
-  const memoryDays = firstEntry ? Math.max(1, Math.round((Date.parse(`${today0}T00:00:00Z`) - Date.parse(`${firstEntry}T00:00:00Z`)) / 86_400_000) + 1) : 0
+  // v5: the days are the rent window's day, counted from day one, not from the first logbook entry.
+  const memoryDays = quest ? (quest.summary.day ?? 0) : firstEntry ? Math.max(1, Math.round((Date.parse(`${today0}T00:00:00Z`) - Date.parse(`${firstEntry}T00:00:00Z`)) / 86_400_000) + 1) : 0
   const boot = [
     'MERGE 95 BIOS (c) nobody',
     memoryDays > 0 ? `checking memory ......... ${memoryDays} ${memoryDays === 1 ? 'day' : 'days'} OK` : 'checking memory ......... OK',
@@ -498,7 +508,7 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   add('journal/index.html', {
     title: quest ? 'Logbook' : 'Journal',
     active: 'journal/',
-    body: diaryBody({ journal, tz, nowMs: buildMs, made: works.filter((w) => w.meta.status !== 'scrap').length + projects.reduce((n, p) => n + p.project.sessions.length, 0), retired: works.filter((w) => w.meta.status === 'retired').length, writing, ...(quest ? { logbook: true } : {}) }),
+    body: diaryBody({ journal, tz, nowMs: buildMs, made: works.filter((w) => w.meta.status !== 'scrap').length + projects.reduce((n, p) => n + p.project.sessions.length, 0), retired: works.filter((w) => w.meta.status === 'retired').length, writing, ...(quest ? { logbook: { day: quest.summary.day, when: (d: string) => date5(clock5, d) } } : {}) }),
   })
   // v5 (decided 10.8): an entry keeps its address and gets "Day N" in its title, counted from the world's day one. A date before day
   // one, or a world with no day one, keeps the date.
@@ -507,15 +517,21 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
     const n = dayNumber(forkling.dayOne, date)
     return n >= 1 ? `Day ${n}` : null
   }
+  // v5: the entry's own date line (`*2026-12-28*`) is said the short way under the heading, without the day when the heading is the day.
+  const entry5 = (j: { date: string; text: string }) => {
+    const lines = j.text.replace(/\r\n/g, '\n').split('\n').filter((l) => !/^\*\d{4}-\d{2}-\d{2}\*$/.test(l.trim()))
+    const heading = /^# (.+)$/m.exec(j.text)?.[1]?.trim()
+    return `<p class="quiet">${esc(date5(clock5, j.date, { day: heading !== dayLabel(j.date) }))}</p>\n${markdown(lines.join('\n'))}`
+  }
   journal.forEach((j, n) => {
     const newer = journal[n - 1]
     const older = journal[n + 1]
     const day = dayLabel(j.date)
     add(`journal/${j.date}.html`, {
-      title: day ? `${day} (${j.date})` : j.date,
+      title: quest ? (day ? `${day} (${date5(clock5, j.date, { day: false })})` : date5(clock5, j.date)) : j.date,
       active: 'journal/',
       body: quest
-        ? `${markdown(j.text)}\n<p class="pager">${[older ? `<a href="${esc(older.date)}.html">← ${esc(dayLabel(older.date) ?? older.date)}</a>` : '', '<a href="./">All entries</a>', newer ? `<a href="${esc(newer.date)}.html">${esc(dayLabel(newer.date) ?? newer.date)} →</a>` : ''].filter(Boolean).join(' ')}</p>`
+        ? `${entry5(j)}\n<p class="pager">${[older ? `<a href="${esc(older.date)}.html">← ${esc(dayLabel(older.date) ?? date5(clock5, older.date))}</a>` : '', '<a href="./">All entries</a>', newer ? `<a href="${esc(newer.date)}.html">${esc(dayLabel(newer.date) ?? date5(clock5, newer.date))} →</a>` : ''].filter(Boolean).join(' ')}</p>`
         : `${markdown(j.text)}\n<p class="pager">${older ? `<a href="${esc(older.date)}.html">← ${esc(older.date)}</a>` : ''} ${newer ? `<a href="${esc(newer.date)}.html">${esc(newer.date)} →</a>` : ''}</p>`,
     })
   })
@@ -527,22 +543,22 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
       active: 'archive/',
       body: `<h1>Archive</h1>
 <p class="quiet">What it wrote before it started building a world. Kept as it was.</p>
-<ul>${archived.map((j) => `<li><a href="journal/${esc(j.date)}.html">${esc(j.date)}</a> ${esc(titleOf(j.text))}</li>`).join('')}</ul>`,
+<ul>${archived.map((j) => `<li><a href="journal/${esc(j.date)}.html">${esc(pastDate(j.date))}</a> ${esc(titleOf(j.text))}</li>`).join('')}</ul>`,
     })
-    for (const j of archived) add(`archive/journal/${j.date}.html`, { title: `${j.date} (archive)`, active: 'archive/', body: markdown(j.text) })
+    for (const j of archived) add(`archive/journal/${j.date}.html`, { title: `${pastDate(j.date)} (archive)`, active: 'archive/', body: markdown(j.text) })
   }
 
   // Merge v1: an old save file, its first life before the fresh start. Read-only, as the archive above.
   if (hasV1(v1)) {
-    add('v1/index.html', { title: `${name} v1`, active: 'v1/', body: v1Body(name, v1) })
+    add('v1/index.html', { title: `${name} v1`, active: 'v1/', body: quest ? v1Body(name, v1, { key: 'v1', ordinal: 'first', date: pastDate }) : v1Body(name, v1) })
     v1.journal.forEach((j, n) => {
       const newer = v1.journal[n - 1]
       const older = v1.journal[n + 1]
       add(`v1/journal/${j.date}.html`, {
-        title: `${j.date} (${name} v1)`,
+        title: `${pastDate(j.date)} (${name} v1)`,
         active: 'v1/',
         body: `${markdown(j.text)}
-<p class="pager">${older ? `<a href="${esc(older.date)}.html">← ${esc(older.date)}</a>` : ''} <a href="../">${esc(name)} v1</a> ${newer ? `<a href="${esc(newer.date)}.html">${esc(newer.date)} →</a>` : ''}</p>`,
+<p class="pager">${older ? `<a href="${esc(older.date)}.html">← ${esc(pastDate(older.date))}</a>` : ''} <a href="../">${esc(name)} v1</a> ${newer ? `<a href="${esc(newer.date)}.html">${esc(pastDate(newer.date))} →</a>` : ''}</p>`,
       })
     })
   }
@@ -550,19 +566,19 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   // v5: the later lives (`archive/v2/`, by the second fresh start) as pages of their own, and the one page that lists every past life.
   for (const [n, life] of lives.entries()) {
     if (life.key === 'v1') continue
-    add(`${life.key}/index.html`, { title: `${name} ${life.key}`, active: `${life.key}/`, body: v1Body(name, life.save, { key: life.key, ordinal: ORDINALS[n] ?? 'earlier' }) })
+    add(`${life.key}/index.html`, { title: `${name} ${life.key}`, active: `${life.key}/`, body: v1Body(name, life.save, { key: life.key, ordinal: ORDINALS[n] ?? 'earlier', date: pastDate }) })
     life.save.journal.forEach((j, k) => {
       const newer = life.save.journal[k - 1]
       const older = life.save.journal[k + 1]
       add(`${life.key}/journal/${j.date}.html`, {
-        title: `${j.date} (${name} ${life.key})`,
+        title: `${pastDate(j.date)} (${name} ${life.key})`,
         active: `${life.key}/`,
         body: `${markdown(j.text)}
-<p class="pager">${older ? `<a href="${esc(older.date)}.html">← ${esc(older.date)}</a>` : ''} <a href="../">${esc(name)} ${esc(life.key)}</a> ${newer ? `<a href="${esc(newer.date)}.html">${esc(newer.date)} →</a>` : ''}</p>`,
+<p class="pager">${older ? `<a href="${esc(older.date)}.html">← ${esc(pastDate(older.date))}</a>` : ''} <a href="../">${esc(name)} ${esc(life.key)}</a> ${newer ? `<a href="${esc(newer.date)}.html">${esc(pastDate(newer.date))} →</a>` : ''}</p>`,
       })
     })
   }
-  if (pastPage) add('past/index.html', { title: 'Past lives', active: 'past/', body: pastBody({ name, lives, archived: archived.length }) })
+  if (pastPage) add('past/index.html', { title: 'Past lives', active: 'past/', body: pastBody({ name, lives, archived: archived.length, date: pastDate }) })
 
   if (trails.length > 0) {
     const kept = (t: Trail) => t.pages.filter((p) => p.souvenirId && souvenirs.has(p.souvenirId)).length
@@ -664,9 +680,9 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   })
 
   // The workshop is always there (spec 8): an empty shelf says so. A work is shown only through its own page, in its sandbox.
-  renderWorkshop({ works, tz, goals, add, ...(quest ? { v5: { projects, gallery: galleryTiles.length > 0 } } : {}) })
+  renderWorkshop({ works, tz, goals, add, ...(quest ? { v5: { projects, gallery: galleryTiles.length > 0, stamp: (iso: string) => when5(clock5, iso) } } : {}) })
   if (galleryTiles.length > 0) add('gallery/index.html', { title: 'Gallery', active: 'gallery/', body: galleryBody(galleryTiles, tz) })
-  renderProjects({ projects, tz, stamp: (iso) => localStamp(iso, tz), add })
+  renderProjects({ projects, tz, stamp: quest ? (iso) => when5(clock5, iso) : (iso) => localStamp(iso, tz), add })
   renderPlaces({
     places,
     works,
@@ -681,7 +697,7 @@ export function renderSite(world: string, out: string, opts: RenderOptions = {})
   renderRequests({ requests, wishes, places, selfRequests, tools: loadTools(world), timezone: forkling.timezone, owner, add })
   const metNames = new Set(loadNotes(world).map((n) => n.name.trim().toLowerCase()).filter((n) => n && n !== 'a visitor'))
   const aliveFrom = journal.at(-1)?.date
-  renderAbout({ about: mergeAbout, stats: { alive: aliveFrom ? Math.max(1, Math.round((Date.parse(`${localDate(tz, buildMs)}T00:00:00Z`) - Date.parse(`${aliveFrom}T00:00:00Z`)) / 86_400_000) + 1) : 0, made: works.filter((w) => w.meta.status !== 'scrap').length + projects.reduce((n, p) => n + p.project.sessions.length, 0), into: interests.current?.topic ?? null, visitors: metNames.size }, built: { places: places.map((p) => ({ id: p.id, name: p.name })), works: works.filter((w) => w.meta.status !== 'scrap').map((w) => ({ id: w.meta.id, title: w.meta.title })) }, add })
+  renderAbout({ about: mergeAbout, stats: { alive: quest ? (quest.summary.day ?? 0) : aliveFrom ? Math.max(1, Math.round((Date.parse(`${localDate(tz, buildMs)}T00:00:00Z`) - Date.parse(`${aliveFrom}T00:00:00Z`)) / 86_400_000) + 1) : 0, made: works.filter((w) => w.meta.status !== 'scrap').length + projects.reduce((n, p) => n + p.project.sessions.length, 0), into: interests.current?.topic ?? null, visitors: metNames.size }, built: { places: places.map((p) => ({ id: p.id, name: p.name })), works: works.filter((w) => w.meta.status !== 'scrap').map((w) => ({ id: w.meta.id, title: w.meta.title })) }, add })
   const endpoint = notesEndpoint(opts.mindUrl)
   const siteKey = validSiteKey(opts.turnstileSiteKey)
   renderNotes({ notes: loadNotes(world), places, mailbox: endpoint && siteKey ? { endpoint, siteKey } : null, stamp: (iso) => localStamp(iso, forkling.timezone).replace(/ \([^)]*\)$/, ''), zone: zoneWords(forkling.timezone), nowMs: (opts.now ?? new Date()).getTime(), baseUrl: opts.baseUrl, name, addFile: (rel, text) => void extraFiles.set(rel, text), add })

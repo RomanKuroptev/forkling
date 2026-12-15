@@ -55,15 +55,16 @@ export const MENU5_KEYS = Object.keys(ICONS5) as Menu5Key[]
 const isCurrent = (e: Menu5Entry, active: string): boolean => e.path === active || e.also.includes(active)
 
 /**
- * The three pieces of a v5 page's frame: the column of icons, the start menu, and the name of the page for the taskbar (the entry the
- * page belongs under, else the page's own title).
+ * The three pieces of a v5 page's frame: the column of icons, the start menu, and the name of the page for the taskbar. The taskbar
+ * names the section, never one page's own title, which can be as long as a sentence and squeezed the start button on a phone: the
+ * entry the page belongs under, else the section the build names (`section`: "Field notes"), else the page's title.
  */
-export function menu5Html(entries: readonly Menu5Entry[], o: { root: string; active: string; title: string }): { icons: string; menu: string; page: string } {
+export function menu5Html(entries: readonly Menu5Entry[], o: { root: string; active: string; title: string; section?: string | undefined }): { icons: string; menu: string; page: string } {
   const cur = (e: Menu5Entry) => (isCurrent(e, o.active) ? ' aria-current="page"' : '')
   const link = (e: Menu5Entry, cls: string) => `<a${cls ? ` class="${cls}"` : ''} href="${esc(o.root)}${esc(e.path)}"${cur(e)}><span class="m5-ic m5-${e.key}" aria-hidden="true"></span><span>${esc(e.label)}</span></a>`
   return {
     icons: entries.map((e) => link(e, 'icon')).join(''),
     menu: `<strong class="m5-bar">Merge 95</strong>${entries.map((e) => link(e, '')).join('')}`,
-    page: entries.find((e) => isCurrent(e, o.active))?.label ?? o.title,
+    page: entries.find((e) => isCurrent(e, o.active))?.label ?? o.section ?? o.title,
   }
 }

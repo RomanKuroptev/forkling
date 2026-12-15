@@ -90,6 +90,27 @@ describe('the v5 menu', () => {
     expect(why).toContain('<span class="m5-page">Why?</span>')
   })
 
+  it('the taskbar names the section, never one page’s own title (the look review of 15 December 2026)', () => {
+    const out = renderAt(copyOfSample('day-20'), 'day-20')
+    const cases: [string, string][] = [
+      ['fieldnotes/index.html', 'Field notes'],
+      ['fieldnotes/jams-say-yes/index.html', 'Field notes'],
+      ['proposals/pocket-jam-entry/index.html', 'Proposals'],
+      ['projects/pocket-toy/index.html', 'Workshop'],
+      ['places/index.html', 'Places'],
+      ['places/home/index.html', 'Places'],
+      ['under-the-hood/index.html', 'Under the hood'],
+      ['notebook/index.html', 'Notebook'],
+    ]
+    for (const [f, label] of cases) expect(page(out, f), f).toContain(`<span class="m5-page">${label}</span>`)
+    // Every page of the site: what the taskbar says is one of the sections, and no longer than the longest of them.
+    const sections = new Set(['World', 'Quest', 'Logbook', 'Proposals', 'Workshop', 'Notes', 'Who am I', 'Past lives', 'Field notes', 'Notebook', 'Obsessions', 'Why?', 'Under the hood', 'Places', 'Requests', 'Trails'])
+    for (const f of filesUnder(out).filter((x) => x.endsWith('.html') && !/^(works|projects\/[^/]+\/src)\//.test(x))) {
+      const shown = /<span class="m5-page">([^<]*)<\/span>/.exec(page(out, f))?.[1]
+      expect(sections.has(shown ?? ''), `${f}: ${shown}`).toBe(true)
+    }
+  })
+
   it('the clock is in a box of its own, in Stockholm time, without the name before it', () => {
     const html = page(renderAt(copyOfSample('day-20'), 'day-20'), 'index.html')
     expect(html).toContain('<span class="tray"><time class="clock" data-tz="Europe/Stockholm">14:00</time> Stockholm</span></footer>')
