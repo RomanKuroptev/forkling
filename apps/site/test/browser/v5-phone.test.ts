@@ -386,6 +386,21 @@ describe.skipIf(!browser)('slice 9: no page of a v5 site is wider than a 390 px 
     await phone.context().close()
     const laptop = await open(out, 'projects/pocket-toy/index.html', 1280)
     await laptop.waitForTimeout(100)
+    // The sample toy is loaded in its frame. It is a bare canvas that draws nothing, so the frame is white: that is the toy, not a
+    // page that failed to load.
+    const toy = laptop.frames().find((f) => f.url().endsWith('/projects/pocket-toy/src/index.html'))
+    expect(toy).toBeDefined()
+    expect(await toy!.title()).toBe('Pocket toy')
+    expect(await toy!.locator('canvas').count()).toBe(1)
+    expect(await toy!.locator('script').count()).toBe(0)
+    // The timelapse: no marker at the foot of a picture; the number begins the caption's own line.
+    const steps = await laptop.locator('.timelapse .session').evaluateAll((els) => els.map((li) => ({ marker: getComputedStyle(li).listStyleType, before: getComputedStyle(li.querySelector('p:last-child')!, '::before').content, pic: li.querySelector('img')!.getBoundingClientRect().bottom, cap: li.querySelector('p:last-child')!.getBoundingClientRect().top })))
+    expect(steps).toHaveLength(2)
+    for (const s of steps) {
+      expect(s.marker).toBe('none')
+      expect(s.before).toBe('counter(lapse) ". "')
+      expect(s.cap).toBeGreaterThanOrEqual(s.pic)
+    }
     expect(await laptop.locator('.work-frame').evaluate((el) => el.classList.contains('scaled'))).toBe(false)
     expect(await laptop.locator('.work-frame iframe').evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(600)
     await laptop.context().close()

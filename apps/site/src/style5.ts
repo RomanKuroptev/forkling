@@ -111,6 +111,10 @@ details.q-cap summary { cursor: pointer; min-height: 44px; }
 .gt.q-ptile a, .work.gt a { height: auto; }
 .work-frame.scaled { max-width: 640px; overflow: hidden; }
 .work-frame.scaled iframe { width: 640px; max-width: none; height: 480px; transform-origin: 0 0; }
+/* A project's timelapse: a step's number stands on its caption's line, not at the foot of its picture. */
+.timelapse { list-style: none; padding: 0; counter-reset: lapse; }
+.timelapse .session { counter-increment: lapse; margin: 0 0 14px; }
+.timelapse .session > p:last-child::before { content: counter(lapse) ". "; }
 .q-lives { list-style: none; padding: 0; }
 .q-lives li { padding: 8px 0; border-bottom: 2px dotted #c9a5d8; }
 /* The small rows on the front page, and a field note's sources. */

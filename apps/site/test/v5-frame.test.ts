@@ -136,6 +136,14 @@ describe('one page style on a v5 site', () => {
     }
   })
 
+  it('the timelapse: a step’s number is on its caption’s line (the stylesheet writes it there)', () => {
+    const html = page(out, 'projects/pocket-toy/index.html')
+    expect(html.match(/<li class="session">/g)).toHaveLength(2)
+    const css = page(out, 'v5.css')
+    expect(css).toContain('.timelapse { list-style: none; padding: 0; counter-reset: lapse; }')
+    expect(css).toContain('.timelapse .session > p:last-child::before { content: counter(lapse) ". "; }')
+  })
+
   it('what Merge wrote is still escaped in the frame', () => {
     const w = full()
     put(w, 'journal/2026-12-28.md', '# Day 19 <script>alert(1)</script>\n\nDay 19. I saw <img src=x onerror=alert(1)> today.\n')
