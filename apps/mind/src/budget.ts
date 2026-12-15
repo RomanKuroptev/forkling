@@ -234,7 +234,8 @@ export function catchUpJournal(journal: BudgetJournal, ledger: BudgetLedger): Bu
 
 /**
  * A build session's paid call (v5 only), appended to the budget journal the moment it is booked, so a crash mid-session loses
- * nothing: the next tick folds it in. True when the line is on disk; the session then marks the call with its job id, and
+ * nothing: the next tick folds it in. The other build jobs (expand, the fallback found, a full tinker) journal their calls through
+ * it too (`builds/complete.ts`), marked with their own job's id. True when the line is on disk; the session then marks the call with its job id, and
  * `settleJobs` does not book it again. False when it was not appended (an append that failed in this process and is not yet
  * counted, a budget.json or journal that cannot be trusted): the call is then booked at settle, as before.
  */

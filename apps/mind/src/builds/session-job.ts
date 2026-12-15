@@ -1,14 +1,14 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { BudgetLedger, Forkling, Goals, SessionJob, type BudgetCall } from '@forkling/schema'
-import { isAsleepAt } from '@forkling/sim'
+import { BudgetLedger, Goals, SessionJob, type BudgetCall } from '@forkling/schema'
 import type { BuildHandler } from '../build-worker.ts'
 import { guardLedger, journalSessionCall, monthOf, readBudgetNow, recordCall, sessionPoints } from '../budget.ts'
 import { readMoney } from '../credits.ts'
 import { clampText } from '../decision.ts'
 import { DEFAULT_SEED } from '../seed.ts'
 import type { GitRunner } from '../tick/git.ts'
+import { asleepAt, holdUnderV5 } from './hold.ts'
 import { createProject, findProject, PROJECTS_DIR, readProject, readProjects } from './projects.ts'
 import { makeTimelapse, type TimelapseOptions } from './timelapse.ts'
 import type { Sandbox } from './sandbox-run.ts'
@@ -67,17 +67,6 @@ function putBack(from: string, to: string): void {
   cpSync(from, to, { recursive: true, force: true })
 }
 
-/** Whether Merge is in bed at `ms`, from the world's own `forkling.json`. True when that cannot be read. */
-function asleepAt(world: string, ms: number): boolean {
-  // Fails closed: when forkling.json cannot be read, Merge is treated as asleep and no call is made.
-  try {
-    const f = Forkling.parse(JSON.parse(readText(world, 'forkling.json')))
-    return isAsleepAt(ms, { seed: f.seed, timezone: f.timezone, ...(f.lateNight ? { lateNight: f.lateNight } : {}) })
-  } catch {
-    return true
-  }
-}
-
 /** The points in hand now, from the mind's own state (the job was written with yesterday's count); the job's own count when that cannot be read. */
 function pointsAtPickup(world: string, fallback: number): number {
   try {
@@ -104,11 +93,10 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
     if (!o.model) return { status: 'later', reason: 'no model key' }
     const req = parsed.data
     const world = ctx.dir
-    // Under v5 no session starts while Merge is in bed (decided 8.9); the job waits for the morning. With v5 off, nothing changes.
-    if (readMindConfig(world).config.v5.on && asleepAt(world, o.now())) return { status: 'later', reason: 'asleep' }
-    // Under v5 a session does not start while git may be rewriting the world's tree (tree-busy.ts): its guard would read a budget.json
-    // that is older, or about to be reset. The job waits for the worker's next run.
-    if (readMindConfig(world).config.v5.on && treeBusy()) return { status: 'later', reason: 'the world is being synced' }
+    // Under v5 no session starts while Merge is in bed (decided 8.9), or while git may be rewriting the world's tree (tree-busy.ts): the
+    // job waits (hold.ts, the one rule for every build job). With v5 off, nothing changes.
+    const hold = holdUnderV5(world, o.now())
+    if (hold) return { status: 'later', reason: hold }
 
     // The project: one that is building, or a new one, made in the scratch copy beside the others' project.json.
     const { projects } = readProjects(world)

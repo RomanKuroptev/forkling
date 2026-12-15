@@ -6,6 +6,7 @@ import { localDate } from '@forkling/sim'
 import { createBuildWorker, type BuildHandler } from './build-worker.ts'
 import type { WorkChecker } from './builds/browser-check.ts'
 import { createExpandHandler } from './builds/expand-job.ts'
+import { asleepAt } from './builds/hold.ts'
 import { createFoundBuildHandler } from './builds/found-build-job.ts'
 import type { GithubClient } from './builds/github.ts'
 import { readProject, readProjects } from './builds/projects.ts'
@@ -46,6 +47,31 @@ const BUILD_EVERY_MS = MINUTE
 const MAX_CRASHES_KEPT = 20
 /** Calls a sleeping mind may make: the sleep rewrite and its late call (spec 2.3). */
 const ASLEEP_KINDS: ReadonlySet<string> = new Set(['sleep', 'sleeplate'])
+
+/**
+ * The night rail for the build worker (v5, decided 8.9): the tick log holds only the tick's own calls, so a build job's calls are
+ * watched where they are made. A call that came back while Merge was in bed is reported to `broke` with its kind.
+ */
+export function nightWatched(asleep: () => boolean, broke: (kind: string) => void) {
+  const client = (llm: LlmClient): LlmClient => ({
+    ...llm,
+    async complete(req) {
+      const night = asleep()
+      const result = await llm.complete(req)
+      if (night) broke(req.kind)
+      return result
+    },
+  })
+  const session = (inner: SessionModel): SessionModel => ({
+    async turn(req) {
+      const night = asleep()
+      const result = await inner.turn(req)
+      if (night) broke(req.kind ?? 'session')
+      return result
+    },
+  })
+  return { client, session }
+}
 
 /** Roman's limit for the live server (18 November 2026): a single build session that costs more than this fails the run. */
 export const SESSION_FAIL_USD = 1
@@ -465,17 +491,25 @@ async function run(o: FastForwardOptions, guard: NetworkGuard | null): Promise<F
   })
   const stats: SessionStats = { runs: [], failures: [], waited: 0 }
   const projectsBefore = new Set(readProjects(o.dir).projects.map((p) => p.id))
+  // Under v5 no build job calls a model while Merge is in bed: each call of the worker's is checked against the clock as it is made.
+  // With v5 off the worker's clients are the run's own, as before.
+  const watch = nightWatched(
+    () => asleepAt(o.dir, now),
+    (kind) => railsBroken.push(`${new Date(now).toISOString()}: a ${kind} call by a build job while asleep`),
+  )
+  const workerLlm = v5 ? watch.client(capped.client) : capped.client
+  const workerSession = (m: SessionModel) => (v5 ? watch.session(capped.session(m)) : capped.session(m))
   const sessionHandler = o.sessions?.model
-    ? countSessions(createSessionHandler({ model: capped.session(o.sessions.model), sandbox: o.sessions.sandbox, requireSandbox: false, git: null, now: clock, timezone, timelapse: null }), stats)
+    ? countSessions(createSessionHandler({ model: workerSession(o.sessions.model), sandbox: o.sessions.sandbox, requireSandbox: false, git: null, now: clock, timezone, timelapse: null }), stats)
     : null
   const worker = createBuildWorker({
     dir: o.dir,
     now: clock,
     handlers: {
       ...(sessionHandler ? { session: sessionHandler } : {}),
-      expand: createExpandHandler({ dir: o.dir, llm: capped.client, now: clock }),
-      found: createFoundBuildHandler({ dir: o.dir, llm: capped.client, now: clock }),
-      tinker: createTinkerHandler({ dir: o.dir, llm: capped.client, checker: o.workCheck, github: localGithub(o.dir, railsBroken), now: clock, web }),
+      expand: createExpandHandler({ dir: o.dir, llm: workerLlm, now: clock }),
+      found: createFoundBuildHandler({ dir: o.dir, llm: workerLlm, now: clock }),
+      tinker: createTinkerHandler({ dir: o.dir, llm: workerLlm, checker: o.workCheck, github: localGithub(o.dir, railsBroken), now: clock, web }),
     },
   })
 

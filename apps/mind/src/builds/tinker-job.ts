@@ -13,6 +13,7 @@ import { readNotes, readNotesHidden } from '../notes.ts'
 import { createWorkerComplete } from './complete.ts'
 import { drawForBuild } from './draw.ts'
 import { dweetSeeds } from './dweets.ts'
+import { holdUnderV5 } from './hold.ts'
 import { memeSeeds } from './memes.ts'
 import { runTinker, type TinkerInput } from './tinker.ts'
 import { existingWorkIds, readWorks, readWorkSource, recentSouvenirs, recentWorkTitles, topInterestLines, untriedLibraries } from './works.ts'
@@ -43,7 +44,9 @@ const plain = (text: string) => text.replaceAll('@', '(at)')
  * The build worker's first job (spec 10.2): a full work. It makes the work with the tinker call, checks it, and puts it up as a
  * pull request that `validate.yml` checks again and merges (a scrap goes up the same way, with its reason). It reads the world
  * and writes nothing in it, and never the ledger: what its calls cost goes back in the result for the mind to book (spec 2.2),
- * so two processes never write `brain/budget.json`. With no key or no browser it waits and spends nothing.
+ * so two processes never write `brain/budget.json`. With no key or no browser it waits and spends nothing. Under v5 its calls are
+ * also journalled as they come back (the budget journal, appended only; never `brain/budget.json`) and it waits while Merge is
+ * asleep (complete.ts, hold.ts).
  */
 export function createTinkerHandler(o: TinkerHandlerOptions): BuildHandler {
   return async (raw) => {
@@ -51,9 +54,12 @@ export function createTinkerHandler(o: TinkerHandlerOptions): BuildHandler {
     if (!parsed.success) return { status: 'failed', reason: 'the request is not a tinker request' }
     const job = parsed.data
     if (!o.llm || !(await o.checker.available())) return { status: 'later' }
+    // Under v5 the job waits while Merge is in bed or the world is being synced, as a session does (hold.ts). With v5 off, nothing changes.
+    const hold = holdUnderV5(o.dir, o.now())
+    if (hold) return { status: 'later', reason: hold }
 
     const nowMs = o.now()
-    const { complete, calls, nowIso } = createWorkerComplete({ dir: o.dir, llm: o.llm, nowMs })
+    const { complete, calls, nowIso } = createWorkerComplete({ dir: o.dir, llm: o.llm, nowMs, job: job.id, now: o.now })
 
     const works = readWorks(o.dir)
     const untried = untriedLibraries(works)

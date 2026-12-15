@@ -11,6 +11,7 @@ import { readPlaces } from '../places.ts'
 import { readWishes } from '../wishes.ts'
 import { createWorkerComplete, unpackResult } from './complete.ts'
 import { drawForBuild } from './draw.ts'
+import { holdUnderV5 } from './hold.ts'
 import { EXPAND_MAX_TOKENS, ExpandAnswer, buildExpandRepairUser, buildExpandUser, toExpandPatch, toWishDrafts } from './expand.ts'
 import { refFile } from './tend.ts'
 import { readAllSouvenirs } from './works.ts'
@@ -39,7 +40,8 @@ const readJson = (dir: string, rel: string): unknown => {
  * room or a path, with the constraint and collision of 12.4. The change is checked by `validatePlacePatch`; if it breaks a rule, one
  * repair call gets every reason. **It writes nothing in the world and never the ledger**: the checked patch, the wishes and what
  * the calls cost go back in the result, and the loop checks the patch again and writes the place (Roman's decision, W6: one writer
- * of `places/`, so a tend and an expand never fight over a file). With no key it waits and spends nothing.
+ * of `places/`, so a tend and an expand never fight over a file). With no key it waits and spends nothing. Under v5 its calls are
+ * also journalled as they come back and it waits while Merge is asleep (complete.ts, hold.ts).
  */
 export function createExpandHandler(o: ExpandHandlerOptions): BuildHandler {
   return async (raw) => {
@@ -48,6 +50,9 @@ export function createExpandHandler(o: ExpandHandlerOptions): BuildHandler {
     const job = parsed.data
     const llm = o.llm
     if (!llm) return { status: 'later' }
+    // Under v5 the job waits while Merge is in bed or the world is being synced, as a session does (hold.ts). With v5 off, nothing changes.
+    const hold = holdUnderV5(o.dir, o.now())
+    if (hold) return { status: 'later', reason: hold }
     // A failure still names the place, so the mind can say which expansion it was.
     const fail = (reason: string, calls?: ReturnType<typeof createWorkerComplete>['calls']) => ({ status: 'failed' as const, reason, extra: { placeId: job.placeId, ...(calls ? { calls } : {}) } })
 
@@ -94,7 +99,7 @@ export function createExpandHandler(o: ExpandHandlerOptions): BuildHandler {
       collision: draw.collision ?? undefined,
     })
 
-    const { complete, calls, nowIso } = createWorkerComplete({ dir: o.dir, llm, nowMs })
+    const { complete, calls, nowIso } = createWorkerComplete({ dir: o.dir, llm, nowMs, job: job.id, now: o.now })
     const placeIds = new Set(places.map((p) => p.id))
 
     /** The answer as a checked patch, or every reason it is not one. */

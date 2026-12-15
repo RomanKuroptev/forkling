@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { createWorkerComplete } from '../src/builds/complete.ts'
@@ -27,6 +28,8 @@ beforeEach(() => {
   mkdirSync(join(dir, 'mind'), { recursive: true })
   writeFileSync(join(dir, 'self/seed.md'), SEED)
   writeFileSync(join(dir, 'self/page.md'), PAGE)
+  // Under v5 a worker call is made only while Merge is awake, and that is read from forkling.json (09:00 UTC is mid-morning).
+  writeFileSync(join(dir, 'forkling.json'), readFileSync(fileURLToPath(new URL('../../../templates/merge/forkling.json', import.meta.url)), 'utf8'))
 })
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
@@ -40,7 +43,7 @@ async function systemOf(): Promise<string> {
       return { parsed: { ok: 'x' }, usage: { input: 10, cacheRead: 0, cacheWrite: 0, output: 5 }, stopReason: 'end_turn' }
     },
   } as unknown as LlmClient
-  const { complete } = createWorkerComplete({ dir, llm, nowMs: Date.parse('2026-11-03T09:00:00Z') })
+  const { complete } = createWorkerComplete({ dir, llm, nowMs: Date.parse('2026-11-03T09:00:00Z'), job: 'tinker-test' })
   await complete('tinker', 'claude-sonnet-5-5', 'make something', z.object({ ok: z.string() }), 100)
   return seen[0]!.system
 }
