@@ -7,7 +7,7 @@ import { loadSpecies } from '../src/species.ts'
 import { createTick } from '../src/tick/create.ts'
 import { staticResolver } from '../src/web/address.ts'
 import { createSharedWebState, type FetchImpl } from '../src/web/fetch.ts'
-import { serverWeb, serverWebHealth } from '../src/web/server-web.ts'
+import { checkLookup, LOOKUP_FAILED, serverWeb, serverWebHealth, type ServerWeb } from '../src/web/server-web.ts'
 import { sampleWorldDir } from '../../../test/fixtures/v5/samples.ts'
 
 /**
@@ -282,3 +282,29 @@ describe("the tick's fetcher gets the open web only while this tick's config has
 })
 
 vi.setConfig({ testTimeout: 20_000 })
+
+describe('the lookup check at start', () => {
+  const on = (): ServerWeb => ({ deps: { openWeb: {} } as ServerWeb['deps'], warnings: [], v5AtStart: true })
+  it('adds nothing when a public name resolves', async () => {
+    const web = on()
+    await checkLookup(web, staticResolver({ 'example.com': ['93.184.216.34'] }))
+    expect(web.warnings).toEqual([])
+  })
+  it('adds one line for the log and /health when the lookup fails', async () => {
+    const web = on()
+    await checkLookup(web, async () => {
+      throw new Error('did not resolve')
+    })
+    expect(web.warnings).toEqual([LOOKUP_FAILED])
+  })
+  it('does not look anything up while the open web is off', async () => {
+    const web: ServerWeb = { deps: {}, warnings: ['x'], v5AtStart: true }
+    let asked = 0
+    await checkLookup(web, async () => {
+      asked += 1
+      throw new Error('no')
+    })
+    expect(asked).toBe(0)
+    expect(web.warnings).toEqual(['x'])
+  })
+})
