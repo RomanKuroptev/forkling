@@ -13,7 +13,7 @@ Lane H builds the fast-forward's v5 rules (decided 14), the simulated Roman, the
 | 3b. The fake adapter, the act queue and the crash hook in the run; the acts row judged | `claude/v5-H-acts-and-fixtures` | #603 | open (draft) |
 | 7. A qa fixture world with the v5 files and a check of its pages; T1 and the 35-day dry run | `claude/v5-H-acts-and-fixtures` | #603 | open (draft) |
 | 8. The v5 start in one command: `migrate-fresh --v5`, `--day-one`, `setup-labels`, the runbook | `claude/v5-fresh-start` | #601 | draft |
-| 9. A real run on the real web has the server's web: the open web, search under the cap, the fact check's reader | `claude/v5-H-real-web` | PRNUM | open (draft) |
+| 9. A real run on the real web has the server's web: the open web, search under the cap, the fact check's reader | `claude/v5-H-real-web` | #625 | open (draft) |
 
 Slices 2, 4 and 5 went in one PR because the run wires all three into the same lines of `fast-forward.ts`.
 
