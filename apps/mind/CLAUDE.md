@@ -1,6 +1,6 @@
 # apps/mind
 
-The mind of one world repo. Today it runs as the Actions tick (`src/cli.ts`, `mind.yml`); from W3 it also runs as a loop on a server (`src/serve.ts`, `src/tick/loop.ts`): a reflex tick in code every 10 s while awake (60 s asleep), a Haiku thought tick every 2 to 5 minutes while awake, and decide, step, reflection and sleep calls at the triggers in spec 2.3. A plan is 3 to 8 steps in the ten verbs (`build` runs a session on a project through the build worker: `src/builds/session.ts`, `session-job.ts`; it is a verb only when `TickDeps.sessions` is set, which `serve.ts` does when the sandbox self-test passed, so the Actions tick and `sandbox: missing` show nine), written by the mind; code validates it and never chooses it.
+The mind of one world repo. Today it runs as the Actions tick (`src/cli.ts`, `mind.yml`); from W3 it also runs as a loop on a server (`src/serve.ts`, `src/tick/loop.ts`): a reflex tick in code every 10 s while awake (60 s asleep), a Haiku thought tick every 2 to 5 minutes while awake, and decide, step, reflection and sleep calls at the triggers in spec 2.3. A plan is 3 to 8 steps in the ten verbs (eleven under v5: `propose`, behind `v5.on`; `build` runs a session on a project through the build worker: `src/builds/session.ts`, `session-job.ts`; it is a verb only when `TickDeps.sessions` is set, which `serve.ts` does when the sandbox self-test passed, so the Actions tick and `sandbox: missing` show nine), written by the mind; code validates it and never chooses it.
 
 ## Models and calls
 - **Haiku 5.5** (`claude-haiku-5-5`) for the thought tick, decide and replan calls, one call per step that writes a file (tend, revisit, write), web reads and looks. Write pages are 80 words.
@@ -8,7 +8,7 @@ The mind of one world repo. Today it runs as the Actions tick (`src/cli.ts`, `mi
 - Use structured outputs (`output_config.format`) for anything the code parses. Don't rely on forced `tool_choice` or assistant prefill; current models reject them.
 - Put the seed, `self/page.md`, schemas and verb list at the start of prompts so they cache. Keep volatile content (time, events) after the cache breakpoint.
 - The sleep rewrite goes through the Batch API (50% off).
-- A call that reads web text or visitor notes has no tools.
+- A call that reads web text or visitor notes has no tools. Under v5 the one exception is the search tool in a search call; such a call never has an act tool.
 
 ## Cost rules (non-negotiable)
 - Every prompt stays under 100K tokens. Summarize memory instead of passing history.
@@ -29,11 +29,11 @@ The mind of one world repo. Today it runs as the Actions tick (`src/cli.ts`, `mi
 - `src/tick.ts` calls the steps; each step is a module in `src/tick/`: `wander`, `tend`, `revisit`, `expand`, `found`, `work` (tinker), `write`, `notes` (reply), `thought`, `reflection`, `sleep`, `weekly`, `page`, `wants`, `loop`, and the plumbing around them (`context.ts` holds the shared `Tick`). `src/ticklog.ts` writes the tick log and `src/health.ts` builds `mind/health.json`.
 - `src/builds/` is the build worker's side: places (`tend.ts`, `expand.ts`, `found.ts`) and works (`tinker.ts`, `work-check.ts`, `browser.ts`).
 - `src/prompts.ts` re-exports the builders in `src/prompts/`: `system.ts` (cached part), `user.ts` plus one task per call type (`morning.ts`, `decide.ts`, `thought.ts`, `reflection.ts`, `sleep.ts`, `weekly.ts`, `reply.ts`, `page.ts`). `test/golden/` pins the prompt text; a prompt change needs Roman's review.
-- `src/migrate.ts` (W1) and `src/migrate-w5.ts` move an older world repo to the current layout. `src/migrate-fresh.ts` (`migrate-fresh`) is Merge's fresh start (`docs/spec/v4/merge-fresh-start.md`): its v1 life moves to `archive/v1/` with the same paths and the mind starts again from the template; money, running state, notes and visitors stay.
+- `src/migrate.ts` (W1) and `src/migrate-w5.ts` move an older world repo to the current layout. `src/migrate-fresh.ts` (`migrate-fresh`) is Merge's fresh start (`docs/spec/v4/merge-fresh-start.md`): its v1 life moves to `archive/v1/` with the same paths and the mind starts again from the template; money, running state, notes and visitors stay. With `--v5` the same command is the v5 fresh start (v5 on, the rent sentence in the seed, the template workflows at `--ref`, `--start-points`, `--day-one`); the steps are in `docs/ops/v5-fresh-start.md`. `src/setup-labels.ts` (`setup-labels --repo <owner/name> [--apply]`) makes the nine labels v5 needs in a world's repo.
 
 ## Working here
 - `pnpm mind:local` runs one tick against a local copy of a world repo. `--dry-run` prints the prompt and token estimate without calling the API.
-- Other scripts: `pnpm --filter @forkling/mind <tick|serve|validate-pr|replay|source-trial|migrate-w1|migrate-w5|migrate-fresh|voice-test>`.
+- Other scripts: `pnpm --filter @forkling/mind <tick|serve|validate-pr|replay|source-trial|migrate-w1|migrate-w5|migrate-fresh|setup-labels|voice-test>`.
 - GitHub cron can be delayed by several minutes. Never assume exact tick times.
 - Every LLM decision goes through the validate step in code before it is used; on rejection fall back to the sim's utility AI and log why.
 - Uses `@anthropic-ai/sdk` for calls. Merge's engine is pinned by tag in each world's workflows (`FORKLING_REF`).
