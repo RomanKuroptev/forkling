@@ -18,6 +18,7 @@ import {
   noWaysLine,
   POWERS_UNKNOWN_LINE,
   TEST_ADAPTER_ID,
+  isTestPower,
   WAYS_UNREADABLE_LINE,
 } from '../src/quest.ts'
 import { usd } from '../src/stamps.ts'
@@ -103,7 +104,7 @@ describe('/quest/ on day 20', () => {
     expect(windowOf(page20, 'trials')).toContain('proposals/pocket-jam-entry/')
     expect(page20).not.toContain(noProposalLine('Merge'))
   })
-  it('the sample’s one power is the engine’s test adapter (the mind’s own tests need it there): it is not shown, and the page says there is none', () => {
+  it('the sample’s one power is the engine’s test adapter, taken back, in a file from before the mark: it is not shown, and the page says there is none', () => {
     expect(Powers.parse(readJsonFile(copyOfSample('day-20'), 'mind/powers.json')).map((p) => p.adapter)).toEqual([TEST_ADAPTER_ID])
     expect(windowOf(html, 'powers')).toBe('')
     expect(windowOf(html, 'not-yet')).toContain(`<p>${noPowersLine('Merge')}</p>`)
@@ -407,6 +408,26 @@ describe('the powers file in the engine’s own shape', () => {
     const html = page(renderAt(world, 'day-20'), 'quest/index.html')
     expect(windowOf(html, 'powers')).toBe('')
     expect(windowOf(html, 'not-yet')).toContain(`<p>${noPowersLine('Merge')}</p>`)
+  })
+  it('a power the engine marked as a test adapter’s is never shown, whatever its id; an unmarked one is', () => {
+    const world = copyOfSample('day-20')
+    put(world, 'mind/powers.json', Powers.parse([{ ...power('pretend-two', 'tiny-prints', 'trial', '2026-12-17T09:00:00+01:00'), test: true }, power('jam-upload', 'pocket-jam-entry', 'kept', '2026-12-12T09:00:00+01:00')]))
+    const p = windowOf(page(renderAt(world, 'day-20'), 'quest/index.html'), 'powers')
+    expect(p.match(/<li>/g)).toHaveLength(1)
+    expect(p).toContain('the “jam-upload” adapter')
+    expect(p).not.toContain('pretend-two')
+    put(world, 'mind/powers.json', Powers.parse([{ ...power('pretend-two', 'tiny-prints', 'kept', '2026-12-17T09:00:00+01:00'), test: true }]))
+    const html = page(renderAt(world, 'day-20'), 'quest/index.html')
+    expect(windowOf(html, 'powers')).toBe('')
+    expect(windowOf(html, 'not-yet')).toContain(`<p>${noPowersLine('Merge')}</p>`)
+    expect(html).not.toContain('pretend-two')
+    expect(isTestPower({ adapter: 'jam-upload' })).toBe(false)
+    expect(isTestPower({ adapter: TEST_ADAPTER_ID })).toBe(true)
+    expect(isTestPower({ adapter: 'pretend-two', test: true })).toBe(true)
+  })
+  it('the engine’s test adapter carries the mark the site reads', () => {
+    const src = readFileSync(fileURLToPath(new URL('../../mind/src/acts/fake-adapter.ts', import.meta.url)), 'utf8')
+    expect(src).toMatch(/^\s+test: true,$/m)
   })
   it('the test adapter’s id is the engine’s own (apps/mind/src/acts/fake-adapter.ts)', () => {
     const src = readFileSync(fileURLToPath(new URL('../../mind/src/acts/fake-adapter.ts', import.meta.url)), 'utf8')
