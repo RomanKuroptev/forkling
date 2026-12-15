@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { BudgetLedger, Forkling, Interests, MindState } from '@forkling/schema'
 import { migrateToW1 } from '../src/migrate.ts'
-import { DEFAULT_SEED } from '../src/seed.ts'
+import { DEFAULT_SEED, withRentSentence } from '../src/seed.ts'
 import { readWorld } from '../src/world.ts'
 
 const template = fileURLToPath(new URL('../../../templates/forkling-world', import.meta.url))
@@ -105,7 +105,8 @@ describe('migrating a pet-era world to W1', () => {
 
   it('gives it the seed, the new CLAUDE.md and the new workflows (the old validate one is replaced), and removes the builder workflow', () => {
     migrateToW1(world, template, { apply: true })
-    expect(text('self/seed.md').trim()).toBe(DEFAULT_SEED)
+    // The template's seed: the engine's copy with the sentence about the $23 (spec v5 6.1.1).
+    expect(text('self/seed.md').trim()).toBe(withRentSentence(DEFAULT_SEED))
     expect(text('CLAUDE.md')).toBe(readFileSync(join(template, 'CLAUDE.md'), 'utf8'))
     expect(text('.github/workflows/mind.yml')).toBe(readFileSync(join(template, '.github/workflows/mind.yml'), 'utf8'))
     expect(existsSync(join(world, '.github/workflows/build.yml'))).toBe(false)
@@ -115,7 +116,7 @@ describe('migrating a pet-era world to W1', () => {
   it('leaves a world the engine can read, with the seed it was given', () => {
     migrateToW1(world, template, { apply: true })
     const w = readWorld(world, () => '2026-11')
-    expect(w.seed.trim()).toBe(DEFAULT_SEED)
+    expect(w.seed.trim()).toBe(withRentSentence(DEFAULT_SEED))
     expect(w.goals).toEqual({})
   })
 

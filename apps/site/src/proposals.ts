@@ -1,6 +1,7 @@
 import { dayNumber, localDateIn, PROPOSAL_LIMITS, type ProposalState, type QuestSummary } from '@forkling/schema'
 import { win } from './front.ts'
 import { esc } from './md.ts'
+import { breakable } from './page5.ts'
 import type { SiteProposal } from './quest-data.ts'
 import { stamp } from './stamps.ts'
 
@@ -48,15 +49,15 @@ export function omissionIsPrivate(line: string, owner: string): boolean {
 const shortDate = (tz: string, iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'short' }).format(new Date(iso))
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
 
-/** What a state in a proposal's history means, in plain words. */
-const happened = (state: ProposalState, owner: string): string =>
+/** What a state in a proposal's history means, in plain words. A draft entry is the first writing or a later one, as its reason says. */
+const happened = (state: ProposalState, owner: string, reason = ''): string =>
   ({
-    draft: 'written',
+    draft: reason.trim() === 'revised' ? 'revised' : 'written',
     checking: 'being checked',
     returned: 'sent back to Merge',
     failed: 'failed the check for the last time',
     checked: 'checked',
-    waiting: `sent to ${owner}`,
+    waiting: `checked, and sent to ${owner}`,
     later: 'put off until later',
     trial: `${owner} said yes, and the trial started`,
     review: 'the 30 days ended, and the review was written',
@@ -66,8 +67,20 @@ const happened = (state: ProposalState, owner: string): string =>
     ended: 'the trial ended',
   })[state]
 
+const WORDS = /[\p{L}\p{N}]+/gu
+const SMALL_WORDS = new Set(['a', 'an', 'the', 'and', 'it', 'its', 'is', 'was', 'to', 'of'])
+/**
+ * Whether an event's reason says anything its line does not (the look review of 15 December 2026: "sent to Roman" over a box saying
+ * "checked, sent to Roman" is the same thing twice). The reason's box is drawn only when it does: when it has a word, other than a
+ * small joining word, that the line has not.
+ */
+export function reasonAdds(reason: string, line: string): boolean {
+  const said = new Set(line.toLowerCase().match(WORDS) ?? [])
+  return (reason.toLowerCase().match(WORDS) ?? []).some((w) => !said.has(w) && !SMALL_WORDS.has(w))
+}
+
 /** A web address as a link with its host and path as the words. Only https addresses reach here (the schema), and it is escaped. */
-const source = (url: string) => `<a href="${esc(url)}" rel="noopener noreferrer">${esc(url.replace(/^https:\/\//, '').replace(/\/$/, ''))}</a>`
+const source = (url: string) => `<a href="${esc(url)}" rel="noopener noreferrer">${breakable(url.replace(/^https:\/\//, '').replace(/\/$/, ''))}</a>`
 
 /** The second reader's own words: quoted, marked as its own, escaped. Never markup, never a link. */
 const sr = (text: string) => `<blockquote class="q-sr"><span class="q-srwho">second reader:</span> ${esc(text)}</blockquote>`
@@ -140,7 +153,7 @@ export function proposalBody(p: SiteProposal, i: Omit<ProposalsInput, 'add' | 'p
         '<li class="q-fact">',
         mark,
         `<p>${f.main ? '<strong>Main claim:</strong> ' : ''}${esc(f.claim)}</p>`,
-        `<p class="q-quote">“${esc(f.quote)}” ${source(f.url)}</p>`,
+        `<p class="q-quote">“${esc(f.quote)}”&nbsp;${source(f.url)}</p>`,
         c && !c.found && c.readError ? `<p class="quiet">The page could not be read: ${esc(c.readError)}</p>` : '',
         c && !c.found && !c.readError ? '<p class="quiet">These words were not found on the page.</p>' : '',
         r ? `<p class="quiet">Does the page support the claim? The second reader says: <strong>${esc(r.supports)}</strong>.</p>${r.why ? sr(r.why) : ''}` : '',
@@ -168,7 +181,12 @@ export function proposalBody(p: SiteProposal, i: Omit<ProposalsInput, 'add' | 'p
   const after = [pr.review ? `<h3>The review after 30 days</h3><p>${esc(pr.review)}</p>` : '', pr.endReason ? `<h3>Why it ended</h3><p>${esc(pr.endReason)}</p>` : ''].filter(Boolean).join('\n')
   const history =
     pr.history.length > 0
-      ? `<ul class="q-hist">${pr.history.map((h) => `<li><span class="quiet">${esc(when(h.at))}</span> ${esc(happened(h.state, owner))}<blockquote class="q-data">${esc(h.reason)}</blockquote></li>`).join('')}</ul>`
+      ? `<ul class="q-hist">${pr.history
+          .map((h) => {
+            const line = happened(h.state, owner, h.reason)
+            return `<li><span class="quiet">${esc(when(h.at))}</span> ${esc(line)}${reasonAdds(h.reason, line) ? `<blockquote class="q-data">${esc(h.reason)}</blockquote>` : ''}</li>`
+          })
+          .join('')}</ul>`
       : '<p class="quiet">Nothing has happened to it yet.</p>'
   const historyWin = win('happened', 'what happened', `${after}${history}`, 'q-happened')
 

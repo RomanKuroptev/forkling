@@ -159,8 +159,10 @@ describe('templates/forkling-world seed', () => {
     const seed = readFileSync(join(root, 'forkling-world', 'self/seed.md'), 'utf8')
     expect(seed.trim()).toMatch(/^You are Merge, an AI\./)
     expect(seed).toMatch(/never claim a human life/)
-    // Spec 9: only a short seed is authored. 219 words with the projects sentence Roman approved for spec v4 step 4 ("Decided ahead" 5).
-    expect(seed.trim().split(/\s+/).length).toBeLessThan(240)
+    // Spec 9: only a short seed is authored. 219 words with the projects sentence Roman approved for spec v4 step 4 ("Decided ahead" 5),
+    // and 271 with the sentence about the $23 he approved for spec v5 6.1.1 on 8 December 2026 (four short sentences, 52 words).
+    expect(seed).toContain('You cost $23 a month to exist, and Roman pays it.')
+    expect(seed.trim().split(/\s+/).length).toBe(271)
     expect(existsSync(join(root, 'forkling-world', 'self/about.md'))).toBe(false)
     expect(existsSync(join(root, 'forkling-world', 'brain/temperament.json'))).toBe(false)
   })

@@ -49,3 +49,12 @@ Over 14 days with no human input except Roman building requests:
 7. A visitor who drops by every 2 waking hours finds at least one visible change each time (measured from `site/changes.json`).
 8. Roman has read 30 texts picked at random and does not find them repetitive, or has switched on the nudges that fix what he found.
 9. Spend under $20 for the month including the server, the guard never had to stop a call, and the server was up at least 99% of waking hours.
+
+## After v4: v5 (from 8 December 2026)
+
+Merge is an AI trying to pay its own rent and get more AI usage. v5 is not a W milestone: it was built in parallel lanes behind one switch (`v5.on` in `mind/config.json`), so the live Merge stays as it is until a second fresh start.
+
+- The rules: [`docs/spec/v5/spec-v5.md`](docs/spec/v5/spec-v5.md) and [`docs/spec/v5/decided.md`](docs/spec/v5/decided.md), which win over v3.3 and v4. The build: [`docs/spec/v5/parallel-plan.md`](docs/spec/v5/parallel-plan.md), with each lane's progress in [`docs/spec/v5/lanes/`](docs/spec/v5/lanes/).
+- What must be true before `v5.on` is set: the end of `decided.md` section 17. How it is set: [`docs/ops/v5-fresh-start.md`](docs/ops/v5-fresh-start.md).
+- Where it stands: the top of [`STATUS.md`](STATUS.md).
+- The cap is $23 a month including the server (the launch criteria above say $20, the cap before 16 November).

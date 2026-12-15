@@ -336,7 +336,7 @@ async function runOnce(d: ActQueueDeps): Promise<{ changed: string[]; problems: 
   const timezone = zoneOf(dir)
   // The one "today" of powers, drafts and the queue (`todayIn`): when the zone cannot be known, nothing changes and nothing is sent.
   if (timezone === null) return { changed: [], problems: ['forkling.json does not name a time zone that works, so no act moves this run'] }
-  syncPowersStep(dir, d.nowIso)
+  syncPowersStep(dir, d.nowIso, d.adapters)
   const changed = new Set<string>()
   const problems: string[] = []
   const today = localDateIn(timezone, Date.parse(d.nowIso))

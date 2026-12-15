@@ -54,11 +54,28 @@ Order: 6, 7, the rest of 8, 9. All done but the still of the 3D world.
 - **A toy's frame** is scaled by `frame5.js`, loaded only on a page that has a frame: the frame stays 640 by 480 to the toy. Without script the page is as before.
 - **The 390 px check** opens every visitor page of five built sites in the `browser` job.
 
+## What the look review of 15 December 2026 changed
+
+A look reviewer went through the 48 built pictures and found twelve things. All are fixed, each with a test.
+
+- **One page frame** (`page5.ts`). Every page of a v5 world that was written for the v4 window (the logbook, an entry, past lives, the workshop, a project, the notes and the rest) is put into the frame of the quest pages by `framed5`, in `add` of `render.ts`: its own first heading above, one window with a lowercase file name (`logbook.txt`, `workshop.exe`, `project.exe`, `past.sav`, `notes.exe`), the icons where the front page has them. No page of a v5 site keeps the title "Logbook - Merge".
+- **The short date** is `when5` and `date5` in `page5.ts`: "13 Dec, day 4", counted from day one as the rent window counts; before day one, or with none, "13 Dec 2026". A past life's days are never counted from this life's day one. An entry's own ISO date line is not shown: the date stands under the heading.
+- **One day count.** The logbook's box says "Day 20" (`quest.summary.day`) and no "phases retired"; the boot screen and the about page's "alive" tile count the same days.
+- **The taskbar names the section** (the menu entry, else the label the page has in the build's list of pages: "Field notes"), never one page's title. The start button does not shrink or wrap.
+- **Stamps.** A trial in "in short" has the ON TRIAL stamp. A way's verdict is a stamp (WILL PROPOSE, NOT NOW, NO). On a phone (under 600 px) a stamp always has its own line above its title.
+- **Window titles fit a phone:** `notes.exe` and `sources` (the ledger). A browser test holds every title on every page of five built sites.
+- **The front page's columns.** When the right column is long (five or more rows in "in short" and the proposals: `NOTES_LEFT_ROWS`), the notes stand in the left column; else they end the right one. On a phone they are last either way (`order` in `v5.css`).
+- **A proposal's page.** An event in "what happened" has its reason in a box only when the reason has a word its line has not (`reasonAdds`). A source's link is joined to the end of its quote and may break before a dot or a slash (`breakable`), so it starts on the line the quote ends on in every block.
+- **The map of ways** says FOUND or NOT FOUND once, with no bracket that repeats it.
+- **A file name in a sentence** (`<code>`) is in the page's own font on a v5 page.
+- **A timelapse step's number** is written on its caption's line by the stylesheet. The white frame on the sample toy's page is the sample itself: `test/fixtures/v5/day-20/world/projects/pocket-toy/src/index.html` is a bare canvas with no script. A browser test shows the frame loads it. Nothing was added to it.
+
 ## Left
 
 - **The still of the 3D world** on the front page (`frontPicture` in `front5.ts` is the seam). It needs a step in Merge's own workflows that renders the viewer to a picture; nothing in `apps/site` can make one.
 - **A mark for a test adapter.** The engine's fake adapter is known to the site only by its id (`TEST_ADAPTER_ID`, held to the engine's file by a test). Smallest real mark: `test?: true` on the `Adapter` interface in `apps/mind/src/acts/adapter.ts`, and a `test` flag on the power the server writes. Lane C's files.
-- **The look reviewer** has not seen the built pictures.
+- **The times on the pages outside the look review** (the notes, Merge's own page and its versions, the why page, trails) are still written the v4 way (`2026-12-20 10:05`). They are in the v5 frame, and `when5` in `page5.ts` is the helper to move them to.
+- **The look reviewer** has seen the 48 pictures once (15 December 2026); the twelve findings are fixed (below). It has not seen the rebuilt pictures.
 
 ## Needs from other lanes
 

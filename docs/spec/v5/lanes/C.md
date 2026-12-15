@@ -21,8 +21,11 @@ Lane C builds the money (the effective cap under v5, the ledger issue, the model
 | 7. The budget journal and the money wired into the tick (taken over from lane B's parked `claude/v5-B-journal`) | `claude/v5-C-journal-wiring` | #571 | merged |
 | 7b. The wiring follow-up: an earlier month's entry is booked, a sleep batch is booked once, the session gap written down | `claude/v5-C-journal3` | #580 | merged |
 | 4d. Acts: a proposal file counts only under its own name, an unreadable one waits at most 7 days, powers end by date | `claude/v5-C-acts-backstop` | #576 | merged |
-| 4e. The act queue in the server's loop | `claude/v5-C-acts-wiring` | (draft) | waiting for the safety check |
-| 8. The other build jobs (expand, the fallback found, a full tinker): calls journalled, no call at night | `claude/v5-C-other-jobs` | #600 | draft |
+| 4e. The act queue in the server's loop | `claude/v5-C-acts-wiring` | #582 | merged |
+| 8. A mark for a test adapter, the live server's adapter list, the day-20 sample's powers as the engine leaves them | `lane-c/test-adapter-mark` | #602 | draft |
+| 9. A build session's calls go to the budget journal as they are booked | | #585 | merged |
+| 10. The budget journal is never committed | | #587 | merged |
+| 11. The other build jobs (expand, the fallback found, a full tinker): calls journalled, no call at night | `claude/v5-C-other-jobs` | #600 | draft |
 
 ## The Opus price (decided 9.2)
 
@@ -114,7 +117,7 @@ These must be done before Roman switches `v5.on` for Merge:
 ## The act queue in the loop (slice 4e)
 
 - `acts/step.ts` `actQueueStep` is the last step of `V5_WORK`, so an act drafted in this tick is read in the same poll. It runs only while `v5.on` (`runV5`), only when the tick has `TickDeps.actQueue` and an issue client (only `serve.ts` sets them, with git and the world repo; the Actions tick, the fast-forward and a dry run never run it), and at most once in 5 minutes (`pollDue(t, 'acts', POLL_MS)`, kept in `mind/state.json`), awake or asleep.
-- The second reader is lane B's `actcheck` call (`proposals/actcheck.ts` `actCheckReader`, slice 10, a draft for the safety check): made with `t.ask`, which books each paid call with `recordJournaled`, and it returns null while Merge sleeps, when no call was made, or when the trial's proposal file does not read.
+- The second reader is lane B's `actcheck` call (`proposals/actcheck.ts` `actCheckReader`, slice 10, merged as #588): made with `t.ask`, which books each paid call with `recordJournaled`, and it returns null while Merge sleeps, when no call was made, or when the trial's proposal file does not read.
 - No production adapter exists: `TickDeps.adapters` is set only by tests and fast-forward runs (the fake adapter), so on the server any act fails with "there is no adapter called …". A write step and a sketch draft acts (lane B's slice 10, `proposals/actdraft.ts`); a full tinker and a build session do not yet.
 - Before the queue runs, every `proposals/` write this tick queued (`t.v5Writes`) is written to disk (`flushProposalWrites`): the queue and `granted()` read the disk, and a `dropped`, a review ended by the 7-day clock or a closed issue read by this tick's intake is otherwise only on disk at the tick's end (the safety check of #582). If one cannot be written (a file the quest could not read is never overwritten), the queue does not run this tick. The end-of-tick `writeV5` then writes the same text, which changes nothing.
 - The reader the step is given is wrapped (`guardedReader`): it makes no call and returns null (the act waits at `drafted`) while Merge sleeps or while the budget guard says no for the `actcheck` model.
@@ -259,6 +262,7 @@ These must be done before Roman switches `v5.on` for Merge:
 - `Act.checkTries` (optional, up to 3 times): the second reader's tries, written before each call.
 - `BudgetLedger.journalN` (optional, a whole number ≥ 0) and `BudgetLedger.journalProblem` (optional: `unreadable`, `unwritable`, `too long`): the budget journal. Never present while v5 is off.
 - `Health.spend.journal` (optional, the same three values): health says why the guard has stopped.
+- `Power.test` (optional, only ever `true`): the power was granted through a test adapter (`Adapter.test`). Absent on every other power and in a file written before 15 December 2026, so older files read and write as before.
 
 ## Chosen by lane C
 

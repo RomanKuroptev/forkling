@@ -46,10 +46,12 @@ export const WAYS_UNREADABLE_LINE = 'The map of ways is there and does not read,
 export const noPowersLine = (name: string): string => `No powers yet. ${name} can read and search, and nothing more.`
 /**
  * The engine's test adapter (`apps/mind/src/acts/fake-adapter.ts`: it proves the frame and sends nothing anywhere). It is never a power
- * on a built site. The engine has no mark for a test adapter yet, so the site holds its id, and a test reads the engine's file and
- * fails if the two drift.
+ * on a built site. The engine marks its powers (`test: true` in `mind/powers.json`), and the site skips a marked power. The id is held
+ * too, as a second guard for a powers file written before the mark existed; a test reads the engine's file and fails if the two drift.
  */
 export const TEST_ADAPTER_ID = 'fake'
+/** Whether a power is a test adapter's: by the engine's mark, or by the id. */
+export const isTestPower = (p: Pick<Power, 'adapter' | 'test'>): boolean => p.test === true || p.adapter === TEST_ADAPTER_ID
 export const POWERS_UNKNOWN_LINE = 'What powers it has is not known: the powers file is missing or does not read.'
 export const noHintLine = (owner: string): string => `${owner} has not sent a hint.`
 export const HINTS_MISSING_LINE = 'Whether there are hints is not known: the hints file is missing.'
@@ -162,9 +164,9 @@ export function questBody(i: QuestPagesInput): string {
 
   let powers = ''
   if (quest.powers.state !== 'ok') notYet.push(POWERS_UNKNOWN_LINE)
-  else if (quest.powers.data.every((p) => p.adapter === TEST_ADAPTER_ID)) notYet.push(noPowersLine(name))
+  else if (quest.powers.data.every(isTestPower)) notYet.push(noPowersLine(name))
   else {
-    const rows = quest.powers.data.filter((p) => p.adapter !== TEST_ADAPTER_ID).map((p) => {
+    const rows = quest.powers.data.filter((p) => !isTestPower(p)).map((p) => {
       const [cls, label] = POWER_STAMP[p.state]
       const title = titleOf(p.proposal)
       const href = proposalHref(p.proposal)
@@ -191,7 +193,8 @@ export function questBody(i: QuestPagesInput): string {
 
 // ---- /quest/ways/
 
-const VERDICT: Record<Way['verdict'], [string, string]> = { propose: ['on', 'will propose'], 'not-now': ['off', 'not now'], no: ['off', 'no'] }
+/** A way's verdict as a stamp, in the look of the proposal stamps: uppercase pixel letters in a box. */
+const VERDICT: Record<Way['verdict'], [string, string]> = { propose: ['s-kept', 'WILL PROPOSE'], 'not-now': ['s-later', 'NOT NOW'], no: ['s-no', 'NO'] }
 
 function wayRow(w: Way, owner: string): string {
   const [cls, label] = VERDICT[w.verdict]
@@ -201,11 +204,12 @@ function wayRow(w: Way, owner: string): string {
       : w.allowsAi.quote.trim() === ''
         ? '<span class="mark none">NO QUOTE</span> Allows AI: it gives no words of the page for this.'
         : w.allowsAi.found
-          ? `<span class="mark ok">FOUND</span> Allows AI: “${esc(w.allowsAi.quote)}” <span class="quiet">(found on the page)</span>`
-          : `<span class="mark bad">NOT FOUND</span> Allows AI: “${esc(w.allowsAi.quote)}” <span class="quiet">(these words were not found on the page)</span>`
+          ? // The mark says whether the words are on the page: once, with no bracket that says it again.
+            `<span class="mark ok">FOUND</span> Allows AI: “${esc(w.allowsAi.quote)}”`
+          : `<span class="mark bad">NOT FOUND</span> Allows AI: “${esc(w.allowsAi.quote)}”`
   return [
     '<li class="q-fact q-way">',
-    `<div class="q-wh"><p><strong>${esc(w.kind)}:</strong> ${esc(w.place)} <span class="quiet">${source(w.url)}</span></p><span class="chip ${cls}">${label}</span></div>`,
+    `<div class="q-wh"><p><strong>${esc(w.kind)}:</strong> ${esc(w.place)} <span class="quiet">${source(w.url)}</span></p><span class="stamp ${cls}">${label}</span></div>`,
     `<p class="q-ai">${ai}</p>`,
     `<p>Pays: ${esc(w.pay)}${w.evidenceUrl ? ` <span class="quiet">(${source(w.evidenceUrl)})</span>` : ''}</p>`,
     `<p>${esc(owner)}’s part: ${esc(w.romanPart)}</p>`,
@@ -329,7 +333,8 @@ export function ledgerBody(i: QuestPagesInput): string {
 
   const about = win(
     'about-ledger',
-    'where the numbers come from',
+    // A title that fits a phone: "where the numbers come from" was cut with an ellipsis at 390 px.
+    'sources',
     [
       `<p class="quiet">What was earned, the gifts and what was spent are the entries of <code>brain/credits.json</code>. ${esc(owner)} writes each one on the ledger issue in ${esc(name)}’s repo, in US dollars as received, and the server books it. An entry counts in the month it was written, ${esc(zoneCity(tz))} time. Gifts are shown as one total a month. The notes on the entries are not shown.</p>`,
       `<p class="quiet">The AI usage, the cap ${esc(owner)} set and the server’s price are from <code>brain/budget.json</code>, which the server keeps as it goes.</p>`,

@@ -18,6 +18,7 @@ import {
   noWaysLine,
   POWERS_UNKNOWN_LINE,
   TEST_ADAPTER_ID,
+  isTestPower,
   WAYS_UNREADABLE_LINE,
 } from '../src/quest.ts'
 import { usd } from '../src/stamps.ts'
@@ -103,7 +104,7 @@ describe('/quest/ on day 20', () => {
     expect(windowOf(page20, 'trials')).toContain('proposals/pocket-jam-entry/')
     expect(page20).not.toContain(noProposalLine('Merge'))
   })
-  it('the sample’s one power is the engine’s test adapter (the mind’s own tests need it there): it is not shown, and the page says there is none', () => {
+  it('the sample’s one power is the engine’s test adapter, taken back, in a file from before the mark: it is not shown, and the page says there is none', () => {
     expect(Powers.parse(readJsonFile(copyOfSample('day-20'), 'mind/powers.json')).map((p) => p.adapter)).toEqual([TEST_ADAPTER_ID])
     expect(windowOf(html, 'powers')).toBe('')
     expect(windowOf(html, 'not-yet')).toContain(`<p>${noPowersLine('Merge')}</p>`)
@@ -181,17 +182,19 @@ describe('/quest/ways/: the map of ways', () => {
   const w = windowOf(html, 'ways')
   it('every row, the dropped ones too, each with its verdict', () => {
     expect(w.match(/<li class="q-fact q-way">/g)).toHaveLength(4)
-    expect(w.match(/<span class="chip on">will propose<\/span>/g)).toHaveLength(2)
-    expect(w).toContain('<span class="chip off">no</span>')
-    expect(w).toContain('<span class="chip off">not now</span>')
+    // The verdicts are the uppercase stamps of the other pages, not lowercase chips.
+    expect(w.match(/<span class="stamp s-kept">WILL PROPOSE<\/span>/g)).toHaveLength(2)
+    expect(w).toContain('<span class="stamp s-no">NO</span>')
+    expect(w).toContain('<span class="stamp s-later">NOT NOW</span>')
+    expect(w).not.toContain('class="chip')
     expect(w).toContain('<p class="quiet">Written 10 Dec, day 1.</p>')
   })
   it('a row: the way, the allows-AI quote and whether it was found, what it pays, the owner’s part, what it needs, and why', () => {
     expect(w).toContain(
       [
         '<li class="q-fact q-way">',
-        '<div class="q-wh"><p><strong>printables:</strong> A small shop <span class="quiet"><a href="https://shop.example.org/terms" rel="noopener noreferrer">shop.example.org/terms</a></span></p><span class="chip on">will propose</span></div>',
-        '<p class="q-ai"><span class="mark ok">FOUND</span> Allows AI: “Items made with AI tools must be labelled as such.” <span class="quiet">(found on the page)</span></p>',
+        '<div class="q-wh"><p><strong>printables:</strong> A small shop <span class="quiet"><a href="https://shop.example.org/terms" rel="noopener noreferrer">shop.example.org/terms</a></span></p><span class="stamp s-kept">WILL PROPOSE</span></div>',
+        '<p class="q-ai"><span class="mark ok">FOUND</span> Allows AI: “Items made with AI tools must be labelled as such.”</p>',
         '<p>Pays: a few dollars a sale <span class="quiet">(<a href="https://shop.example.org/fees" rel="noopener noreferrer">shop.example.org/fees</a>)</span></p>',
         '<p>Roman’s part: one account and a price</p>',
         '<p>Needs: a listing adapter</p>',
@@ -210,7 +213,9 @@ describe('/quest/ways/: the map of ways', () => {
     const map = WaysMap.parse(readJsonFile(world, 'quest/ways.json'))
     put(world, 'quest/ways.json', WaysMap.parse({ ...map, ways: [{ ...map.ways[0]!, allowsAi: { quote: 'Robots welcome.', found: false } }, { ...map.ways[1]!, allowsAi: { quote: '', found: false } }] }))
     const ways = windowOf(page(renderAt(world, 'day-7'), 'quest/ways/index.html'), 'ways')
-    expect(ways).toContain('<span class="mark bad">NOT FOUND</span> Allows AI: “Robots welcome.” <span class="quiet">(these words were not found on the page)</span>')
+    expect(ways).toContain('<span class="mark bad">NOT FOUND</span> Allows AI: “Robots welcome.”</p>')
+    // The stamp says it once: no bracket repeats it.
+    expect(ways).not.toContain('found on the page')
     expect(ways).toContain('<span class="mark none">NO QUOTE</span> Allows AI: it gives no words of the page for this.')
   })
   it('everything in a row is escaped', () => {
@@ -325,7 +330,8 @@ describe('/quest/ledger/', () => {
   it('what the month cost so far and the cap, each from its file', () => {
     const world = copyOfSample('day-20')
     put(world, 'brain/budget.json', budget({ history: [{ month: '2026-11', spentUsd: 12.4, calls: 900 }] }))
-    const html = page(renderAt(world, 'day-20'), 'quest/ledger/index.html')
+    const out = renderAt(world, 'day-20')
+    const html = page(out, 'quest/ledger/index.html')
     const c = windowOf(html, 'cost')
     expect(c).toContain('<p class="q-amount"><strong>$6.12</strong> <span>of AI usage so far this month</span></p>')
     expect(c).toContain('<p>The most AI usage it may have this month: $28. That is $15 set by Roman, plus $5 of gifts, plus $8 it earned over the rent.</p>')
@@ -333,6 +339,9 @@ describe('/quest/ledger/', () => {
     expect(c).toContain('<li><span class="q-amt">$12.40</span><span class="q-ptitle">of AI usage in November 2026</span></li>')
     const about = windowOf(html, 'about-ledger')
     expect(about).toContain('<code>brain/credits.json</code>')
+    // A title that fits a phone, and the file names in the page's own font (v5.css), not the browser's monospace.
+    expect(about).toContain('<h2>sources</h2>')
+    expect(page(out, 'v5.css')).toContain('code { font: inherit; overflow-wrap: anywhere; }')
     expect(about).toContain('<code>brain/budget.json</code>')
     expect(about).toContain('An entry counts in the month it was written, Stockholm time.')
     expect(about).toContain('The notes on the entries are not shown.')
@@ -407,6 +416,26 @@ describe('the powers file in the engine’s own shape', () => {
     const html = page(renderAt(world, 'day-20'), 'quest/index.html')
     expect(windowOf(html, 'powers')).toBe('')
     expect(windowOf(html, 'not-yet')).toContain(`<p>${noPowersLine('Merge')}</p>`)
+  })
+  it('a power the engine marked as a test adapter’s is never shown, whatever its id; an unmarked one is', () => {
+    const world = copyOfSample('day-20')
+    put(world, 'mind/powers.json', Powers.parse([{ ...power('pretend-two', 'tiny-prints', 'trial', '2026-12-17T09:00:00+01:00'), test: true }, power('jam-upload', 'pocket-jam-entry', 'kept', '2026-12-12T09:00:00+01:00')]))
+    const p = windowOf(page(renderAt(world, 'day-20'), 'quest/index.html'), 'powers')
+    expect(p.match(/<li>/g)).toHaveLength(1)
+    expect(p).toContain('the “jam-upload” adapter')
+    expect(p).not.toContain('pretend-two')
+    put(world, 'mind/powers.json', Powers.parse([{ ...power('pretend-two', 'tiny-prints', 'kept', '2026-12-17T09:00:00+01:00'), test: true }]))
+    const html = page(renderAt(world, 'day-20'), 'quest/index.html')
+    expect(windowOf(html, 'powers')).toBe('')
+    expect(windowOf(html, 'not-yet')).toContain(`<p>${noPowersLine('Merge')}</p>`)
+    expect(html).not.toContain('pretend-two')
+    expect(isTestPower({ adapter: 'jam-upload' })).toBe(false)
+    expect(isTestPower({ adapter: TEST_ADAPTER_ID })).toBe(true)
+    expect(isTestPower({ adapter: 'pretend-two', test: true })).toBe(true)
+  })
+  it('the engine’s test adapter carries the mark the site reads', () => {
+    const src = readFileSync(fileURLToPath(new URL('../../mind/src/acts/fake-adapter.ts', import.meta.url)), 'utf8')
+    expect(src).toMatch(/^\s+test: true,$/m)
   })
   it('the test adapter’s id is the engine’s own (apps/mind/src/acts/fake-adapter.ts)', () => {
     const src = readFileSync(fileURLToPath(new URL('../../mind/src/acts/fake-adapter.ts', import.meta.url)), 'utf8')

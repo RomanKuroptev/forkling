@@ -21,7 +21,7 @@ describe('the logbook in words', () => {
   it('/journal/ is the Logbook: its title, its heading and its cards', () => {
     const html = page(out, 'journal/index.html')
     expect(html).toContain('<title>Logbook · Merge</title>')
-    expect(html).toContain('<h1>Logbook</h1>')
+    expect(html).toContain('<h1 class="headline q-headline">Logbook</h1>')
     expect(html).not.toContain('Journal')
     // The words a visitor reads, without the markup (a class of the page is still named `diary`).
     expect(html.replace(/<[^>]*>/g, ' ')).not.toMatch(/diary/i)
@@ -30,8 +30,8 @@ describe('the logbook in words', () => {
   })
   it('an entry keeps its address and has "Day N" in its title', () => {
     const html = page(out, 'journal/2026-12-28.html')
-    expect(html).toContain('<title>Day 19 (2026-12-28) · Merge</title>')
-    expect(html).toContain('<meta property="og:title" content="Day 19 (2026-12-28) · Merge">')
+    expect(html).toContain('<title>Day 19 (28 Dec) · Merge</title>')
+    expect(html).toContain('<meta property="og:title" content="Day 19 (28 Dec) · Merge">')
     expect(html).toContain('The puzzle sheet sold again')
     expect(html).toContain('<p class="pager"><a href="./">All entries</a></p>')
   })
@@ -41,19 +41,19 @@ describe('the logbook in words', () => {
     put(world, 'journal/2026-12-09.md', '# Before\n\nThe day before day one.\n')
     const o = renderAt(world, 'day-20')
     expect(page(o, 'journal/2026-12-28.html')).toContain('<p class="pager"><a href="2026-12-27.html">← Day 18</a> <a href="./">All entries</a></p>')
-    expect(page(o, 'journal/2026-12-27.html')).toContain('<a href="2026-12-09.html">← 2026-12-09</a> <a href="./">All entries</a> <a href="2026-12-28.html">Day 19 →</a>')
-    // A date before day one has no day number: it keeps its date.
-    expect(page(o, 'journal/2026-12-09.html')).toContain('<title>2026-12-09 · Merge</title>')
+    expect(page(o, 'journal/2026-12-27.html')).toContain('<a href="2026-12-09.html">← 9 Dec 2026</a> <a href="./">All entries</a> <a href="2026-12-28.html">Day 19 →</a>')
+    // A date before day one has no day number: it keeps its date, with the year.
+    expect(page(o, 'journal/2026-12-09.html')).toContain('<title>9 Dec 2026 · Merge</title>')
   })
   it('without a day one an entry keeps its date as its title', () => {
     const world = copyOfSample('day-20')
     const { dayOne: _, ...rest } = readJsonFile(world, 'forkling.json')
     put(world, 'forkling.json', rest)
-    expect(page(renderAt(world, 'day-20'), 'journal/2026-12-28.html')).toContain('<title>2026-12-28 · Merge</title>')
+    expect(page(renderAt(world, 'day-20'), 'journal/2026-12-28.html')).toContain('<title>28 Dec 2026 · Merge</title>')
   })
   it('day 1: the logbook page says the first entry comes tonight, in the logbook’s words', () => {
     const html = page(renderAt(copyOfSample('day-1'), 'day-1'), 'journal/index.html')
-    expect(html).toContain('<h1>Logbook</h1>')
+    expect(html).toContain('<h1 class="headline q-headline">Logbook</h1>')
     expect(html).toContain('Nothing yet. It writes a logbook entry each night, while it sleeps.')
   })
   it('an entry is Merge’s own writing: markup in it is shown as text', () => {
