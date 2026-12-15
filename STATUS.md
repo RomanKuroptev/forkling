@@ -12,6 +12,7 @@ The live Merge is v0.19.4 with `v5.on` off, unchanged. `main` holds all of v5 be
 - Acts and money: the act frame, powers, the queue and its place in the server's loop, the act's second reader and act drafts, the ledger issue, the budget journal (never committed) and build session calls in it (#527, #530, #576, #582, #588, #522, #560, #571, #580, #585, #587).
 - The day and the workbench: the logbook, the plain line, 40-turn sessions, plan-build-review, the 3-day review, nothing called at night (#512, #515, #517, #518, #520, #525, #526, #536).
 - The world and the site: arrival, the quest board, the Workshop's screens (#514, #524, #529, #539); the v5 front page, proposal, quest, ledger, field note and past-lives pages (#598).
+- QA fix in review (#614, #615): the quest board's NO SIGNAL sits on one line inside its bar with a plain line under it, and the all-works terminal says "No works yet." at 0 works (the empty black wall frames of #615 are left).
 - The harness: v5 judges, the simulated Roman, a recorded web that reaches nothing real (#531, #540, #551, #583, #593).
 - The runs with real models on 14 December (seven fast-forward runs on the recorded web, $4.66; `docs/spec/audit/lanes/spend.md`) and their fixes, in one integration (#597).
 

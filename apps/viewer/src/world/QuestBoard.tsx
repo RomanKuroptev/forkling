@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { useQuest } from './questStore.ts'
-import { BOARD_W, boardHeightFor, boardLines, dayFor, questHref, type BoardLine } from './questBoardLayout.ts'
+import { BOARD_W, boardHeightFor, boardLines, dayFor, fitPx, questHref, type BoardLine } from './questBoardLayout.ts'
 import { hoverStore, opens } from './hoverStore.ts'
 import { nightFactor } from './night.ts'
 import { COLORS, WINDOW } from './theme.ts'
@@ -77,19 +77,34 @@ function paintBoard(lines: readonly BoardLine[], height: number): THREE.CanvasTe
   let y = 14 + TITLE_PX + 24
   for (const line of lines) {
     const big = line.role === 'day'
-    const px = big ? 60 : line.role === 'signal' ? 54 : 68
-    g.font = `400 ${px}px ${big || line.role === 'signal' ? PIXEL : TEXT}`
-    const rows = wrapWords(g, line.text, room)
-    y += px * (big ? 0.9 : 0.8)
     if (line.role === 'signal') {
-      // NO SIGNAL (look.md): terminal green on near black.
+      // NO SIGNAL (look.md): terminal green on near black, on one line sized to fit inside its bar with room to spare (#614).
+      const pad = 24
+      const px = fitPx((size) => {
+        g.font = `400 ${size}px ${PIXEL}`
+        return g.measureText(line.text).width
+      }, 48, room - 2 * pad)
+      g.font = `400 ${px}px ${PIXEL}`
+      const barH = Math.round(px * 1.9)
+      y += 12
       g.fillStyle = WINDOW.ink
-      g.fillRect(MARGIN, y - px * 1.05, room, px * 1.5)
+      g.fillRect(MARGIN, y, room, barH)
       g.fillStyle = COLORS.green
-    } else g.fillStyle = WINDOW.ink
+      g.textBaseline = 'middle'
+      g.fillText(line.text, w / 2, y + barH / 2 + px * 0.06)
+      g.textBaseline = 'alphabetic'
+      y += barH + 30
+      continue
+    }
+    const note = line.role === 'note'
+    const px = big ? 60 : note ? 52 : 68
+    g.font = `400 ${px}px ${big ? PIXEL : TEXT}`
+    const rows = wrapWords(g, line.text, note ? room - 24 : room)
+    y += px * (big ? 0.9 : 0.8)
+    g.fillStyle = WINDOW.ink
     // VT323 is a thin face: a stroke the colour of the text gives it weight, so the bloom at night does not wash it out.
     g.strokeStyle = g.fillStyle
-    g.lineWidth = line.role === 'signal' || big ? 0 : 3
+    g.lineWidth = big ? 0 : note ? 2 : 3
     for (const row of rows) {
       if (g.lineWidth > 0) g.strokeText(row, w / 2, y, room)
       g.fillText(row, w / 2, y, room)

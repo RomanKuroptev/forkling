@@ -58,7 +58,8 @@ export function cardContent(exhibit: Place['exhibits'][number], slotKind: Exhibi
       return done({ shows: 'text', style, title: 'Kept', text: label, picture: null })
     }
     case 'gallery':
-      return done({ shows: 'text', style, title: 'works.exe', text: label === '' ? '' : `${label} ${workCount === 1 ? '1 work' : `${workCount} works`}. Click to open.`, picture: null })
+      // With no works yet (every fresh start) it says so, and does not invite a click into an empty list (#615).
+      return done({ shows: 'text', style, title: 'works.exe', text: label === '' ? '' : workCount === 0 ? `${label} No works yet.` : `${label} ${workCount === 1 ? '1 work' : `${workCount} works`}. Click to open.`, picture: null })
     case 'trail':
       return done({ shows: 'title', style, title: 'A trail', text: label, picture: null })
     default:
