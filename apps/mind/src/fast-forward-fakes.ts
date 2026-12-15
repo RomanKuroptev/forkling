@@ -145,6 +145,7 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
   const perKind = new Map<CallKind, number>()
   /** Sleep rewrites sent to the batch, by id, for the v5 answer when it is fetched. */
   const batches = new Map<string, string>()
+  let batchCount = 0
   let sketches = 0
   let thoughts = 0
   let mapped = !!opts.trial
@@ -215,7 +216,8 @@ export function fakeModel(opts: { build?: boolean; answers?: FakeAnswers; v5?: b
     },
     async submitBatch(req) {
       if (!opts.v5 || req.kind !== 'sleep') return 'fake-batch'
-      const id = `fake-batch-${batches.size + 1}`
+      // A new id each time, as a real batch has: the engine books a batch once, by its id.
+      const id = `fake-batch-${++batchCount}`
       batches.set(id, req.user)
       return id
     },

@@ -110,6 +110,11 @@ describe('the fake model in a v5 world', () => {
     const done = await llm.fetchBatch(id, SleepRewriteAnswer)
     expect(done.status).toBe('done')
     expect(SleepRewriteAnswer.parse(done.status === 'done' ? done.parsed : null).diary.paragraphs[0]!.text).toMatch(/^Day 3\b/)
+    // Each night's batch has its own id, as a real one has: the engine books a batch once by its id, so a repeated id left every
+    // sleep rewrite after the first night out of the world's ledger (seen in the dry runs of 15 December).
+    const next = await llm.submitBatch({ ...ask('sleep', day), kind: 'sleep' } as never)
+    expect(next).not.toBe(id)
+    expect((await llm.fetchBatch(next, SleepRewriteAnswer)).status).toBe('done')
   })
   it('answers as before without v5', async () => {
     const answer = (await fakeModel().complete(morning)).parsed as { plan: Record<string, unknown>[] }
