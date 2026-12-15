@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { BudgetLedger, Interests, MindState, POINTS_HELD_MAX } from '@forkling/schema'
+import { BudgetLedger, Interests, MindState, POINTS_HELD_MAX, Powers } from '@forkling/schema'
 import { DAILY_POINTS } from '@forkling/sim'
 import { SESSION_LIMITS } from '../src/builds/session.ts'
 import { FRESH_ARCHIVE, freshPlanLines, migrateFresh } from '../src/migrate-fresh.ts'
@@ -11,7 +11,8 @@ import { DEFAULT_SEED, RENT_SENTENCE, withRentSentence } from '../src/seed.ts'
 import { loadSpecies } from '../src/species.ts'
 import { runTick } from '../src/tick.ts'
 import { readMindConfig } from '../src/tick/variety.ts'
-import { readWorld } from '../src/world.ts'
+import { readPowers, readWorld } from '../src/world.ts'
+import { syncPowers } from '../src/acts/powers.ts'
 
 const template = fileURLToPath(new URL('../../../templates/forkling-world', import.meta.url))
 
@@ -439,6 +440,7 @@ describe('migrate-fresh --v5: the start of a v5 life in one run', () => {
       workflows: ['heartbeat.yml', 'mind.yml', 'pages.yml', 'validate.yml', 'watchdog.yml'].map((n) => `.github/workflows/${n}`),
       ref: 'v0.20.0',
       forkling: { ownerName: 'Roman' },
+      powers: true,
     })
     const lines = freshPlanLines(plan)
     expect(lines[0]).toMatch(/^Dry run/)
@@ -560,7 +562,7 @@ describe('migrate-fresh --v5: the start of a v5 life in one run', () => {
     expect(again.moves).toEqual([])
     expect(again.writes).toEqual([])
     expect(again.dayOne).toBeUndefined()
-    expect(again.v5).toEqual({ config: false, seed: null, copies: [], workflows: [], ref: 'v0.20.0', forkling: {} })
+    expect(again.v5).toEqual({ config: false, seed: null, copies: [], workflows: [], ref: 'v0.20.0', forkling: {}, powers: false })
     expect(snapshot()).toEqual(after)
     expect(freshPlanLines(again)).toEqual(['Done. What changed:', '  nothing to do: this world has had its fresh start (archive/v2/ is there).'])
   })
@@ -574,6 +576,31 @@ describe('migrate-fresh --v5: the start of a v5 life in one run', () => {
     expect(w.mindState.allowance).toEqual({ points: 600, day: '2026-12-16' })
     expect(w.budget.spentUsd).toBe(9.87)
     expect(text('archive/v2/journal/2026-11-19.md')).toContain('Thue')
+  })
+
+  it('writes mind/powers.json as an empty list the engine reads, where there is none', () => {
+    v4Merge()
+    const plan = migrateFresh(world, template, { ...OPTS, apply: true })
+    expect(plan.v5!.powers).toBe(true)
+    expect(freshPlanLines(plan)).toContain('  write  mind/powers.json (an empty list: no powers yet)')
+    expect(text('mind/powers.json')).toBe('[]\n')
+    expect(Powers.parse(JSON.parse(text('mind/powers.json')))).toEqual([])
+    expect(readPowers(world)).toEqual([])
+    expect(syncPowers([], readPowers(world), '2026-12-16T09:00:00Z', { unreadable: [], today: '2026-12-16' })).toEqual([])
+    expect(existsSync(join(world, 'archive/v2/mind/powers.json'))).toBe(false)
+  })
+
+  it('archives the old life\'s powers and starts the new one with none; an empty file is left the second time', () => {
+    v4Merge()
+    const old = '[{"adapter":"test-post","proposal":"jam","state":"revoked","grantedAt":"2026-12-01T10:00:00Z"}]'
+    put('mind/powers.json', old)
+    const plan = migrateFresh(world, template, { ...OPTS, apply: true })
+    expect(plan.moves).toContainEqual({ from: 'mind/powers.json', to: 'archive/v2/mind/powers.json' })
+    expect(text('archive/v2/mind/powers.json')).toBe(old)
+    expect(text('mind/powers.json')).toBe('[]\n')
+    const again = migrateFresh(world, template, { ...OPTS, apply: true })
+    expect(again.moves).toEqual([])
+    expect(again.v5!.powers).toBe(false)
   })
 
   it('refuses a world with no seed of its own: it writes no seed', () => {
@@ -593,5 +620,12 @@ describe('migrate-fresh --v5: the start of a v5 life in one run', () => {
     expect(existsSync(join(world, 'brain/credits.json'))).toBe(false)
     expect(existsSync(join(world, '.gitignore'))).toBe(false)
     expect(JSON.parse(text('forkling.json')).ownerName).toBeUndefined()
+    expect(existsSync(join(world, 'mind/powers.json'))).toBe(false)
+  })
+
+  it('without --v5 an empty powers file moves with the life, as before', () => {
+    put('mind/powers.json', '[]')
+    const plan = migrateFresh(world, template, { apply: true, archive: 'v2', now: NOW })
+    expect(plan.moves).toContainEqual({ from: 'mind/powers.json', to: 'archive/v2/mind/powers.json' })
   })
 })
