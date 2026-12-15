@@ -9,7 +9,7 @@ Lane S adds every new v5 shape, constant and pure function, behind the switch, w
 | 1. Schemas, config, `questSummary` | `claude/v5-S-schemas` | #506 | merged |
 | 2. The verb, prices, plan checks, the quest board, llm and budget types, `IssueClient`, readers and writers, template | `claude/v5-S-sim` | #507 | merged |
 | 3. The three sample worlds | `claude/v5-S-samples` | #508 | merged |
-| 4. `plannerModel` (the morning plan on Sonnet by a switch), the Sonnet cache-read price, cache tokens in the tick log | `claude/v5-S-planner-model` | draft, on #594 | in review |
+| 4. `plannerModel` (the morning plan on Sonnet by a switch), the Sonnet cache-read price, cache tokens in the tick log | `claude/v5-S-planner-model` | #594 | merged in the integration #597 |
 
 Nothing is blocked. Lane S is done once slice 3 is merged.
 

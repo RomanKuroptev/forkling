@@ -13,11 +13,11 @@ Lane B builds the propose step, the fact check and second reader, the issue queu
 | 2. Proposal states and the plan context | `claude/v5-B-states` | #535 | merged |
 | 3. The propose step and the map | `claude/v5-B-propose` | #543 | merged |
 | 4. The fact check and the second reader | `claude/v5-B-check` | #545 | merged |
-| 5. The issue queue | `claude/v5-B-queue` | #542 | blocked by review, fixing |
-| 6. Trials and the day-30 review | `claude/v5-B-trials` | #547 | blocked by review, fixing |
-| 7. Field notes | `claude/v5-B-fieldnotes` | #548 | blocked by review, fixing |
-| 8. Roman's hints | `claude/v5-B-hints` | #549 | blocked by review, fixing |
-| 9. The purpose in the system prompt | `claude/v5-B-purpose` | #550 | passed safety; the real-call simulated runs run on this branch |
+| 5. The issue queue | `claude/v5-B-queue` | #542, follow-ups #575 | merged |
+| 6. Trials and the day-30 review | `claude/v5-B-trials` | #547, follow-ups #575 | merged |
+| 7. Field notes | `claude/v5-B-fieldnotes` | #548, follow-ups #578 | merged |
+| 8. Roman's hints | `claude/v5-B-hints` | #549, follow-ups #578 | merged |
+| 9. The purpose in the system prompt | `claude/v5-B-purpose` | #550 | merged in the integration #597, with Roman's wording of 13 December |
 | 10. The act's second reader (actcheck) and act drafts | `claude/v5-B-actcheck` | #588 | merged |
 
 Every lane B PR that touches issues, proposal states, a fetch or prompt text is merged by the coordinator after its review, never by the lane.

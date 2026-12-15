@@ -1,6 +1,6 @@
 import { PROPOSE_WAYS, SessionJob, sessionJobId, type PlanStep } from '@forkling/schema'
 import { readWorks } from '../builds/works.ts'
-import { MIND_VERBS, daysSinceCare, foundsInWeek, livePrices, overdueNotes, stepCost, validateMindPlan, type MindPlanContext, type MindStep, type MindVerb, type Trigger } from '@forkling/sim'
+import { MIND_VERBS, daysSinceCare, endsTrial, foundsInWeek, livePrices, overdueNotes, stepCost, validateMindPlan, type MindPlanContext, type MindStep, type MindVerb, type Trigger } from '@forkling/sim'
 import { clampText, planStepFrom, type LlmStep, type LlmStepV5 } from '../decision.ts'
 import type { ThinkKind } from '../prompts.ts'
 import type { Tick } from './context.ts'
@@ -178,7 +178,7 @@ export function startStep(t: Tick, index: number, reason?: string): void {
   t.started = started
   // A step spends its points when it starts, so the next plan is made with what is left.
   if ((MIND_VERBS as readonly string[]).includes(step.verb) && t.mind.allowance) {
-    const cost = stepCost({ verb: step.verb as MindVerb, ...(step.size ? { size: step.size } : {}), ...(step.deep ? { deep: true } : {}), ...(step.verb === 'write' && step.kind === 'fieldnote' ? { fieldnote: true } : {}), ...(step.verb === 'write' && step.targetId && captionTargets(t).has(step.targetId) ? { caption: true } : {}), ...(step.verb === 'expand' && expandablePlaces(t).some((e) => e.id === step.targetId && e.earned.earned) ? { earned: true } : {}), ...(step.verb === 'propose' && step.targetId?.trim() === PROPOSE_WAYS ? { map: true } : {}) }, livePrices(t.mind.prices))
+    const cost = stepCost({ verb: step.verb as MindVerb, ...(step.size ? { size: step.size } : {}), ...(step.deep ? { deep: true } : {}), ...(step.verb === 'write' && step.kind === 'fieldnote' ? { fieldnote: true } : {}), ...(step.verb === 'write' && step.targetId && captionTargets(t).has(step.targetId) ? { caption: true } : {}), ...(step.verb === 'expand' && expandablePlaces(t).some((e) => e.id === step.targetId && e.earned.earned) ? { earned: true } : {}), ...(step.verb === 'propose' && step.targetId?.trim() === PROPOSE_WAYS ? { map: true } : {}), ...(step.verb === 'propose' && step.targetId && endsTrial(t.quest ? { known: t.quest.proposals } : undefined, step.targetId.trim()) ? { endsTrial: true } : {}) }, livePrices(t.mind.prices))
     t.mind.allowance = { ...t.mind.allowance, points: Math.max(0, t.mind.allowance.points - cost) }
   }
   // A build step asks the worker for a session (spec-v4 3.3) and holds the plan until its result arrives (`settleJobs`).

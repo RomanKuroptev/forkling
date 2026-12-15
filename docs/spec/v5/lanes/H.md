@@ -9,9 +9,10 @@ Lane H builds the fast-forward's v5 rules (decided 14), the simulated Roman, the
 | 1. The switch and the changed old rules | `claude/v5-H-rules` | #531 | merged |
 | 2, 4, 5. The simulated Roman, one judge per row of the table, the run report's quest part | `claude/v5-H-roman` | #540 | merged |
 | 6. `migrate-fresh` to `archive/v2`, with `dayOne` | `claude/v5-H-fresh` | #541 | merged |
-| 3a. Recorded web, search and page reader for any host, the fake resolver, plain lines in the fake plans, v5 files in the qa fixture check, the 3-day review from `mind/reviews/` | `claude/v5-H-fakes` | #551 | open |
-| 3b. Fakes for the new call kinds, the fake adapter and the crash hook | | | waits for seams (below) |
-| 7. qa fixtures with the v5 files; then T1 and the 35-day dry run (on the coordinator's word) | `claude/v5-H-qa-fixtures` | | |
+| 3a. Recorded web, search and page reader for any host, the fake resolver, plain lines in the fake plans, v5 files in the qa fixture check, the 3-day review from `mind/reviews/` | `claude/v5-H-fakes` | #551 | merged |
+| 3b. Fakes for the new call kinds, the fake adapter and the crash hook | | #583 (the fakes, by lane F in these files); the fake adapter is lane C's `acts/fake-adapter.ts` (#530) | merged; the acts row is still "not judged" in a dry run (15 December) |
+| 7. qa fixtures with the v5 files; then T1 and the 35-day dry run (on the coordinator's word) | `claude/v5-H-qa-fixtures` | the 35-day judge is in #597 | open: the fixtures are a draft of 15 December; no passing 35-day dry run is written down here |
+| 8. The v5 start in one command: `migrate-fresh --v5`, `--day-one`, `setup-labels`, the runbook | `claude/v5-fresh-start` | #601 | draft |
 
 Slices 2, 4 and 5 went in one PR because the run wires all three into the same lines of `fast-forward.ts`.
 
@@ -34,6 +35,17 @@ Slices 2, 4 and 5 went in one PR because the run wires all three into the same l
 - `migrate-fresh --archive v2` moves the life to `archive/v2/` and leaves `archive/v1/` as it is. The default stays `v1`.
 - The quest moves too: proposals, acts, outbox, the map, field notes, powers, hints and searches. `mind/audience.json` stays with the visitors; config, budget and credits stay (spec 9.2).
 - A fresh start to `v2` or later sets `forkling.dayOne` to the world's date. A second run is a no-op.
+
+## Slice 8: the v5 start in one command (15 December)
+
+- `migrate-fresh --archive v2 --v5 --ref <tag> --start-points 600 --day-one <date>` is the whole start of a v5 life (decided 17.48, 17.51). On top of slice 6 it sets `v5.on` in `mind/config.json` (the rest kept; a config the engine would refuse is an error), adds the approved rent sentence to `self/seed.md` (after "…and you find your own limits funny.", no other character changed, before and after printed), copies the template's `brain/credits.json` and `.gitignore` where the world has none, writes the template's workflows with `FORKLING_REF` at the tag (a workflow the template does not have stays), and sets `ownerName` (Roman where there is none) and, only with `--tip-url`, `tipUrl`. It writes `mind/powers.json` as `[]` (the old one moves with the life; the engine writes the file only when a power changes, and the site's quest page says the powers are not known without it); in a v5 start an empty powers file counts as fresh, so the second run leaves it. `mind/hints.json` is written as `[]` the same way: the quest page then says the owner has not sent a hint, not that it is not known.
+- `--day-one` is day 1 and the day of the start points; today or at most 7 days ahead. The world must stay asleep until that day.
+- `mind/reviews/` moves to the archive with the life.
+- Each part is written only where it differs, so a second run changes no file. Without `--v5` nothing of this is looked at and the printed plan is as before.
+- A world with no `self/seed.md` is refused: the command writes no seed of its own.
+- `setup-labels --repo <owner/name> [--apply]` creates the nine labels with `gh label create` where they are missing (`src/setup-labels.ts`).
+- Found on the way: Merge's `mind.yml` differs from the template's only in the `repository_dispatch` visitor event and its `git add -A`; `pages.yml` and `watchdog.yml` differ only in comments; the secret and variable names are the same. Merge's repo has no `.gitignore`, no `brain/credits.json`, no labels and does not track the budget journal (read on 15 December).
+- The steps for the night itself: [`docs/ops/v5-fresh-start.md`](../../../ops/v5-fresh-start.md).
 
 ## Slice 3a
 

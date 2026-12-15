@@ -7,12 +7,12 @@
 | F1 | The logbook: the sleep rewrite's diary is "Day N", 80 words, under v5 | #512, follow-ups #533 | merged |
 | F2 | `plain` and `quest` in `now.json` | #515 | merged |
 | F3 | Sessions: 40 turns, streaming, `builderModel`, `.csv`, the measure as the aim | #517 | merged |
-| F4 | The phone-sized look and `looked` (sandbox change) | #518 | open, CI running |
-| F4b | The runner refuses a viewport that is not whole pixels from 1 to 2000 | #532 | open, needs the safety reviewer |
-| F5 | Plan, build, review (Opus) | #520 | open, in review after fixes |
-| F6 | The 3-day review always runs, `moved`, the big work | #525 | open, in prompt review after fixes |
-| F7 | Nothing called at night: test | #526 | open, waits for #525 |
-| F8 | Under v5 no session starts at night and a running one stops at bedtime | #536 | open, needs the coordinator (it changes when model calls happen) |
+| F4 | The phone-sized look and `looked` (sandbox change) | #518 | merged |
+| F4b | The runner refuses a viewport that is not whole pixels from 1 to 2000 | #532 | merged |
+| F5 | Plan, build, review (Opus) | #520 | merged |
+| F6 | The 3-day review always runs, `moved`, the big work | #525, follow-ups #552 | merged |
+| F7 | Nothing called at night: test | #526 | merged |
+| F8 | Under v5 no session starts at night and a running one stops at bedtime | #536 | merged |
 
 ## Needs from other lanes
 
@@ -43,7 +43,7 @@
 - Spend lost when a session throws in v4: in `session-job.ts` a session that throws after some model turns has never booked those turns (the handler returned no `calls`). Under v5 the handler now returns `calls` on a throw, so the spend is booked; with v5 off it is as it was. Whether to fix it for v4 is for the coordinator.
 - Other jobs at night: expand, found and tinker jobs have no night check of their own (only the session handler has one, under v5). And the build worker takes the oldest job it has a handler for: a session job that waits (`later`) for the morning holds back every later job behind it all night.
 - A session that is stopped by bedtime before its first turn returns `later`. A plan call booked before that (a bedtime that falls between the plan and the first turn) is not returned, because a `later` result books nothing. The window is a few milliseconds.
-- `builds/complete.ts:28` (the full-work worker's calls) builds the system prompt with `buildSystem({ seed, page })`: with v5 on it still says the v4 things. Waiting on lane B's #550, which adds `v5` to `buildSystem`; then pass it there when `config.v5.on`, with a test that v5 off is byte for byte unchanged.
+- `builds/complete.ts:28` (the full-work worker's calls) builds the system prompt with `buildSystem({ seed, page })`: with v5 on it said the v4 things. Done in the integration #597: a build worker's calls (a full tinker, an expand, a found) carry the v5 system prompt under v5, with the prices in force and no powers block, and v5 off is byte for byte as before (`test/worker-system-v5.test.ts`).
 
 ## A fix in the live engine (not behind v5.on)
 

@@ -18,3 +18,21 @@ Budget: $10 a month (D1), separate from Merge's $23. Every real run has its own 
 | 2026-11-21 | sources | Dwitter code-feed trial rerun with credit (#477) | $0.10 | $0.003 | $8.06 |
 | 2026-11-21 | sources | 3-day check on the new snapshot, v0.19.1 ($0.602) and main ($0.639), 1 seed each, sessions | $2.00 | $1.24 | $9.30 |
 | 2026-11-21 | fresh start | 1-day real run on a migrated copy of Merge (500 start points), sessions | $0.50 | $0.17 | $9.47 |
+
+## December 2026
+
+The month starts again at $0. Roman approved these runs on 14 December as $4, then about $1 more, then $0.60 (about $5.60 in all), which is under the month's $10.
+
+All seven are v5 fast-forward runs with real models on the recorded web (`--web-recorded`: nothing real is reached, and a recorded search is not billed), run on 14 December 2026 for the v5 build (`STATUS.md`, the build log of 14 December; the faults they found are fixed in #597). The amounts are each run's real bill, in the order they were reported to Roman. The cap of each run was not written down here, except the one `STATUS.md` names.
+
+| Date | Lane | Run | Cap | Spent | Month total |
+|---|---|---|---|---|---|
+| 2026-12-14 | v5 | Fast-forward, real models, recorded web (run 1) | within the approval | $0.266 | $0.27 |
+| 2026-12-14 | v5 | Fast-forward, real models, recorded web (run 2) | within the approval | $0.381 | $0.65 |
+| 2026-12-14 | v5 | Fast-forward, real models, recorded web (run 3) | within the approval | $0.938 | $1.59 |
+| 2026-12-14 | v5 | Fast-forward, real models, recorded web (run 4) | within the approval | $1.288 | $2.87 |
+| 2026-12-14 | v5 | Fast-forward, real models, recorded web (run 5; `--cap 0.6`, held on the run's own count before the cap counted searches) | $0.60 | $0.612 | $3.49 |
+| 2026-12-14 | v5 | Fast-forward, real models, recorded web (run 6) | within the approval | $0.628 | $4.11 |
+| 2026-12-14 | v5 | Fast-forward, real models, recorded web (run 7) | within the approval | $0.549 | $4.66 |
+
+December so far: **$4.66** of $10.

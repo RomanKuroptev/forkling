@@ -6,10 +6,10 @@ Lane E builds the world side of v5 in `apps/viewer/**` and `apps/qa/src/world/**
 
 | Slice | Branch | PR | State |
 |---|---|---|---|
-| 1. Arrival beside Merge, "Take me to Merge", the grid's `questBoard` flag, `world.board-path` | `claude/v5-E-arrival` | open | waiting for the look reviewer |
-| 2. The quest board | | | next |
-| 3. The Workshop's screens | | | |
-| 4. The pink wall | | | |
+| 1. Arrival beside Merge, "Take me to Merge", the grid's `questBoard` flag, `world.board-path` | `claude/v5-E-arrival` | #514, polish #539 | merged |
+| 2. The quest board | | #524 | merged |
+| 3. The Workshop's screens | | #529 | merged |
+| 4. The pink wall | | #546 | merged |
 
 ## Chosen by lane E
 
