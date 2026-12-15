@@ -73,7 +73,7 @@ A look reviewer went through the 48 built pictures and found twelve things. All 
 ## Left
 
 - **The still of the 3D world** on the front page (`frontPicture` in `front5.ts` is the seam). It needs a step in Merge's own workflows that renders the viewer to a picture; nothing in `apps/site` can make one.
-- **A mark for a test adapter.** The engine's fake adapter is known to the site only by its id (`TEST_ADAPTER_ID`, held to the engine's file by a test). Smallest real mark: `test?: true` on the `Adapter` interface in `apps/mind/src/acts/adapter.ts`, and a `test` flag on the power the server writes. Lane C's files.
+- **A mark for a test adapter (done, #602:** `Adapter.test`, `Power.test`, `isTestPower` in the site**).** Before that the engine's fake adapter was known to the site only by its id (`TEST_ADAPTER_ID`, held to the engine's file by a test). Smallest real mark: `test?: true` on the `Adapter` interface in `apps/mind/src/acts/adapter.ts`, and a `test` flag on the power the server writes. Lane C's files.
 - **The times on the pages outside the look review** (the notes, Merge's own page and its versions, the why page, trails) are still written the v4 way (`2026-12-20 10:05`). They are in the v5 frame, and `when5` in `page5.ts` is the helper to move them to.
 - **The look reviewer** has seen the 48 pictures once (15 December 2026); the twelve findings are fixed (below). It has not seen the rebuilt pictures.
 

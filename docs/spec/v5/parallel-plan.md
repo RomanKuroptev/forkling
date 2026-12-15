@@ -141,8 +141,8 @@ There is no calendar. Each step starts when what it waits for is merged.
 5. **T2, real, 3 days, $1 cap,** simulated Roman says yes. The coordinator reads the proposals and the logbook. Fixes go back to the owning lanes. Repeated until it passes.
 6. **T3, real, 7 days, $3 cap,** with C, D and E merged and the simulated Roman mixed.
 7. **Roman looks at T3:** the proposals as he would have received them, a week of logbook entries, pictures of the front page and the world. This is his judgement of the direction on real output.
-8. **The release** (v0.20.0), on Roman's go.
-9. **The fresh start,** on Roman's go, at night, with the new seed.
+8. **The release** (v0.20.0), once everything is ready (Roman, 15 December: "the live and the v0.20.0 and fresh start should start once everything is ready"). The coordinator tells him when it starts and when it is done.
+9. **The fresh start,** once everything is ready (the same go), at night, with the new seed, by `docs/ops/v5-fresh-start.md`.
 
 If usage runs low, lane E pauses first, then lane C. Merge can search, propose and keep a logbook without either.
 

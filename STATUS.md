@@ -27,7 +27,9 @@ The live Merge is v0.19.4 with `v5.on` off, unchanged. `main` holds all of v5 be
 5. The nine labels in Merge's repo (it has none).
 6. A rehearsal on a throwaway clone, then the fresh start at night, the service started, the site rebuilt, the first morning watched.
 
-Not judged yet: the changed second reader's prompt (#597, #599) has had no run with real models; whether a 35-day v5 dry run passes is not recorded here; the still of the 3D world on the front page is not built. Not needed for launch: a separate GitHub account for Merge (before the first real adapter) and a tip link.
+**15 December, the rehearsal and the dry runs:** #603 is merged (acts in the fast-forward, a v5 world in the audit harness). Lane H's dry runs passed: 7 days (13 rules kept, 1 not judged) and 35 days (14 kept, 0 not judged, the trial's end included); the table is in `docs/spec/v5/lanes/H.md`. The coordinator rehearsed the fresh start on a throwaway clone of Merge's repo with no remote: the dry run, `--apply`, a second run that did nothing, a site build (128 files, day 1, no tip button), and a 7-day dry run from the migrated world with a planned crash while sending (PASS: 13 kept, 0 broken, 1 not judged, 0 crashes, 3 acts, 2 sent, the crashed one never sent again). The first try of that week failed on the fake alone: Merge's world has Roman's `sameWorkTinker` rule on, the fake planned the same sketch every morning and cannot read why a plan is turned down; the fake now varies its sketches. `/qa release` ran on 604e067d without a real behaviour run (`docs/spec/audit/lanes/qw.md`, run 6); its three v5 world findings are with fixers. Roman's go for the release and the fresh start is "once everything is ready" (15 December).
+
+Not judged yet: the changed second reader's prompt (#597, #599) has had no run with real models; the still of the 3D world on the front page is not built. Not needed for launch: a separate GitHub account for Merge (before the first real adapter) and a tip link.
 
 ## v5 build log, 13 to 15 December (history; the list above is current)
 

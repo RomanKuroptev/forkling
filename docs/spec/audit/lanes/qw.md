@@ -100,3 +100,13 @@ Each confirmed finding gets a code check in its fix PR (audit steps QW.2). The o
 - **Look reviewer** (Opus): 41 confirmed as major, 1 rejected (a phone button over an empty place on day-30), 4 unsure (the files settle them). Its overall read: "a tidy pastel game level, not yet an AI's home": blank pink boxes on every shelf, plain blue work screens, fat cyan build beams.
 - **Planted world: 3 of 4 by the explorer** (the hillside place through the Workshop, the floating Home sign, the missing texture as black boards). It did not report the work the site says is in the Workshop but is not there; that flaw is in the files only, and the code checks (`world.work-shown`, the claims check) catch it. So all four planted flaws are found by the explorer and the code checks together, as QW asks; the explorer alone is 3 of 4 this run (4 of 4 in run 4).
 - The planted world's findings are acceptance data, not issues: they were kept out of triage (`qa-out/acceptance/`).
+
+## Run 6: `/qa release` before v0.20.0 (coordinator, 15 December)
+
+- **World checks** (`pnpm qa world`, main at 604e067d, six fixture worlds with the new `v5-day-20`): 2 findings, both in `v5-day-20` (`world.invisible-wall` at Home's doorway, `world.walk-into-merge`). The five older worlds are clean.
+- **World explorer** on `v5-day-20`, the planted world, day-7 and live: 18 findings in about 160 steps. It confirmed both automatic findings by eye: the v5 arrival puts the visitor in Home's doorway and the camera slides into the wall; walking at Merge ends with the camera over its back (in live too).
+- **Look reviewer:** 8 confirmed major, 6 confirmed minor, 3 rejected (bare rooms and the size of the land in a fixture; Merge standing in a doorway at 1.6 m is a good meeting), 1 unsure (a candle in Sums Corner).
+- **Planted world: 3 of 4 by the explorer**, as in run 5 (the floating Home sign, the black sign boards, the hillside place through the Workshop). It again did not report the work that is in a slot that does not exist; that flaw is in the files only and the code checks catch it. Kept out of triage (`qa-out/planted-result/`).
+- **Triage:** 15 issues opened (#605 to #619), 34 closed as no longer found. Fixers started on the camera in walls (#611, #612, #617), the camera on Merge (#613, #608, #618) and the NO SIGNAL words on the rent board (#614).
+- **No real behaviour run:** two worlds at a $3 cap would pass December's $10 (spent $4.66), and a real run needs Roman's amount.
+
