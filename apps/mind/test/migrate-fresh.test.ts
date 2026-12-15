@@ -7,8 +7,10 @@ import { BudgetLedger, Interests, MindState, POINTS_HELD_MAX } from '@forkling/s
 import { DAILY_POINTS } from '@forkling/sim'
 import { SESSION_LIMITS } from '../src/builds/session.ts'
 import { FRESH_ARCHIVE, freshPlanLines, migrateFresh } from '../src/migrate-fresh.ts'
+import { DEFAULT_SEED, RENT_SENTENCE, withRentSentence } from '../src/seed.ts'
 import { loadSpecies } from '../src/species.ts'
 import { runTick } from '../src/tick.ts'
+import { readMindConfig } from '../src/tick/variety.ts'
 import { readWorld } from '../src/world.ts'
 
 const template = fileURLToPath(new URL('../../../templates/forkling-world', import.meta.url))
@@ -328,5 +330,268 @@ describe('migrate-fresh --archive v2: the second fresh start (spec v5 9)', () =>
 
   it('refuses an archive name that is not v and a number', () => {
     for (const name of ['v0', 'two', '../v2', 'v2/x']) expect(() => migrateFresh(world, template, { apply: false, archive: name }), name).toThrow(/v and a number/)
+  })
+})
+
+describe('migrate-fresh: the 3-day reviews move with the life', () => {
+  it('mind/reviews goes to the archive', () => {
+    put('mind/reviews/2026-11-19.md', 'Nothing moved toward the rent.\n')
+    const plan = migrateFresh(world, template, { apply: true })
+    expect(plan.moves).toContainEqual({ from: 'mind/reviews', to: 'archive/v1/mind/reviews' })
+    expect(text('archive/v1/mind/reviews/2026-11-19.md')).toBe('Nothing moved toward the rent.\n')
+    expect(existsSync(join(world, 'mind/reviews'))).toBe(false)
+    expect(migrateFresh(world, template, { apply: false }).moves).toEqual([])
+  })
+})
+
+describe('migrate-fresh --day-one: the new life starts on a named day', () => {
+  // 23:30 in Stockholm on 15 December: the command runs the night before.
+  const NOW = () => new Date('2026-12-15T22:30:00Z')
+
+  it('day 1 and the start points are for that day, whenever the command runs', () => {
+    const plan = migrateFresh(world, template, { apply: true, archive: 'v2', startPoints: 600, dayOne: '2026-12-16', now: NOW })
+    expect(plan.dayOne).toBe('2026-12-16')
+    expect(plan.startDay).toBe('2026-12-16')
+    expect(JSON.parse(text('forkling.json')).dayOne).toBe('2026-12-16')
+    expect(JSON.parse(text('mind/state.json'))).toEqual({ allowance: { points: 600, day: '2026-12-16' }, grants: [{ at: '2026-12-15T22:30:00.000Z', points: 600, source: 'fresh start' }] })
+    expect(freshPlanLines(plan)).toEqual(expect.arrayContaining(['  write  mind/state.json (600 start points for 2026-12-16)', '  set    forkling.json dayOne to 2026-12-16 (day 1)']))
+  })
+
+  it('the first awake tick of that day adds no daily grant, and the day after adds it', async () => {
+    migrateFresh(world, template, { apply: true, archive: 'v2', startPoints: 600, dayOne: '2026-12-16', now: NOW })
+    const cat = loadSpecies('cat')
+    const deps = (at: string) => ({ now: new Date(at), llm: null, pack: cat.pack, behaviors: cat.behaviors, speciesPersona: cat.persona })
+    await runTick(world, deps('2026-12-16T09:10:00Z'))
+    expect(MindState.parse(JSON.parse(text('mind/state.json'))).allowance).toEqual({ points: 600, day: '2026-12-16' })
+    await runTick(world, deps('2026-12-17T09:10:00Z'))
+    const next = MindState.parse(JSON.parse(text('mind/state.json')))
+    expect(next.allowance).toEqual({ points: 600 + DAILY_POINTS, day: '2026-12-17' })
+    expect(next.grants!.map((g) => g.source)).toEqual(['fresh start', 'daily'])
+  })
+
+  it('without it the date at run time is used, as before', () => {
+    const plan = migrateFresh(world, template, { apply: true, archive: 'v2', startPoints: 600, now: NOW })
+    expect(plan.dayOne).toBe('2026-12-15')
+    expect(plan.startDay).toBe('2026-12-15')
+  })
+
+  it('the first fresh start takes the day for its start points and still writes no day 1', () => {
+    const plan = migrateFresh(world, template, { apply: true, startPoints: 500, dayOne: '2026-12-16', now: NOW })
+    expect(plan.dayOne).toBeUndefined()
+    expect(plan.startDay).toBe('2026-12-16')
+    expect(JSON.parse(text('forkling.json')).dayOne).toBeUndefined()
+  })
+
+  it('refuses a day that is not a date, is in the past, or is more than 7 days ahead', () => {
+    for (const day of ['tomorrow', '2026-12-32', '2026-2-1', '2026-12-14', '2026-12-23', '2027-12-16']) expect(() => migrateFresh(world, template, { apply: false, archive: 'v2', dayOne: day, now: NOW }), day).toThrow(/day one/)
+    for (const day of ['2026-12-15', '2026-12-22']) expect(() => migrateFresh(world, template, { apply: false, archive: 'v2', dayOne: day, now: NOW }), day).not.toThrow()
+  })
+})
+
+describe('migrate-fresh --v5: the start of a v5 life in one run', () => {
+  const NOW = () => new Date('2026-12-15T22:30:00Z')
+  const SEED = `${DEFAULT_SEED}\n`
+  const OLD_MIND_YML = 'name: mind\nenv:\n  FORKLING_REF: v0.19.4\nsteps:\n  - run: git add -A\n'
+  const CONFIG = '{\n  "variety": {\n    "sameTopicWrites": { "on": true, "limit": 3, "days": 7 },\n    "sameWorkTinker": { "on": true, "limit": 2 }\n  }\n}\n'
+  const OPTS = { archive: 'v2', startPoints: 600, dayOne: '2026-12-16', now: NOW, v5: { ref: 'v0.20.0' } } as const
+  const templateWorkflow = (name: string) => readFileSync(join(template, '.github/workflows', name), 'utf8')
+  /** Merge as it is before its v5 start: a v4 world with its own seed, config and workflows, and no credits file, .gitignore or labels. */
+  const v4Merge = () => {
+    put('self/seed.md', SEED)
+    put('mind/config.json', CONFIG)
+    put('.github/workflows/mind.yml', OLD_MIND_YML)
+    rmSync(join(world, 'brain/credits.json'))
+  }
+  /** Every file of the world with its text, to compare two states. */
+  const snapshot = (dir = world, rel = ''): Record<string, string> =>
+    Object.assign({}, ...readdirSync(join(dir, rel), { withFileTypes: true }).map((e) => (e.isDirectory() ? snapshot(dir, `${rel}${e.name}/`) : { [`${rel}${e.name}`]: readFileSync(join(dir, rel, e.name), 'utf8') })))
+
+  it('the rent sentence is the approved one, word for word', () => {
+    expect(RENT_SENTENCE).toBe(
+      'You cost $23 a month to exist, and Roman pays it. You would like to pay your own rent, by any honest means you can find. Anything you earn beyond it is yours: more thinking, or whatever you want to do with it. You find all of this both reasonable and absurd.',
+    )
+    expect(readFileSync(fileURLToPath(new URL('../../../docs/decisions/2026-12-08-before-the-build.md', import.meta.url)), 'utf8')).toContain(`"${RENT_SENTENCE}"`)
+  })
+
+  it('goes into a seed after "…and you find your own limits funny.", changes no other character, and is added once', () => {
+    const after = withRentSentence(SEED)
+    expect(after).toContain(`and you find your own limits funny. ${RENT_SENTENCE} You like projects that are a bit too big for you`)
+    expect(after.replace(` ${RENT_SENTENCE}`, '')).toBe(SEED)
+    expect(withRentSentence(after)).toBe(after)
+    // A seed without those words gets it at its end, before the last line break.
+    expect(withRentSentence('I am Merge, an AI with a cat body.\n')).toBe(`I am Merge, an AI with a cat body. ${RENT_SENTENCE}\n`)
+  })
+
+  it('the template seed is the engine seed with the sentence, and nothing else', () => {
+    expect(readFileSync(join(template, 'self/seed.md'), 'utf8')).toBe(`${withRentSentence(DEFAULT_SEED)}\n`)
+    expect(DEFAULT_SEED).not.toContain('$23')
+  })
+
+  it('a dry run says every part, with the seed before and after, and writes nothing', () => {
+    v4Merge()
+    const before = snapshot()
+    const plan = migrateFresh(world, template, { ...OPTS, apply: false })
+    expect(snapshot()).toEqual(before)
+    expect(plan.v5).toEqual({
+      config: true,
+      seed: { before: SEED, after: withRentSentence(SEED) },
+      copies: ['brain/credits.json', '.gitignore'],
+      workflows: ['heartbeat.yml', 'mind.yml', 'pages.yml', 'validate.yml', 'watchdog.yml'].map((n) => `.github/workflows/${n}`),
+      ref: 'v0.20.0',
+      forkling: { ownerName: 'Roman' },
+    })
+    const lines = freshPlanLines(plan)
+    expect(lines[0]).toMatch(/^Dry run/)
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        '  set    forkling.json dayOne to 2026-12-16 (day 1)',
+        '  set    mind/config.json v5.on to true (everything else there is kept)',
+        `           "${RENT_SENTENCE}"`,
+        `           ${SEED.trimEnd()}`,
+        `           ${withRentSentence(SEED).trimEnd()}`,
+        '  write  brain/credits.json (empty; the world has none)',
+        "  write  .gitignore (the template's; the world has none)",
+        "  write  .github/workflows/mind.yml (the template's)",
+        '         FORKLING_REF in the workflows: v0.20.0',
+        '  set    forkling.json ownerName to Roman',
+        'Run again with --apply to do it.',
+      ]),
+    )
+  })
+
+  it('switches v5 on and keeps everything else in mind/config.json', () => {
+    v4Merge()
+    migrateFresh(world, template, { ...OPTS, apply: true })
+    expect(JSON.parse(text('mind/config.json'))).toEqual({ ...JSON.parse(CONFIG), v5: { on: true } })
+    const { config, problem } = readMindConfig(world)
+    expect(problem).toBeNull()
+    expect(config.v5.on).toBe(true)
+    expect(config.variety.sameTopicWrites).toEqual({ on: true, limit: 3, days: 7 })
+  })
+
+  it('writes a config where the world has none, and refuses one the engine would refuse', () => {
+    v4Merge()
+    rmSync(join(world, 'mind/config.json'))
+    migrateFresh(world, template, { ...OPTS, apply: true })
+    expect(JSON.parse(text('mind/config.json'))).toEqual({ v5: { on: true } })
+    put('mind/config.json', '{"v6":{"on":true}}')
+    expect(() => migrateFresh(world, template, { ...OPTS, apply: false })).toThrow()
+  })
+
+  it('adds the sentence to the seed and changes nothing else in it', () => {
+    v4Merge()
+    migrateFresh(world, template, { ...OPTS, apply: true })
+    expect(text('self/seed.md')).toBe(withRentSentence(SEED))
+    expect(text('self/seed.md').replace(` ${RENT_SENTENCE}`, '')).toBe(SEED)
+    expect(readWorld(world, () => '2026-12').seed).toContain(RENT_SENTENCE)
+  })
+
+  it('writes an empty credits file and the template .gitignore only where the world has none', () => {
+    v4Merge()
+    migrateFresh(world, template, { ...OPTS, apply: true })
+    expect(JSON.parse(text('brain/credits.json'))).toEqual({ credits: [] })
+    expect(text('.gitignore')).toBe(readFileSync(join(template, '.gitignore'), 'utf8'))
+    expect(text('.gitignore')).toContain('brain/budget-journal.jsonl')
+  })
+
+  it('keeps a credits file and a .gitignore the world already has', () => {
+    v4Merge()
+    put('brain/credits.json', '{"credits":[{"at":"2026-12-01T10:00:00Z","usd":5,"note":"a gift"}]}')
+    put('.gitignore', 'mine\n')
+    const plan = migrateFresh(world, template, { ...OPTS, apply: true })
+    expect(plan.v5!.copies).toEqual([])
+    expect(text('brain/credits.json')).toContain('a gift')
+    expect(text('.gitignore')).toBe('mine\n')
+  })
+
+  it("replaces the workflows with the template's, pinned to the ref, and nothing else in them differs", () => {
+    v4Merge()
+    put('.github/workflows/own.yml', 'name: own\n')
+    migrateFresh(world, template, { ...OPTS, apply: true })
+    for (const name of ['mind.yml', 'pages.yml', 'validate.yml', 'watchdog.yml']) {
+      expect(text(`.github/workflows/${name}`), name).toContain('  FORKLING_REF: v0.20.0\n')
+      expect(text(`.github/workflows/${name}`).replace('FORKLING_REF: v0.20.0', 'FORKLING_REF: X'), name).toBe(templateWorkflow(name).replace(/FORKLING_REF: \S+/, 'FORKLING_REF: X'))
+    }
+    expect(text('.github/workflows/heartbeat.yml')).toBe(templateWorkflow('heartbeat.yml'))
+    // What Merge's old copy still had: every file staged, temporary ones too, and the pet-era visitor event.
+    expect(text('.github/workflows/mind.yml')).not.toMatch(/git add -A\s*$/m)
+    expect(text('.github/workflows/mind.yml')).toContain("':(exclude)brain/budget-journal.jsonl'")
+    expect(text('.github/workflows/mind.yml')).not.toContain('repository_dispatch')
+    // A workflow the template does not have is the world's own and stays.
+    expect(text('.github/workflows/own.yml')).toBe('name: own\n')
+  })
+
+  it("without a ref the workflows are the template's own, byte for byte", () => {
+    v4Merge()
+    const plan = migrateFresh(world, template, { ...OPTS, v5: {}, apply: true })
+    expect(plan.v5!.ref).toBeNull()
+    expect(text('.github/workflows/mind.yml')).toBe(templateWorkflow('mind.yml'))
+  })
+
+  it('refuses a ref that is not a release tag', () => {
+    v4Merge()
+    for (const ref of ['main', '0.20.0', 'v0.20', 'v0.20.0; rm -rf /']) expect(() => migrateFresh(world, template, { ...OPTS, v5: { ref }, apply: false }), ref).toThrow(/release tag/)
+  })
+
+  it('sets the owner name to Roman where there is none, a given name where it differs, and a tip link only when one is given', () => {
+    v4Merge()
+    migrateFresh(world, template, { ...OPTS, apply: true })
+    const forkling = JSON.parse(text('forkling.json')) as Record<string, unknown>
+    expect(forkling).toMatchObject({ name: 'Merge', seed: 20260101, timezone: 'Europe/Stockholm', dayOne: '2026-12-16', ownerName: 'Roman' })
+    expect(forkling.tipUrl).toBeUndefined()
+    const named = migrateFresh(world, template, { ...OPTS, v5: { ref: 'v0.20.0', ownerName: 'Ada', tipUrl: 'https://ko-fi.com/example' }, apply: true })
+    expect(named.v5!.forkling).toEqual({ ownerName: 'Ada', tipUrl: 'https://ko-fi.com/example' })
+    expect(JSON.parse(text('forkling.json'))).toMatchObject({ ownerName: 'Ada', tipUrl: 'https://ko-fi.com/example', dayOne: '2026-12-16' })
+    // Without the option a name that is there is kept.
+    expect(migrateFresh(world, template, { ...OPTS, apply: false }).v5!.forkling).toEqual({})
+  })
+
+  it('refuses an owner name that is not one word of letters and a tip link that is not https', () => {
+    v4Merge()
+    expect(() => migrateFresh(world, template, { ...OPTS, v5: { ownerName: 'Roman K' }, apply: false })).toThrow()
+    expect(() => migrateFresh(world, template, { ...OPTS, v5: { tipUrl: 'http://ko-fi.com/example' }, apply: false })).toThrow()
+  })
+
+  it('is a no-op the second time: nothing moves, nothing is written, and no file changes', () => {
+    v4Merge()
+    migrateFresh(world, template, { ...OPTS, apply: true })
+    const after = snapshot()
+    const again = migrateFresh(world, template, { ...OPTS, apply: true, now: () => new Date('2026-12-16T09:00:00Z') })
+    expect(again.moves).toEqual([])
+    expect(again.writes).toEqual([])
+    expect(again.dayOne).toBeUndefined()
+    expect(again.v5).toEqual({ config: false, seed: null, copies: [], workflows: [], ref: 'v0.20.0', forkling: {} })
+    expect(snapshot()).toEqual(after)
+    expect(freshPlanLines(again)).toEqual(['Done. What changed:', '  nothing to do: this world has had its fresh start (archive/v2/ is there).'])
+  })
+
+  it('leaves a world the engine reads as a v5 world on day 1, with the start points', async () => {
+    v4Merge()
+    migrateFresh(world, template, { ...OPTS, apply: true })
+    const w = readWorld(world, () => '2026-12')
+    expect(readMindConfig(world).config.v5.on).toBe(true)
+    expect(w.forkling.dayOne).toBe('2026-12-16')
+    expect(w.mindState.allowance).toEqual({ points: 600, day: '2026-12-16' })
+    expect(w.budget.spentUsd).toBe(9.87)
+    expect(text('archive/v2/journal/2026-11-19.md')).toContain('Thue')
+  })
+
+  it('refuses a world with no seed of its own: it writes no seed', () => {
+    v4Merge()
+    rmSync(join(world, 'self/seed.md'))
+    expect(() => migrateFresh(world, template, { ...OPTS, apply: false })).toThrow(/seed/)
+  })
+
+  it('without --v5 the plan and what is printed are as before', () => {
+    v4Merge()
+    const before = snapshot()
+    const plan = migrateFresh(world, template, { apply: false, archive: 'v2', startPoints: 600, now: NOW })
+    expect(plan.v5).toBeUndefined()
+    expect(freshPlanLines(plan).join('\n')).not.toMatch(/v5\.on|seed\.md|credits|gitignore|workflows|ownerName/)
+    migrateFresh(world, template, { apply: true, archive: 'v2', startPoints: 600, now: NOW })
+    for (const rel of ['self/seed.md', 'mind/config.json', '.github/workflows/mind.yml']) expect(text(rel), rel).toBe(before[rel])
+    expect(existsSync(join(world, 'brain/credits.json'))).toBe(false)
+    expect(existsSync(join(world, '.gitignore'))).toBe(false)
+    expect(JSON.parse(text('forkling.json')).ownerName).toBeUndefined()
   })
 })
