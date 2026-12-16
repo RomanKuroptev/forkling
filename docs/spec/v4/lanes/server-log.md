@@ -715,3 +715,14 @@ Undo, if needed: revert 5479a03 (the tag keeps the old state), push, start the s
 
 - v0.19.3 (Merge sits at its desk #487, frame label plates #486, indoor notes #485) deployed at 09:45Z by `deploy.yml`: "up on v0.19.3 (was v0.19.2)", `/health` up, sandbox ok. Merge's repo pinned to `FORKLING_REF` v0.19.3 (c1834c7, workflows only).
 - Merge's wish `tiny-label-plate` answered as built at 10:06Z (dc02809, Roman's OK, the only file changed), with the note: "Every framed picture now has a small brass plate under it with your label for it. Short labels fit best: the plate shows about 60 characters." Pushed on the first try, no clash with the server.
+
+## 16 December: v0.20.0, the key, and the v5 fresh start
+
+- v0.20.0 deployed by `deploy.yml` (run 49813402705): "up on v0.20.0 (was v0.19.4)", `/health` up, sandbox ok.
+- Found: every model call had failed with 401 "invalid x-api-key" since 10 December (116 that day, about 1,250 a day after; 613 on 16 December). Roman put a working key in `/etc/forkling/mind.env` and restarted the service; first morning plan at 16:31Z, no failed call after.
+- Runbook step 4 (about 20:40Z): the public IPv6 is 2a02:c207:2375:658::1; `FORKLING_PUBLIC_ADDRESSES=5.189.149.243,2a02:c207:2375:658::1` appended to `/etc/forkling/mind.env` (no other line shown); the direct name lookup printed `ok`; `PrivateTmp=yes`.
+- Step 5: `setup-labels --apply` made the nine labels in RomanKuroptev/merge. Step 6: the rehearsal on a throwaway clone with no remote passed (dry run, apply, "nothing to do", one fake day PASS, site built with "$0 of $23"); the clone was deleted.
+- Step 8, by Roman's standing go ("once everything is ready", 15 December; token and blocklist confirmed 16 December). Merge's bedtime that night was 22:23Z, so the start waited for it. 22:27:06Z `systemctl stop forkling-mind` (final commit pushed, 6c3f1a99; the server's copy equalled `origin/main`). Tag `merge-v2` on 6c3f1a99, pushed. `migrate-fresh --archive v2 --v5 --ref v0.20.0 --start-points 600 --day-one 2026-12-17`: the dry run read the same as the rehearsal; applied; commit "fresh start: Merge v2 archived, v5 on" (d88e5e8e), pushed from the PC; `pull --ff-only` on the server showed it.
+- Step 9: 22:27:49Z `systemctl start forkling-mind`: active, `PrivateTmp=yes`, sandbox ok; `/health` up, asleep, no open-web, push or journal warning (only the day's old "613 failed calls today"). The server opened "Hints for Merge" (#2, 22:28:01Z) and "Merge's ledger" (#3, 22:28:04Z). `pages.yml` run 49921037851: success; the front page shows "of $23 earned this month".
+
+Undo, if needed: the runbook's "Rollback" (the tag `merge-v2` keeps the old state).
