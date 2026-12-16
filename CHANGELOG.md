@@ -4,6 +4,10 @@ Engine releases, newest first. Dates are the tag dates in git (UTC); a release m
 
 ## Unreleased
 
+Nothing yet.
+
+## v0.20.0 — 2026-12-16 (#631)
+
 ### Fixed
 - Build results are no longer booked again once there are more than 100 of them: the settled-jobs check now keeps a time watermark (`mind.jobs.seenUntil`) for the ids it drops from its last-100 list (#561). This fix is in the live engine, not behind `v5.on`.
 - Model and web text in commit messages and work pull requests (build-session captions, tick summaries, work titles and ideas) can no longer close issues, mention people or link to issues on GitHub. The text reads the same (#572). Not behind `v5.on`.
@@ -11,6 +15,7 @@ Engine releases, newest first. Dates are the tag dates in git (UTC); a release m
 - Temporary files (`*.tmp`) are never committed to a world (#566). Not behind `v5.on`; Merge's own `mind.yml` gets the change at the fresh start.
 
 ### Changed
+- A visitor can no longer walk into an unseen strip outside a building's walls or onto Merge's back and tail; "NO SIGNAL" fits on one line of the quest board, and the all-works terminal says "No works yet." (#621, #622, #623). Not behind `v5.on`.
 - Walls have faint seams, so a wall seen close up still reads as a wall; the phone view has a slightly wider lens (#546). Not behind `v5.on`.
 
 ### v5: Merge tries to pay its own rent
@@ -23,10 +28,12 @@ Everything here is off unless a world's `mind/config.json` has `v5.on`. A world 
 - Every proposal is fact checked before Roman sees it: code finds each quote on its page, word for word, and a second reader checks the rest and lists what the proposal leaves out (#545, #597, #599).
 - Proposals reach Roman as issues in Merge's own repo. He answers with a label: `yes`, `no` or `later`, and `kept` or `dropped` after a trial. One proposal waits at a time, and at most two trials run (#521, #554, #542, #547, #575).
 - Roman can leave hints on a pinned issue; Merge weighs each one and answers it (#549). Field notes: short pieces about what it found, with their own second reader (#548).
+- When its map has ways it marked worth a proposal and no proposal is on its way, Merge is told so as one line of information in the morning (#630).
 - Ending a trial early costs no points, so a Merge short of points can still leave a failing trial.
 
 **The open web**
 - Merge may read any public site that is not on the blocklist, behind an address check that refuses private addresses and the server's own (#511, #519, #523, #584). A wander step can carry a search (#534, #537).
+- When the server starts with the open web on it tries one name lookup, and `/health` warns if it failed (#627).
 
 **Acts**
 - During a trial Merge can draft one outbound act through an adapter Roman granted. Each act has its own second reader and waits for Roman's yes on its issue. No real adapter exists yet (#527, #530, #576, #582, #588).
@@ -50,6 +57,7 @@ Everything here is off unless a world's `mind/config.json` has `v5.on`. A world 
 - `migrate-fresh --archive v2` archives a second life and sets day 1 (#541). With `--v5 --ref <tag> --day-one <date>` it is the whole v5 start in one run: `v5.on`, the approved sentence about the $23 in the seed, an empty credits file, `.gitignore`, the template's workflows at the tag and the owner's name. `setup-labels` creates the nine issue labels in a world's repo.
 
 **The test harness**
+- A real fast-forward of a v5 world searches and reads the real web through the server's own code, can name DNS servers (`--dns`), and checks one lookup before any spend (#625, #626).
 - The fast-forward judges a v5 world by v5's rules, with a simulated Roman and a recorded web that reaches nothing real (#531, #540, #551, #583, #593).
 
 ## v0.19.4 — 2026-11-23 (#492)

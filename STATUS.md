@@ -4,7 +4,7 @@ Read this first. Update it before every commit and before you stop.
 
 ## v5 on 15 December: merged, open, left before launch
 
-The live Merge is v0.19.4 with `v5.on` off, unchanged. `main` holds all of v5 behind the switch.
+**v0.20.0 (16 December 2026, #631)** is everything since v0.19.4, with all of v5 behind the switch. The live Merge keeps `v5.on` off until the fresh start ([`docs/ops/v5-fresh-start.md`](docs/ops/v5-fresh-start.md)), so on v0.20.0 it is its v4 self plus the fixes in `CHANGELOG.md`.
 
 **Merged (all behind `v5.on`):**
 - The open web: blocklist, address check, general reader, search, a wander with a query, and the server's wiring (#511, #519, #523, #528, #534, #537, #567 to #570, #584).
