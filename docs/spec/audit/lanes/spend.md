@@ -37,5 +37,6 @@ All seven are v5 fast-forward runs with real models on the recorded web (`--web-
 | 2026-12-15 | v5 | Fast-forward, real models, real web, 3 days on a migrated clone of Merge (Roman's go, 15 December; stopped at its cap after 2.6 days; no search source in a real run, so 0 searches and no proposal check) | $1.00 | $1.003 | $5.66 |
 | 2026-12-15 | v5 | Fast-forward, real models, real web and live search, 3 days on a migrated clone of Merge (Roman's go, 15 December; 14 searches for $0.168; no page read: the machine's DNS) | $1.00 | $0.933 | $6.60 |
 | 2026-12-15 | v5 | Fast-forward, real models, real web and live search, 3 days on a migrated clone of Merge with `--dns 1.1.1.1,8.8.8.8` (Roman's go, 15 December; stopped at its cap after 2.3 days; open-web pages read and quoted on the map of 13 ways; 3 searches for $0.038; no proposal yet, so the second reader did not run) | $1.00 | $1.005 | $7.60 |
+| 2026-12-15 | v5 | Fast-forward, the third run's world continued for 2 days from 19 December (Roman's go, 15 December; stopped at its cap after 1.6 days; 3 searches for $0.036; the map grew to 18 ways; Merge redrew its map each day with a `propose ways` step and wrote no proposal, so the second reader did not run) | $0.50 | $0.500 | $8.10 |
 
-December so far: **$7.60** of $10.
+December so far: **$8.10** of $10.
