@@ -6,7 +6,7 @@ import type { LlmClient } from '../src/llm.ts'
 import { describeV5Blocks } from '../src/prompts/user.ts'
 import { checkPlan } from '../src/tick/plan.ts'
 import { proposeStep } from '../src/proposals/propose.ts'
-import { MAP_DUE_LINES, mapDueLine, questDayBlock, reviewNoteBlock } from '../src/proposals/quest-day.ts'
+import { MAP_DUE_LINES, mapDueLine, mapRowsLine, mapRowsWaitingLine, questDayBlock, reviewNoteBlock } from '../src/proposals/quest-day.ts'
 import { mapDue } from '../src/proposals/state.ts'
 import { runTick } from '../src/tick.ts'
 import type { LlmRequest } from '../src/llm.ts'
@@ -95,7 +95,7 @@ describe('the map of ways comes first, said as information (decided 4.1.1)', () 
     const t = tick('2026-12-16T14:00:00+01:00', 'decide')
     expect(mapDue(t.quest!.ways, t.quest!.proposals)).toBe(false)
     expect(mapDueLine(t.quest)).toBeNull()
-    expect(questDayBlock(t)!.lines.join(' ')).not.toMatch(/map of ways/)
+    expect(questDayBlock(t)!.lines.join(' ')).not.toMatch(/is due|no map/)
     expect(await refusals('2026-12-16T14:00:00+01:00')).toEqual({ step: false, plan: false })
   })
 
@@ -133,5 +133,36 @@ describe('the map of ways comes first, said as information (decided 4.1.1)', () 
       expect(call, kind).toBeDefined()
       expect(call!.user).toMatch(/<quest-day>\nIt is day \d+\.\nYou have no map of ways yet\. A new proposal needs one first: a propose step with the target "ways" writes it, from pages you searched for and read\.\n/)
     }
+  })
+})
+
+describe('rows marked worth a proposal with no proposal in hand, said as information (Roman, 16 December 2026)', () => {
+  const day7 = (keepProposal: boolean) => {
+    rmSync(dir, { recursive: true, force: true })
+    cpSync(sampleWorldDir('day-7'), dir, { recursive: true })
+    if (!keepProposal) rmSync(join(dir, 'proposals/tiny-prints.md'), { force: true })
+  }
+  it('counts the rows from the map, to decide and morning only, and names no way and no site', () => {
+    day7(false)
+    for (const kind of ['decide', 'morning'] as const) {
+      expect(questDayBlock(tick('2026-12-16T14:00:00+01:00', kind))!.lines).toEqual(['It is day 7.', mapRowsLine(2)])
+    }
+    expect(mapRowsLine(1)).toBe('Your map of ways has 1 way you marked worth a proposal, and no proposal of yours is with Roman or on its way to him.')
+    expect(mapRowsLine(2)).not.toMatch(/https?:|\.com/)
+  })
+  it('says nothing while a proposal is on its way or with Roman', () => {
+    day7(true)
+    const t = tick('2026-12-16T14:00:00+01:00', 'morning')
+    expect(t.quest!.proposals.length).toBeGreaterThan(0)
+    expect(mapRowsWaitingLine(t.quest)).toBeNull()
+  })
+  it('says nothing while the map is due or has no such row', () => {
+    rmSync(dir, { recursive: true, force: true })
+    cpSync(sampleWorldDir('day-1'), dir, { recursive: true })
+    expect(mapRowsWaitingLine(tick('2026-12-10T14:00:00+01:00', 'morning').quest)).toBeNull()
+    day7(false)
+    const t = tick('2026-12-16T14:00:00+01:00', 'morning')
+    t.quest!.ways = { ...t.quest!.ways!, ways: t.quest!.ways!.ways.map((w) => ({ ...w, verdict: 'not-now' as const })) }
+    expect(mapRowsWaitingLine(t.quest)).toBeNull()
   })
 })

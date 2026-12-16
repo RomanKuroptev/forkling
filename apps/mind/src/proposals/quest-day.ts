@@ -1,4 +1,4 @@
-import { dayNumber, PROPOSE_WAYS } from '@forkling/schema'
+import { dayNumber, isRunningTrial, PROPOSAL_LIMITS, PROPOSE_WAYS } from '@forkling/schema'
 import { readProjects } from '../builds/projects.ts'
 import { clampText } from '../decision.ts'
 import type { UserBlock } from '../prompts.ts'
@@ -32,6 +32,25 @@ export function mapDueLine(quest: Tick['quest']): string | null {
   return why ? MAP_DUE_LINES[why] : null
 }
 
+/** The states of a proposal that is on its way to Roman or with him: while one is, the line below is not said. */
+const IN_HAND: readonly string[] = ['draft', 'checking', 'returned', 'checked', 'waiting']
+
+/**
+ * That the map has rows Merge itself marked worth a proposal while no proposal is on its way (Roman, 16 December 2026: in four real
+ * days Merge redrew its map every day and proposed nothing). A count from Merge's own file, said as information: it plans nothing,
+ * names no way to earn and no site, and is not said while the map is due, a proposal is in hand or both trial slots are taken.
+ */
+export const mapRowsLine = (n: number): string => `Your map of ways has ${n} ${n === 1 ? 'way' : 'ways'} you marked worth a proposal, and no proposal of yours is with Roman or on its way to him.`
+
+export function mapRowsWaitingLine(quest: Tick['quest']): string | null {
+  if (!quest || questUnreadable(quest, 'ways') || questUnreadable(quest, 'proposals') || !quest.ways) return null
+  if (mapDueWhy(quest.ways, quest.proposals)) return null
+  if (quest.proposals.some((p) => IN_HAND.includes(p.state))) return null
+  if (quest.proposals.filter((p) => isRunningTrial(p.state)).length >= PROPOSAL_LIMITS.trials) return null
+  const n = quest.ways.ways.filter((w) => w.verdict === 'propose').length
+  return n > 0 ? mapRowsLine(n) : null
+}
+
 /** "It is day N.", the map line when the map is due and, when a big work is set, what it is for: decide and morning calls only. */
 export function questDayBlock(t: Pick<Tick, 'forkling' | 'today' | 'goals' | 'dir' | 'thinkKind' | 'quest'>): UserBlock | null {
   if (t.thinkKind !== 'decide' && t.thinkKind !== 'morning') return null
@@ -39,6 +58,8 @@ export function questDayBlock(t: Pick<Tick, 'forkling' | 'today' | 'goals' | 'di
   if (t.forkling.dayOne) lines.push(`It is day ${dayNumber(t.forkling.dayOne, t.today)}.`)
   const map = mapDueLine(t.quest)
   if (map) lines.push(map)
+  const rows = mapRowsWaitingLine(t.quest)
+  if (rows) lines.push(rows)
   const id = t.goals.long?.project
   if (id) {
     let name = id
