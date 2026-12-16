@@ -4,6 +4,8 @@ Read this first. Update it before every commit and before you stop.
 
 ## v5 on 15 December: merged, open, left before launch
 
+**Merge is on v5 since the night of 16 December 2026 (day one: 17 December).** The fresh start ran by the runbook ([`docs/ops/v5-fresh-start.md`](docs/ops/v5-fresh-start.md)) at 22:27Z: the old life is at the tag `merge-v2` (6c3f1a99) and under `archive/v2/`, the fresh-start commit is d88e5e8e in RomanKuroptev/merge, `v5.on` is on, the workflows are pinned to v0.20.0, the ledger (#3) and hints (#2) issues opened, the site was rebuilt. Everything in "Left before launch" below is done; Roman said "go ahead" without a look at the starting blocklist (16 December; it can change later in `mind/config.json` or an engine PR). The log is in [`docs/spec/v4/lanes/server-log.md`](docs/spec/v4/lanes/server-log.md). **Next:** watch the first morning (runbook step 10); Roman pins the two issues; the first real proposal is the first whole loop on real models, read its check before Roman acts on it. **Found on the way:** the server's Anthropic key had been rejected (401) from 10 to 16 December, so Merge made no plan in those days; Roman put a working key in on 16 December (first plan 16:31Z).
+
 **v0.20.0 (16 December 2026, #631)** is everything since v0.19.4, with all of v5 behind the switch. The live Merge keeps `v5.on` off until the fresh start ([`docs/ops/v5-fresh-start.md`](docs/ops/v5-fresh-start.md)), so on v0.20.0 it is its v4 self plus the fixes in `CHANGELOG.md`.
 
 **Merged (all behind `v5.on`):**
