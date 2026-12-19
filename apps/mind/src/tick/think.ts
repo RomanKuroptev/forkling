@@ -77,7 +77,7 @@ export async function think(t: Tick): Promise<void> {
   const { thinkKind, tz, nowMs, notes, window } = t
   if (!thinkKind) return
   // Haiku, as ever. Under v5 the morning plan (never a decide call) runs on `config.plannerModel`, Sonnet by default (`modelFor`).
-  const model: ModelId = v5On(t) && thinkKind === 'morning' ? modelFor('morning', t.budget, t.credits, { plannerModel: t.config.plannerModel }) : 'claude-haiku-5-5'
+  const model: ModelId = v5On(t) && thinkKind === 'morning' ? modelFor('morning', t.budget, t.credits, { plannerModel: t.config.plannerModel }) : (t.deps.probe?.decideModel ?? 'claude-haiku-5-5')
   const user = buildUser({
     kind: thinkKind,
     forkling: t.forkling,
@@ -103,7 +103,7 @@ export async function think(t: Tick): Promise<void> {
     past: readRecentPast(t.dir, t.today, t.w.art),
     startingPoints: t.startingPoints.map((p) => (t.wander.readRecently(p.url) ? { ...p, readLately: true } : p)),
     seenPages: unreadSeen(t.mind.seen ?? [], { not: t.startingPoints.map((p) => p.url), readRecently: t.wander.readRecently }),
-    memeFormats: memeSeeds(t.dir).formats.map((f) => ({ title: f.title, url: f.url })),
+    memeFormats: t.deps.probe?.noMemeOffer ? [] : memeSeeds(t.dir).formats.map((f) => ({ title: f.title, url: f.url })),
     notes: noteLines(t),
     ...(t.deps.sessions ? { projects: projectLines(t) } : {}),
     worksChecked: checkedWorks(readWorks(t.dir), { nowMs, timezone: tz }),

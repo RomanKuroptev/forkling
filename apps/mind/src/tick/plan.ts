@@ -99,6 +99,7 @@ export function planContext(t: Tick): MindPlanContext {
     overdueNotes: new Set(overdueNotes(t.visitorNotes, t.nowMs)),
     projects: projectsContext(t.dir),
     buildAvailable: t.deps.sessions === true,
+    ...(t.deps.probe?.buildStartPoints !== undefined ? { buildStartPoints: t.deps.probe.buildStartPoints } : {}),
     paceAhead: paceAhead(t.budget, t.today, t.credits),
     ...v5Context(t),
   }
@@ -140,7 +141,10 @@ export function checkPlan(t: Tick, plan: (LlmStep | LlmStepV5)[]) {
   if (made.length !== steps.length) return { usable: made, droppedStarts: [] as string[], check: { ok: false, reasons: ['a step was missing its verb or its reason'] } as const }
   const rail = dropRepeatedStarts(made, t.trips.date === t.today ? t.trips.starts : [])
   const usable = rail.steps
-  const check = validateMindPlan(usable.map(mindStepOf), { ...planContext(t), removedSteps: rail.dropped.length })
+  const checked = validateMindPlan(usable.map(mindStepOf), { ...planContext(t), removedSteps: rail.dropped.length })
+  // The points probe's own rules (`TickDeps.probe`); never set by the tick or the server.
+  const extra = t.deps.probe?.extraCheck?.(usable, t) ?? []
+  const check = extra.length === 0 ? checked : { ok: false as const, reasons: [...(checked.ok ? [] : checked.reasons), ...extra] }
   if (!check.ok) return { usable, droppedStarts: rail.dropped, check }
   return { usable: usable.map((s, i) => ({ ...s, minutes: check.steps[i]!.minutes })), droppedStarts: rail.dropped, check }
 }
