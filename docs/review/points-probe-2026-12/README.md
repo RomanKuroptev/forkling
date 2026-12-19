@@ -29,3 +29,17 @@ Full tables: [`plan-probe-results.md`](plan-probe-results.md). Session rows: [`s
 - **Not a points change.** The test does not support changing the price table as the fix. B is harmless and could come along with Opus plans, but it moved nothing.
 - **Keep Roman's three choices:** no fixed starting points, no meme offer, and Opus plan + review with Sonnet sessions for every project. The probe and the session probe both support them.
 - **Test next, before building:** (a) decide on Sonnet, like the morning plan; (b) a clearer propose line, saying that "ways" is only the map and that a file in a project is not a proposal; (c) a decide that keeps a planned proposal unless it gives a reason. Each is one more variant of the same probe, at about $1 to $2 for the three.
+
+## Phase 2 tests (19 December, after Roman's yes)
+
+Roman agreed to phase 2 and added: 47% of plans with a sketch is still too many, and toys and memes are side things. They should tie into the story, the goals or the ways to earn; memes are fine as funny commentary on the story, not as the main thing. Four more variants, each on top of R (Roman's choices), were tested the same way. Spend **$1.51** (tables: [`phase2-results.md`](phase2-results.md)). A made-up fourth moment puts a proposal still to come into the day-3 plan after the build result. The proposal is one Merge's own morning plans named ("Try itch.io pay-what-you-want for the glass tower toy").
+
+| Variant | What changes | What happened |
+|---|---|---|
+| **P** | The propose line and the map line say that "ways" only redraws the map, and that a file in a project is not a proposal | **Works.** Morning plans: proposal 100% (R: 60%), map redraws 0 (R: 0.4). Haiku decides keep the proposal still to come in 75% (R: 0%) and start one after a build in 25% (R: 0%). |
+| **S** | Decide calls on Sonnet, like the morning plan | **Works, but costs 10 times as much** (about $0.025 a decide against $0.0025; at Merge's 10 to 15 decides a day, about $8 to $11 a month). It keeps the proposal still to come in 100% (12 of 18 answers keep the plan as it is). After a sketch it plans a build in 100%, with no sketch. |
+| **K** | A decide is told "your plan still has the proposal … to come" | **No effect** on Haiku (0% kept). |
+| **T1** | The tinker line says a work serves a project, a proposal or the rent story; a toy or meme on its own is a side thing | **Sketches stay as many** (33 to 67% of plans) **but move to the story:** "Glass tower tip jar mock", "Tip jar button for the glass tower toy, a sketch Roman can look at", "Tip jar stand… that fills toward 23", in place of esolang rent jokes. |
+| **T2** | T1 and at most one sketch a day, as a rule | **Breaks planning.** At the replan, where one sketch had already been made, 0 of 12 Haiku plans (and 0 of 6 Sonnet) could be kept: the model keeps putting a sketch in. A cap as a rail leaves Merge on its fallback. |
+
+What it suggests: build **P** (cheap, large effect on proposals) and **T1** (sketches that serve the story). Drop K and T2. **S** is Roman's call because of its cost. A cheaper middle way, not tested: Sonnet only for the decide after a build result or a stepDone that ends a plan. To get fewer sketches, the one lever that cut them in phase 1 was a dearer sketch (C, 100 points: 47% → 30%). T1 + C together has not been tested.

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { PRICES } from '@forkling/sim'
 import type { LlmClient, LlmRequest } from '../src/llm.ts'
-import { count, keptPlan, planningOnly, prepareWorld, VARIANTS, type Answer, type Sample } from '../src/probe-plan.ts'
+import { count, editFor, keptPlan, PHASE2_VARIANTS, pendingProposal, planningOnly, prepareWorld, sketchLimit, VARIANTS, type Answer, type Sample } from '../src/probe-plan.ts'
 
 /** The points probe (19 December 2026): only planning calls reach the model, variants change only the copy, and the counts are right. */
 
@@ -110,5 +110,44 @@ describe('keptPlan and count', () => {
     expect(c.usd).toBeCloseTo(0.03)
     expect(c.pointsPlanned).toBe(PRICES.trip + PRICES.propose + PRICES.proposeMap + PRICES.sketch)
     expect(c.reasons).toEqual({ 'a build session needs N points in hand to start, and you would have N': 1 })
+  })
+})
+
+describe('phase 2 variants', () => {
+  const req = (kind: string, system: string, user: string): LlmRequest => ({ ...request(kind), system, user })
+  const v = (id: string) => PHASE2_VARIANTS.find((x) => x.id === id)!
+
+  it('applies the wording and fails loudly when the system text has moved', () => {
+    const edit = editFor(v('P'), null)
+    const out = edit(req('decide', 'x One new or revised proposal a day, one waiting for Roman at a time y', 'and no proposal of yours is with Roman or on its way to him.'))
+    expect(out.system).toContain('The target "ways" only redraws your map')
+    expect(out.user).toContain('the target "ways" only redraws the map')
+    expect(() => edit(req('decide', 'nothing here', ''))).toThrow(/system text has no/)
+  })
+
+  it('tells a decide call, never a morning call, of a proposal still to come', () => {
+    const edit = editFor(v('K'), 'Tip jar')
+    expect(edit(req('decide', '', 'u')).user).toContain('Your plan still has the proposal "Tip jar" to come.')
+    expect(edit(req('morning', '', 'u')).user).toBe('u')
+    expect(editFor(v('K'), null)(req('decide', '', 'u')).user).toBe('u')
+  })
+
+  it('reads the proposal still to come, after the step in progress', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'probe-goals-'))
+    mkdirSync(join(dir, 'mind'))
+    const steps = [{ verb: 'propose', targetId: 'Done one' }, { verb: 'build', targetId: 'x' }, { verb: 'propose', targetId: 'ways' }, { verb: 'propose', targetId: 'Tip jar' }]
+    writeFileSync(join(dir, 'mind/goals.json'), JSON.stringify({ today: { steps }, now: { index: 1 } }))
+    expect(pendingProposal(dir)).toBe('Tip jar')
+    writeFileSync(join(dir, 'mind/goals.json'), JSON.stringify({ today: { steps: steps.slice(0, 3) }, now: { index: 1 } }))
+    expect(pendingProposal(dir)).toBeNull()
+  })
+
+  it('counts sketches made today with those planned', () => {
+    const check = sketchLimit(1)
+    const t = { today: '2026-12-19', mind: { sketches: { date: '2026-12-19', count: 1 } } } as never
+    const sketch = { verb: 'tinker', size: 'sketch', reason: 'r', minutes: 30 } as never
+    expect(check([sketch], t)).toHaveLength(1)
+    expect(check([], t)).toEqual([])
+    expect(check([sketch], { today: '2026-12-19', mind: { sketches: { date: '2026-12-18', count: 3 } } } as never)).toEqual([])
   })
 })

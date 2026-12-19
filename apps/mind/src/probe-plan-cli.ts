@@ -6,7 +6,7 @@ import { PRICES, type Prices } from '@forkling/sim'
 import { costUsd, type ModelId, type Usage } from './budget.ts'
 import { hasCredentials } from './credentials.ts'
 import { anthropicClient } from './llm.ts'
-import { count, MOMENTS, prepareWorld, runSample, snapshotWorld, VARIANTS, type Counts, type Sample } from './probe-plan.ts'
+import { ALL_VARIANTS, count, MOMENTS, prepareWorld, runSample, snapshotWorld, VARIANTS, type Counts, type Sample } from './probe-plan.ts'
 import { loadSpecies } from './species.ts'
 
 const USAGE = `usage: pnpm --filter @forkling/mind probe-plan --repo <clone of a world repo> --out <dir> [--variants A,R,B,C,D,E] [--moments morning,buildResult,replan]
@@ -35,7 +35,7 @@ async function main(): Promise<void> {
   const cwd = process.env.INIT_CWD ?? process.cwd()
   const repo = resolve(cwd, values.repo)
   const out = resolve(cwd, values.out)
-  const variants = values.variants.split(',').map((id) => VARIANTS.find((v) => v.id === id.trim()) ?? (() => { throw new Error(`unknown variant ${id}`) })())
+  const variants = values.variants.split(',').map((id) => ALL_VARIANTS.find((v) => v.id === id.trim()) ?? (() => { throw new Error(`unknown variant ${id}`) })())
   const moments = values.moments.split(',').map((id) => MOMENTS.find((m) => m.id === id.trim()) ?? (() => { throw new Error(`unknown moment ${id}`) })())
   const cap = Number(values.cap)
   const concurrency = Math.max(1, Number(values.concurrency))
@@ -107,13 +107,13 @@ async function main(): Promise<void> {
 const per = (n: number, of: number) => (of > 0 ? (n / of).toFixed(2) : '–')
 const pct = (n: number, of: number) => (of > 0 ? `${Math.round((100 * n) / of)}%` : '–')
 
-function report(table: Record<string, Record<string, Counts>>, variants: typeof VARIANTS, moments: typeof MOMENTS, spent: number, stopped: boolean): string {
+function report(table: Record<string, Record<string, Counts>>, variants: readonly (typeof VARIANTS)[number][], moments: typeof MOMENTS, spent: number, stopped: boolean): string {
   const lines = ['# Plan probe results', '', `Spent $${spent.toFixed(3)}${stopped ? ', stopped at the cap' : ''}.`, '', ...variants.map((v) => `- **${v.id}**: ${v.label}`), '']
   for (const m of moments) {
-    lines.push(`## ${m.label} (${m.at})`, '', '| Variant | Plans kept | Turned down first try | Plans with a build | Plans with a proposal | Plans with a sketch | Sketches per plan | Builds per plan | Map redraws per plan | Searches per plan | Points planned |', '|---|---|---|---|---|---|---|---|---|---|---|')
+    lines.push(`## ${m.label} (${m.at})`, '', '| Variant | Plans kept | Turned down first try | Plans with a build | Plans with a proposal | Plans with a sketch | Sketches per plan | Builds per plan | Map redraws per plan | Searches per plan | Points planned | Kept the proposal to come |', '|---|---|---|---|---|---|---|---|---|---|---|---|')
     for (const v of variants) {
       const c = table[m.id]![v.id]!
-      lines.push(`| ${v.id} | ${c.kept}/${c.samples} | ${pct(c.firstTryTurnedDown, c.samples)} | ${pct(c.withBuild, c.kept)} | ${pct(c.withProposal, c.kept)} | ${pct(c.withSketch, c.kept)} | ${per(c.sketches, c.kept)} | ${per(c.builds, c.kept)} | ${per(c.maps, c.kept)} | ${per(c.searches, c.kept)} | ${per(c.pointsPlanned, c.kept)} |`)
+      lines.push(`| ${v.id} | ${c.kept}/${c.samples} | ${pct(c.firstTryTurnedDown, c.samples)} | ${pct(c.withBuild, c.kept)} | ${pct(c.withProposal, c.kept)} | ${pct(c.withSketch, c.kept)} | ${per(c.sketches, c.kept)} | ${per(c.builds, c.kept)} | ${per(c.maps, c.kept)} | ${per(c.searches, c.kept)} | ${per(c.pointsPlanned, c.kept)} | ${m.patch ? pct(c.keptPending, c.kept) : '–'} |`)
     }
     lines.push('')
     for (const v of variants) {
