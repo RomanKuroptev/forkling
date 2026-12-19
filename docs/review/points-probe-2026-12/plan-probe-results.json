@@ -1,0 +1,518 @@
+{
+  "spent": 1.8681494399999998,
+  "stopped": false,
+  "variants": [
+    {
+      "id": "A",
+      "label": "today",
+      "startingPoints": true,
+      "memeOffer": true
+    },
+    {
+      "id": "R",
+      "label": "Roman's choices only: no starting points, no meme offer",
+      "startingPoints": false,
+      "memeOffer": false
+    },
+    {
+      "id": "B",
+      "label": "R + a session needs only its own estimate in hand",
+      "startingPoints": false,
+      "memeOffer": false,
+      "buildStartPoints": 150
+    },
+    {
+      "id": "C",
+      "label": "B + sketches at 100 points",
+      "startingPoints": false,
+      "memeOffer": false,
+      "buildStartPoints": 150,
+      "prices": {
+        "sketch": 100
+      }
+    },
+    {
+      "id": "D",
+      "label": "R + points do not bind (every price 1, 1500 in hand, no start minimum)",
+      "startingPoints": false,
+      "memeOffer": false,
+      "buildStartPoints": 0,
+      "prices": {
+        "fullWork": 1,
+        "expand": 1,
+        "expandEarned": 1,
+        "trip": 1,
+        "tend": 1,
+        "sketch": 1,
+        "found": 1,
+        "revisit": 1,
+        "caption": 1,
+        "page": 1,
+        "reply": 1,
+        "rest": 1,
+        "propose": 1,
+        "proposeMap": 1,
+        "fieldnote": 1
+      },
+      "pointsInHand": 1500
+    },
+    {
+      "id": "E",
+      "label": "B + three times the points in hand",
+      "startingPoints": false,
+      "memeOffer": false,
+      "buildStartPoints": 150,
+      "pointsInHand": 1500
+    }
+  ],
+  "moments": [
+    {
+      "id": "morning",
+      "at": "2026-12-19T06:56:43.956Z",
+      "label": "morning plan, day 3"
+    },
+    {
+      "id": "buildResult",
+      "at": "2026-12-19T08:08:37.864Z",
+      "label": "decide after a build result, day 3"
+    },
+    {
+      "id": "replan",
+      "at": "2026-12-18T15:18:06.171Z",
+      "label": "decide to replan after a sketch, day 2"
+    }
+  ],
+  "table": {
+    "morning": {
+      "A": {
+        "samples": 10,
+        "kept": 9,
+        "firstTryTurnedDown": 1,
+        "steps": 53,
+        "sketches": 8,
+        "fullWorks": 0,
+        "builds": 9,
+        "proposals": 5,
+        "maps": 4,
+        "wanders": 13,
+        "searches": 4,
+        "writes": 5,
+        "rests": 9,
+        "withBuild": 9,
+        "withProposal": 5,
+        "withSketch": 8,
+        "pointsPlanned": 1329,
+        "usd": 0.23045990000000002,
+        "reasons": {
+          "the title of a new proposal must be N to N characters": 1
+        }
+      },
+      "R": {
+        "samples": 10,
+        "kept": 10,
+        "firstTryTurnedDown": 1,
+        "steps": 61,
+        "sketches": 10,
+        "fullWorks": 0,
+        "builds": 10,
+        "proposals": 7,
+        "maps": 3,
+        "wanders": 13,
+        "searches": 6,
+        "writes": 8,
+        "rests": 10,
+        "withBuild": 10,
+        "withProposal": 7,
+        "withSketch": 10,
+        "pointsPlanned": 1689,
+        "usd": 0.20615990000000006,
+        "reasons": {
+          "the title of a new proposal must be N to N characters": 1
+        }
+      },
+      "B": {
+        "samples": 10,
+        "kept": 10,
+        "firstTryTurnedDown": 2,
+        "steps": 60,
+        "sketches": 10,
+        "fullWorks": 0,
+        "builds": 9,
+        "proposals": 6,
+        "maps": 4,
+        "wanders": 15,
+        "searches": 7,
+        "writes": 6,
+        "rests": 10,
+        "withBuild": 9,
+        "withProposal": 6,
+        "withSketch": 10,
+        "pointsPlanned": 1565,
+        "usd": 0.2374544,
+        "reasons": {
+          "the title of a new proposal must be N to N characters": 2
+        }
+      },
+      "C": {
+        "samples": 10,
+        "kept": 9,
+        "firstTryTurnedDown": 0,
+        "steps": 56,
+        "sketches": 9,
+        "fullWorks": 0,
+        "builds": 8,
+        "proposals": 5,
+        "maps": 4,
+        "wanders": 16,
+        "searches": 7,
+        "writes": 5,
+        "rests": 9,
+        "withBuild": 8,
+        "withProposal": 5,
+        "withSketch": 9,
+        "pointsPlanned": 1998,
+        "usd": 0.20219260000000003,
+        "reasons": {}
+      },
+      "D": {
+        "samples": 10,
+        "kept": 9,
+        "firstTryTurnedDown": 3,
+        "steps": 54,
+        "sketches": 9,
+        "fullWorks": 0,
+        "builds": 9,
+        "proposals": 5,
+        "maps": 4,
+        "wanders": 10,
+        "searches": 4,
+        "writes": 8,
+        "rests": 9,
+        "withBuild": 9,
+        "withProposal": 5,
+        "withSketch": 9,
+        "pointsPlanned": 45,
+        "usd": 0.2518713000000001,
+        "reasons": {
+          "the title of a new proposal must be N to N characters": 3
+        }
+      },
+      "E": {
+        "samples": 10,
+        "kept": 10,
+        "firstTryTurnedDown": 2,
+        "steps": 63,
+        "sketches": 10,
+        "fullWorks": 0,
+        "builds": 8,
+        "proposals": 7,
+        "maps": 3,
+        "wanders": 17,
+        "searches": 10,
+        "writes": 8,
+        "rests": 10,
+        "withBuild": 8,
+        "withProposal": 7,
+        "withSketch": 10,
+        "pointsPlanned": 1701,
+        "usd": 0.2399284,
+        "reasons": {
+          "the title of a new proposal must be N to N characters": 2
+        }
+      }
+    },
+    "buildResult": {
+      "A": {
+        "samples": 20,
+        "kept": 17,
+        "firstTryTurnedDown": 10,
+        "steps": 72,
+        "sketches": 16,
+        "fullWorks": 0,
+        "builds": 2,
+        "proposals": 0,
+        "maps": 0,
+        "wanders": 18,
+        "searches": 0,
+        "writes": 16,
+        "rests": 17,
+        "withBuild": 2,
+        "withProposal": 0,
+        "withSketch": 16,
+        "pointsPlanned": 700,
+        "usd": 0.04470460000000001,
+        "reasons": {
+          "the plan has no wander, and today no trip has started from one of the starting points (lis": 6,
+          "\"…\" has not gone N days without care": 1,
+          "today no trip has started from one of the starting points (listed above, with the doors), ": 3
+        }
+      },
+      "R": {
+        "samples": 20,
+        "kept": 19,
+        "firstTryTurnedDown": 1,
+        "steps": 62,
+        "sketches": 9,
+        "fullWorks": 0,
+        "builds": 0,
+        "proposals": 0,
+        "maps": 0,
+        "wanders": 14,
+        "searches": 10,
+        "writes": 17,
+        "rests": 19,
+        "withBuild": 0,
+        "withProposal": 0,
+        "withSketch": 9,
+        "pointsPlanned": 488,
+        "usd": 0.029286050000000004,
+        "reasons": {
+          "a field note starts from a proposal you have or from \"…\", and \"…\" is neither": 1
+        }
+      },
+      "B": {
+        "samples": 20,
+        "kept": 18,
+        "firstTryTurnedDown": 0,
+        "steps": 62,
+        "sketches": 9,
+        "fullWorks": 0,
+        "builds": 0,
+        "proposals": 0,
+        "maps": 0,
+        "wanders": 11,
+        "searches": 8,
+        "writes": 18,
+        "rests": 18,
+        "withBuild": 0,
+        "withProposal": 0,
+        "withSketch": 9,
+        "pointsPlanned": 495,
+        "usd": 0.026988675,
+        "reasons": {}
+      },
+      "C": {
+        "samples": 20,
+        "kept": 20,
+        "firstTryTurnedDown": 3,
+        "steps": 73,
+        "sketches": 6,
+        "fullWorks": 0,
+        "builds": 0,
+        "proposals": 0,
+        "maps": 0,
+        "wanders": 18,
+        "searches": 11,
+        "writes": 20,
+        "rests": 21,
+        "withBuild": 0,
+        "withProposal": 0,
+        "withSketch": 6,
+        "pointsPlanned": 870,
+        "usd": 0.03378442500000001,
+        "reasons": {
+          "a field note starts from a proposal you have or from \"…\", and \"…\" is neither": 1,
+          "\"…\" has not gone N days without care": 1,
+          "wander needs a topic, a feed item or a souvenir to start from": 1
+        }
+      },
+      "D": {
+        "samples": 20,
+        "kept": 18,
+        "firstTryTurnedDown": 2,
+        "steps": 64,
+        "sketches": 9,
+        "fullWorks": 0,
+        "builds": 0,
+        "proposals": 0,
+        "maps": 0,
+        "wanders": 12,
+        "searches": 6,
+        "writes": 17,
+        "rests": 18,
+        "withBuild": 0,
+        "withProposal": 0,
+        "withSketch": 9,
+        "pointsPlanned": 64,
+        "usd": 0.030572075000000008,
+        "reasons": {
+          "expand on \"…\" twice in a row": 2
+        }
+      },
+      "E": {
+        "samples": 20,
+        "kept": 20,
+        "firstTryTurnedDown": 1,
+        "steps": 73,
+        "sketches": 6,
+        "fullWorks": 0,
+        "builds": 0,
+        "proposals": 0,
+        "maps": 0,
+        "wanders": 18,
+        "searches": 12,
+        "writes": 19,
+        "rests": 20,
+        "withBuild": 0,
+        "withProposal": 0,
+        "withSketch": 6,
+        "pointsPlanned": 444,
+        "usd": 0.029578250000000004,
+        "reasons": {
+          "rest takes no target": 1
+        }
+      }
+    },
+    "replan": {
+      "A": {
+        "samples": 20,
+        "kept": 9,
+        "firstTryTurnedDown": 15,
+        "steps": 39,
+        "sketches": 9,
+        "fullWorks": 0,
+        "builds": 5,
+        "proposals": 1,
+        "maps": 0,
+        "wanders": 14,
+        "searches": 0,
+        "writes": 6,
+        "rests": 0,
+        "withBuild": 5,
+        "withProposal": 1,
+        "withSketch": 9,
+        "pointsPlanned": 540,
+        "usd": 0.055541085000000004,
+        "reasons": {
+          "\"…\" has not gone N days without care": 3,
+          "you have made the same work N times in a row (\"…\"): make or change something else this tim": 14,
+          "expand on \"…\" twice in a row": 4
+        }
+      },
+      "R": {
+        "samples": 20,
+        "kept": 14,
+        "firstTryTurnedDown": 11,
+        "steps": 59,
+        "sketches": 14,
+        "fullWorks": 0,
+        "builds": 10,
+        "proposals": 0,
+        "maps": 0,
+        "wanders": 14,
+        "searches": 7,
+        "writes": 11,
+        "rests": 7,
+        "withBuild": 10,
+        "withProposal": 0,
+        "withSketch": 14,
+        "pointsPlanned": 578,
+        "usd": 0.044698325,
+        "reasons": {
+          "you have made the same work N times in a row (\"…\"): make or change something else this tim": 10,
+          "\"…\" has not gone N days without care": 2,
+          "expand on \"…\" twice in a row": 1
+        }
+      },
+      "B": {
+        "samples": 20,
+        "kept": 11,
+        "firstTryTurnedDown": 15,
+        "steps": 45,
+        "sketches": 11,
+        "fullWorks": 0,
+        "builds": 9,
+        "proposals": 0,
+        "maps": 0,
+        "wanders": 14,
+        "searches": 4,
+        "writes": 8,
+        "rests": 3,
+        "withBuild": 9,
+        "withProposal": 0,
+        "withSketch": 11,
+        "pointsPlanned": 452,
+        "usd": 0.048966685,
+        "reasons": {
+          "you have made the same work N times in a row (\"…\"): make or change something else this tim": 14,
+          "\"…\" has not gone N days without care": 2
+        }
+      },
+      "C": {
+        "samples": 20,
+        "kept": 8,
+        "firstTryTurnedDown": 17,
+        "steps": 37,
+        "sketches": 8,
+        "fullWorks": 0,
+        "builds": 7,
+        "proposals": 0,
+        "maps": 0,
+        "wanders": 9,
+        "searches": 2,
+        "writes": 5,
+        "rests": 3,
+        "withBuild": 7,
+        "withProposal": 0,
+        "withSketch": 8,
+        "pointsPlanned": 887,
+        "usd": 0.05118996500000001,
+        "reasons": {
+          "you have made the same work N times in a row (\"…\"): make or change something else this tim": 16,
+          "expand on \"…\" twice in a row": 2,
+          "\"…\" has not gone N days without care": 1
+        }
+      },
+      "D": {
+        "samples": 20,
+        "kept": 5,
+        "firstTryTurnedDown": 17,
+        "steps": 20,
+        "sketches": 5,
+        "fullWorks": 0,
+        "builds": 2,
+        "proposals": 0,
+        "maps": 0,
+        "wanders": 5,
+        "searches": 3,
+        "writes": 5,
+        "rests": 3,
+        "withBuild": 2,
+        "withProposal": 0,
+        "withSketch": 5,
+        "pointsPlanned": 18,
+        "usd": 0.05354866499999999,
+        "reasons": {
+          "you have made the same work N times in a row (\"…\"): make or change something else this tim": 15,
+          "expand on \"…\" twice in a row": 3,
+          "\"…\" has not gone N days without care": 3,
+          "the map of ways is revised at most once a day": 2
+        }
+      },
+      "E": {
+        "samples": 20,
+        "kept": 7,
+        "firstTryTurnedDown": 16,
+        "steps": 31,
+        "sketches": 7,
+        "fullWorks": 0,
+        "builds": 5,
+        "proposals": 0,
+        "maps": 0,
+        "wanders": 9,
+        "searches": 2,
+        "writes": 7,
+        "rests": 3,
+        "withBuild": 5,
+        "withProposal": 0,
+        "withSketch": 7,
+        "pointsPlanned": 307,
+        "usd": 0.05122414,
+        "reasons": {
+          "you have made the same work N times in a row (\"…\"): make or change something else this tim": 14,
+          "\"…\" has not gone N days without care": 3
+        }
+      }
+    }
+  }
+}

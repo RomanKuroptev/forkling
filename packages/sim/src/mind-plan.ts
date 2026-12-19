@@ -128,6 +128,8 @@ export interface ProjectsContext {
 }
 
 export interface MindPlanContext {
+  /** Points a build session needs in hand to start: `BUILD_START_POINTS` when absent. Only the points probe sets it (19 December 2026). */
+  buildStartPoints?: number
   /** When the first step starts, and when it is bed time. */
   startMs: number
   bedMs: number
@@ -421,7 +423,8 @@ export function validateMindPlan(input: readonly MindStep[], c: MindPlanContext)
           building++
         }
         if (c.paceAhead) here.push(`${n}: spending is ahead of the month's pace, so building waits`)
-        if (handBefore < BUILD_START_POINTS) here.push(`${n}: a build session needs ${BUILD_START_POINTS} points in hand to start, and you would have ${Math.max(0, handBefore)}`)
+        const startPoints = c.buildStartPoints ?? BUILD_START_POINTS
+        if (handBefore < startPoints) here.push(`${n}: a build session needs ${startPoints} points in hand to start, and you would have ${Math.max(0, handBefore)}`)
         break
       }
     }

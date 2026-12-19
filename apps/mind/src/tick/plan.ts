@@ -99,6 +99,7 @@ export function planContext(t: Tick): MindPlanContext {
     overdueNotes: new Set(overdueNotes(t.visitorNotes, t.nowMs)),
     projects: projectsContext(t.dir),
     buildAvailable: t.deps.sessions === true,
+    ...(t.deps.probe?.buildStartPoints !== undefined ? { buildStartPoints: t.deps.probe.buildStartPoints } : {}),
     paceAhead: paceAhead(t.budget, t.today, t.credits),
     ...v5Context(t),
   }

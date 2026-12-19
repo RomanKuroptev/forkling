@@ -103,7 +103,7 @@ export async function think(t: Tick): Promise<void> {
     past: readRecentPast(t.dir, t.today, t.w.art),
     startingPoints: t.startingPoints.map((p) => (t.wander.readRecently(p.url) ? { ...p, readLately: true } : p)),
     seenPages: unreadSeen(t.mind.seen ?? [], { not: t.startingPoints.map((p) => p.url), readRecently: t.wander.readRecently }),
-    memeFormats: memeSeeds(t.dir).formats.map((f) => ({ title: f.title, url: f.url })),
+    memeFormats: t.deps.probe?.noMemeOffer ? [] : memeSeeds(t.dir).formats.map((f) => ({ title: f.title, url: f.url })),
     notes: noteLines(t),
     ...(t.deps.sessions ? { projects: projectLines(t) } : {}),
     worksChecked: checkedWorks(readWorks(t.dir), { nowMs, timezone: tz }),

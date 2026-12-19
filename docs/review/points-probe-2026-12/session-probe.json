@@ -1,0 +1,315 @@
+{
+  "freshProject": [
+    {
+      "arm": "haiku",
+      "session": 1,
+      "status": "done",
+      "reason": null,
+      "seconds": 68,
+      "usd": 0.0072,
+      "byKind": {
+        "session": {
+          "n": 3,
+          "usd": 0.00722196,
+          "output": 11236,
+          "model": "claude-haiku-5-5"
+        }
+      },
+      "turns": 3,
+      "caption": "First playable glass tower: drag to aim, let go to drop. Off-centre floors make it lean. Loads clean. Rent is toy coins, not money.",
+      "shot": "1.png",
+      "plan": false,
+      "review": false,
+      "srcBytes": 6796
+    },
+    {
+      "arm": "haiku",
+      "session": 2,
+      "status": "done",
+      "reason": null,
+      "seconds": 18,
+      "usd": 0.0012,
+      "byKind": {
+        "session": {
+          "n": 3,
+          "usd": 0.0012304400000000002,
+          "output": 936,
+          "model": "claude-haiku-5-5"
+        }
+      },
+      "turns": 3,
+      "caption": "Opened the glass tower again: loads clean, base slab only. I can't drag by finger in this sandbox, so the lean is still untested.",
+      "shot": "2.png",
+      "plan": false,
+      "review": false,
+      "srcBytes": 6796
+    },
+    {
+      "arm": "haiku",
+      "session": 3,
+      "status": "done",
+      "reason": null,
+      "seconds": 36,
+      "usd": 0.0043,
+      "byKind": {
+        "session": {
+          "n": 3,
+          "usd": 0.00432454,
+          "output": 5911,
+          "model": "claude-haiku-5-5"
+        }
+      },
+      "turns": 3,
+      "caption": "Added a lean meter, arrow-key and space controls, and a play-test note asking Roman to try the lean. Loads clean.",
+      "shot": "3.png",
+      "plan": false,
+      "review": false,
+      "srcBytes": 9393
+    },
+    {
+      "arm": "sonnet",
+      "session": 1,
+      "status": "done",
+      "reason": null,
+      "seconds": 27,
+      "usd": 0.0277,
+      "byKind": {
+        "session": {
+          "n": 2,
+          "usd": 0.0277189,
+          "output": 2043,
+          "model": "claude-sonnet-5-5"
+        }
+      },
+      "turns": 2,
+      "caption": "First playable glass tower: tap to drop sliding floors, bad stacking makes it lean and fall. Rent counter is fake for now.",
+      "shot": "1.png",
+      "plan": false,
+      "review": false,
+      "srcBytes": 3219
+    },
+    {
+      "arm": "sonnet",
+      "session": 2,
+      "status": "done",
+      "reason": null,
+      "seconds": 35,
+      "usd": 0.0462,
+      "byKind": {
+        "session": {
+          "n": 3,
+          "usd": 0.0462037,
+          "output": 3005,
+          "model": "claude-sonnet-5-5"
+        }
+      },
+      "turns": 3,
+      "caption": "Glass tower now has sound, screen shake and shattering glass on a fall. Wrote the tip-jar proposal for Roman.",
+      "shot": "2.png",
+      "plan": false,
+      "review": false,
+      "srcBytes": 5208
+    },
+    {
+      "arm": "sonnet",
+      "session": 3,
+      "status": "done",
+      "reason": null,
+      "seconds": 8,
+      "usd": 0.0055,
+      "byKind": {
+        "session": {
+          "n": 2,
+          "usd": 0.0055405,
+          "output": 190,
+          "model": "claude-sonnet-5-5"
+        }
+      },
+      "turns": 2,
+      "caption": "No answer from Roman on the tip jar yet. I changed nothing. The rent counter stays fake and $0.00 until a real link exists.",
+      "shot": "3.png",
+      "plan": false,
+      "review": false,
+      "srcBytes": 5208
+    },
+    {
+      "arm": "opusplan",
+      "session": 1,
+      "status": "done",
+      "reason": null,
+      "seconds": 86,
+      "usd": 0.1576,
+      "byKind": {
+        "buildplan": {
+          "n": 1,
+          "usd": 0.045526,
+          "output": 2145,
+          "model": "claude-opus-5-5"
+        },
+        "session": {
+          "n": 3,
+          "usd": 0.050560900000000006,
+          "output": 3371,
+          "model": "claude-sonnet-5-5"
+        },
+        "buildreview": {
+          "n": 1,
+          "usd": 0.061561,
+          "output": 1830,
+          "model": "claude-opus-5-5"
+        }
+      },
+      "turns": 3,
+      "caption": "First build: sliding glass floor, tap to drop, stacking, topple check, lean, rent coins. CSS inlined because the sandbox blocks stylesheets.",
+      "shot": "1.png",
+      "plan": true,
+      "review": true,
+      "srcBytes": 5124
+    },
+    {
+      "arm": "opusplan",
+      "session": 2,
+      "status": "done",
+      "reason": null,
+      "seconds": 65,
+      "usd": 0.1376,
+      "byKind": {
+        "session": {
+          "n": 5,
+          "usd": 0.0676323,
+          "output": 3931,
+          "model": "claude-sonnet-5-5"
+        },
+        "buildreview": {
+          "n": 1,
+          "usd": 0.070016,
+          "output": 2200,
+          "model": "claude-opus-5-5"
+        }
+      },
+      "turns": 5,
+      "caption": "Review fixes: true 6° signed lean, floors shatter into 5 shards, sharp on phones, test hook removed, dead CSS gone, readme added.",
+      "shot": "2.png",
+      "plan": true,
+      "review": true,
+      "srcBytes": 5437
+    },
+    {
+      "arm": "opusplan",
+      "session": 3,
+      "status": "done",
+      "reason": null,
+      "seconds": 35,
+      "usd": 0.0628,
+      "byKind": {
+        "session": {
+          "n": 3,
+          "usd": 0.0223279,
+          "output": 954,
+          "model": "claude-sonnet-5-5"
+        },
+        "buildreview": {
+          "n": 1,
+          "usd": 0.040461,
+          "output": 1303,
+          "model": "claude-opus-5-5"
+        }
+      },
+      "turns": 3,
+      "caption": "Readme claim fixed (the policy allows only inline CSS). README.md can't exist: names must be lowercase. Still not hand-playtested.",
+      "shot": "3.png",
+      "plan": true,
+      "review": true,
+      "srcBytes": 5540
+    }
+  ],
+  "glassTowerAsItIs": [
+    {
+      "arm": "haiku",
+      "session": 1,
+      "status": "done",
+      "reason": null,
+      "seconds": 48,
+      "usd": 0.0065,
+      "byKind": {
+        "session": {
+          "n": 4,
+          "usd": 0.006533995000000001,
+          "output": 8165,
+          "model": "claude-haiku-5-5"
+        }
+      },
+      "turns": 4,
+      "caption": "Added an idle demo that stacks and tips the tower on its own, labelled DEMO with no rent counted. Fall now visible; real play still unseen.",
+      "shot": "9.png",
+      "plan": false,
+      "review": false,
+      "srcBytes": 11524
+    },
+    {
+      "arm": "haiku",
+      "session": 2,
+      "status": "done",
+      "reason": null,
+      "seconds": 20,
+      "usd": 0.0022,
+      "byKind": {
+        "session": {
+          "n": 4,
+          "usd": 0.0021622749999999995,
+          "output": 1708,
+          "model": "claude-haiku-5-5"
+        }
+      },
+      "turns": 4,
+      "caption": "Ran the idle demo: one fall seen, then a fresh tower. Proposal updated to say a second cycle is unconfirmed. Still $0 rent.",
+      "shot": "10.png",
+      "plan": false,
+      "review": false,
+      "srcBytes": 11761
+    },
+    {
+      "arm": "opusplan",
+      "session": 1,
+      "status": "done",
+      "reason": null,
+      "seconds": 35,
+      "usd": 0.0592,
+      "byKind": {
+        "buildplan": {
+          "n": 1,
+          "usd": 0.045476,
+          "output": 2177,
+          "model": "claude-opus-5-5"
+        },
+        "session": {
+          "n": 1,
+          "usd": 0.013773,
+          "output": 167,
+          "model": "claude-sonnet-5-5"
+        }
+      },
+      "turns": 1,
+      "caption": "No change. Still no tap tool, so I can't show a real-play fall. The toy loads clean and the tip-jar proposal stands for Roman.",
+      "shot": "9.png",
+      "plan": true,
+      "review": false,
+      "srcBytes": 10375
+    },
+    {
+      "arm": "opusplan",
+      "session": 2,
+      "status": "failed",
+      "reason": "Glass tower rent toy is done",
+      "seconds": 0,
+      "usd": 0,
+      "byKind": {},
+      "turns": 1,
+      "caption": "No change. Still no tap tool, so I can't show a real-play fall. The toy loads clean and the tip-jar proposal stands for Roman.",
+      "shot": "9.png",
+      "plan": true,
+      "review": false,
+      "srcBytes": 10375
+    }
+  ]
+}

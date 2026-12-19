@@ -154,6 +154,7 @@ export function createTick(dir: string, deps: TickDeps): Tick {
       prices: livePrices(w.mindState.prices),
       tools: w.tools.tools,
       build: deps.sessions === true,
+      ...(deps.probe?.buildStartPoints !== undefined ? { buildStartPoints: deps.probe.buildStartPoints } : {}),
       // Spec v5: the lanes' blocks, only while the switch is on (decided 1.1).
       ...(mindConfig.config.v5.on ? { v5: { blocks: collect(V5_SYSTEM_BLOCKS, { deps, dir }) } } : {}),
       // The wander line says Merge can search only where the plan check and the wander step let it (decided 7.10, `searchHere`).

@@ -19,7 +19,9 @@
     "sandbox-proof": "node src/sandbox-proof.ts",
     "session-try": "node --env-file-if-exists=../../.env scripts/session-try.ts",
     "topic-replay": "node scripts/topic-replay.ts",
-    "voice-test": "node --env-file-if-exists=../../.env scripts/voice-test.ts"
+    "voice-test": "node --env-file-if-exists=../../.env scripts/voice-test.ts",
+    "probe-session": "node --env-file-if-exists=../../.env src/probe-session-cli.ts",
+    "probe-plan": "node --env-file-if-exists=../../.env src/probe-plan-cli.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",

@@ -53,6 +53,12 @@ import type { ActQueueSeam } from '../acts/step.ts'
 
 export interface TickDeps {
   now: Date
+  /**
+   * The points probe's variants (`probe-plan-cli.ts`, 19 December 2026), never set by the tick, the server or the fast-forward:
+   * the points a build session needs in hand, no meme formats offered to a plan, and search offered as on the server though the probe
+   * reads no web (`searchHere`). Absent, everything is as it is.
+   */
+  probe?: { buildStartPoints?: number; noMemeOffer?: boolean; searchHere?: boolean }
   /** Null when there is no API key: the tick still runs, it just never thinks. */
   llm: LlmClient | null
   /**
