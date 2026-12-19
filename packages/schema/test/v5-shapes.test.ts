@@ -52,12 +52,12 @@ const proposal = (over: Record<string, unknown> = {}) => ({
 })
 
 describe('the v5 switch and the config keys (decided 1)', () => {
-  it('has v5 off, no blocklist, no act without asking, Haiku building and Sonnet planning (read only under v5) when it says nothing', () => {
+  it('has v5 off, no blocklist, no act without asking, Sonnet building and Sonnet planning (read only under v5) when it says nothing', () => {
     const c = MindConfig.parse({})
     expect(c.v5).toEqual({ on: false })
     expect(c.blocklist).toEqual([])
     expect(c.actsWithoutAsking).toEqual([])
-    expect(c.builderModel).toBe('claude-haiku-5-5')
+    expect(c.builderModel).toBe('claude-sonnet-5-5')
     expect(c.plannerModel).toBe('claude-sonnet-5-5')
   })
   it('turns v5 on and takes Roman entries, and refuses a key or model it does not know', () => {

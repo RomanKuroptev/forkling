@@ -275,7 +275,7 @@ The phone repairs from the 25 November review are part of this: the menu, captio
 | "The effective cap is `capUsd` plus the month's credits" | Plus Roman's gift credits, plus earned credits above $23 in the month (1.3) |
 | "`brain/credits.json`, which only Roman writes" | Only the server writes it, from Roman's comments on the ledger issue (decided 6) |
 | "The write step stays on Haiku, with pages of 80 words" | Unchanged for pages; a field note is a write step on Sonnet with 150 words |
-| Build sessions on Sonnet | On `builderModel`: Haiku by default, Sonnet by a switch |
+| Build sessions on Sonnet | On `builderModel`: Sonnet by default since 19 December 2026 (decided 17.53), Haiku by a switch |
 | "Decide calls happen only at the triggers in spec 2.3" | Unchanged; a label, a check result or a hint arrives as a scored event, as a request answer does |
 | "Never let the forkling … post" | Issues and comments in its own repo are its own repo, marked as written by Merge (decided 2) |
 | "Merge … never told how" (new) | Never name a way to earn in code or prompts; the map of ways is Merge's own |

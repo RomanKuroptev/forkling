@@ -457,7 +457,7 @@ export function judgeDay(o: { days: readonly string[]; dayOne: string; logbook: 
 export interface SeenSession {
   project: string
   at: string
-  /** The project matters: the big work, or a trial's project (decided 8.6). */
+  /** The project matters: under v5 every project does (decided 8.6, as of 19 December 2026). */
   matters: boolean
   /** `PLAN.md` was there before the session. */
   planBefore: boolean

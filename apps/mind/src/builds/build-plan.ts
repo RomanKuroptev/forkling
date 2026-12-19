@@ -8,7 +8,7 @@ import { listProjectFiles, resolveProjectPath } from './project-files.ts'
 import { PHONE_IMAGE_TOKENS, type SessionModel } from './session.ts'
 
 /**
- * Plan, build, review (spec v5 6.3, decided 8.6) for a project that matters: the big work, or a project with a trial.
+ * Plan, build, review (spec v5 6.3, decided 8.6) for every project under v5 (Roman, 19 December 2026; before, only the big work or a project with a trial).
  * The plan is written once before the first session; a review follows each session that changed files, and its fixes are in the next
  * session's prompt. Both are calls of their own (Opus, no tools, at most $0.30 each, booked under `buildplan` and `buildreview`);
  * the session's own $1.50 is for the session alone. A call that cannot be afforded or fails is skipped and the session goes on.
@@ -28,9 +28,6 @@ export const PLAN_SHOWN_CHARS = 6_000
 export const REVIEW_SHOWN_CHARS = 2_500
 export const PLAN_FILE = 'PLAN.md'
 export const REVIEW_FILE = 'REVIEW.md'
-
-/** A project matters when it is the big work or belongs to a trial (decided 8.6). */
-export const mattersProject = (project: Pick<Project, 'id' | 'proposal'>, bigWork: string | null | undefined): boolean => !!project.proposal || (!!bigWork && project.id === bigWork)
 
 export interface BuildCallDeps {
   /** The project's own folder, `projects/<id>`. */

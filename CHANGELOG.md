@@ -4,7 +4,11 @@ Engine releases, newest first. Dates are the tag dates in git (UTC); a release m
 
 ## Unreleased
 
-Nothing yet.
+### v5 (behind `v5.on`)
+- Every build project gets the Opus plan and review, not only the big work or a trial. The plan runs whenever the session can start, at 300 points in hand rather than 600 (Roman, 19 December).
+- Build sessions run on Sonnet 5.5 by default (`builderModel`). `"builderModel": "claude-haiku-5-5"` switches back.
+- No fixed starting points: no front pages in the morning, no doors, and no rule that a trip starts from one. Merge chooses where each trip starts.
+- The plan prompt no longer offers memes.
 
 ## v0.20.0 — 2026-12-16 (#631)
 

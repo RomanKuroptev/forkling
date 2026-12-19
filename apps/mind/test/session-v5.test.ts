@@ -33,10 +33,12 @@ const sandbox: Sandbox = {
   close: async () => undefined,
 }
 const use = (name: string, input: unknown = {}): SessionBlock => ({ type: 'tool_use', id: `t-${Math.random().toString(36).slice(2, 8)}`, name, input })
+/** Records the session's own turns. Under v5 every project also has a plan and a review call (Opus, with `kind`): answered apart, not recorded. */
 const recorder = (turns: SessionBlock[][]) => {
   const requests: SessionTurnRequest[] = []
   const model: SessionModel = {
     async turn(r) {
+      if (r.kind) return { content: [{ type: 'text', text: 'THE PLAN' }], stopReason: 'end_turn', usage: { input: 1000, cacheRead: 0, cacheWrite: 0, output: 300 } }
       requests.push(r)
       return { content: turns[Math.min(requests.length - 1, turns.length - 1)]!, stopReason: 'tool_use', usage: { input: 1000, cacheRead: 0, cacheWrite: 0, output: 300 } }
     },
@@ -75,17 +77,17 @@ describe('a session with v5 off', () => {
 })
 
 describe('a session with v5 on', () => {
-  it('runs on builderModel (Haiku by default), streams, says 40 turns and takes a .csv', async () => {
+  it('runs on builderModel (Sonnet by default since 19 December 2026), streams, says 40 turns and takes a .csv', async () => {
     config({ v5: { on: true } })
     const { model, requests } = recorder(csvThenFinish)
     const out = await run(model)
-    expect(requests[0]).toMatchObject({ model: 'claude-haiku-5-5', stream: true })
+    expect(requests[0]).toMatchObject({ model: 'claude-sonnet-5-5', stream: true })
     expect(requests[0]!.system).toContain('after 40 turns')
     expect(requests[0]!.system).toContain('(and .csv, a data file for you and the story: a page cannot read it)')
     expect(readFileSync(join(world, 'projects/tide-clock/src/data.csv'), 'utf8')).toBe('a,b\n1,2\n')
-    const calls = out.extra?.calls as { model: string }[]
+    const calls = (out.extra?.calls as { kind: string; model: string }[]).filter((c) => c.kind === 'session')
     expect(calls).toHaveLength(2)
-    expect(calls.every((c) => c.model === 'claude-haiku-5-5')).toBe(true)
+    expect(calls.every((c) => c.model === 'claude-sonnet-5-5')).toBe(true)
   })
   it('an invalid builderModel makes mind/config.json unreadable, so v5 stays off and the session is as in v4', async () => {
     config({ v5: { on: true }, builderModel: 'gpt-5' })
@@ -95,11 +97,11 @@ describe('a session with v5 on', () => {
     expect(requests[0]).not.toHaveProperty('stream')
     expect(requests[0]!.system).toContain('after 25 turns')
   })
-  it('uses Sonnet when the switch says so', async () => {
-    config({ v5: { on: true }, builderModel: 'claude-sonnet-5-5' })
+  it('uses Haiku when the switch says so', async () => {
+    config({ v5: { on: true }, builderModel: 'claude-haiku-5-5' })
     const { model, requests } = recorder(csvThenFinish)
     await run(model)
-    expect(requests[0]!.model).toBe('claude-sonnet-5-5')
+    expect(requests[0]!.model).toBe('claude-haiku-5-5')
   })
   it('stops at 40 turns', async () => {
     config({ v5: { on: true } })
@@ -211,16 +213,17 @@ describe('the phone-sized look (spec 6.3)', () => {
 
 describe('a turn that fails under v5 is not free', () => {
   const failing: SessionModel = {
-    async turn() {
+    async turn(r) {
+      if (r.kind) return { content: [{ type: 'text', text: 'THE PLAN' }], stopReason: 'end_turn', usage: { input: 1000, cacheRead: 0, cacheWrite: 0, output: 300 } }
       throw new Error('stream cut')
     },
   }
   it('books the estimate of the turn, with v5 on; with v5 off it books nothing, as before', async () => {
     config({ v5: { on: true } })
     const on = await run(failing)
-    const booked = on.extra?.calls as { kind: string; usd: number }[]
+    const booked = (on.extra?.calls as { kind: string; usd: number }[]).filter((c) => c.kind === 'session')
     expect(booked).toHaveLength(1)
-    expect(booked[0]).toMatchObject({ kind: 'session', model: 'claude-haiku-5-5' })
+    expect(booked[0]).toMatchObject({ kind: 'session', model: 'claude-sonnet-5-5' })
     expect(booked[0]!.usd).toBeGreaterThan(0)
     rmSync(world, { recursive: true, force: true })
     mkdirSync(world, { recursive: true })
