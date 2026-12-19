@@ -108,7 +108,8 @@ export async function think(t: Tick): Promise<void> {
     ...(t.deps.sessions ? { projects: projectLines(t) } : {}),
     worksChecked: checkedWorks(readWorks(t.dir), { nowMs, timezone: tz }),
     ...(t.deps.visits ? { visits: visitsForPrompt(t.mind.visits, t.today) } : {}),
-    ...(v5On(t) ? { v5Blocks: collect(V5_USER_BLOCKS, t) } : {}),
+    // Under v5 Merge chooses where trips start and the plan is not offered memes (Roman, 19 December 2026); a sketch may still be one.
+    ...(v5On(t) ? { v5Blocks: collect(V5_USER_BLOCKS, t), ownStarts: true } : {}),
   })
   let asking = user
   // A plan the body cannot carry out gets one more chance, with the reasons, before the body falls back on itself.

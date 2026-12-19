@@ -47,6 +47,8 @@ const recorder = (turns: SessionBlock[][], onTurn: () => void = () => undefined)
   const requests: SessionTurnRequest[] = []
   const model: SessionModel = {
     async turn(r) {
+      // Under v5 every project has an Opus plan before its first session (19 December 2026): answered here, not a session turn.
+      if (r.kind) return { content: [{ type: 'text', text: 'THE PLAN' }], stopReason: 'end_turn', usage: { input: 1000, cacheRead: 0, cacheWrite: 0, output: 300 } }
       requests.push(r)
       onTurn()
       return { content: turns[Math.min(requests.length - 1, turns.length - 1)]!, stopReason: 'tool_use', usage: { input: 1000, cacheRead: 0, cacheWrite: 0, output: 300 } }

@@ -889,3 +889,60 @@ describe('a wander step on the open web (v5)', () => {
     expect(existsSync(file(`trails/${DAY}-1.json`))).toBe(false)
   })
 })
+
+describe('under v5 Merge chooses where a trip starts (Roman, 19 December 2026)', () => {
+  const v5 = () => writeJson('mind/config.json', { v5: { on: true } })
+  const memeTrail = () =>
+    writeJson('trails/2026-11-02-1.json', Trail.parse({ id: '2026-11-02-1', date: '2026-11-02', purpose: 'p', start: { kind: 'feed', value: 'https://imgflip.com/meme/181913649' }, pages: [{ url: 'https://imgflip.com/meme/181913649', title: 'Drake Hotline Bling', fetchedAt: '2026-11-02T10:00:00Z', topics: [], interest: 6, reaction: 'No, then yes.' }] }))
+
+  it('reads no front page in the morning and offers no starting points or doors', async () => {
+    v5()
+    const llm = fake(wanderPlan)
+    const { web, asked } = webWith()
+    await tick(MORNING, llm, { web })
+    expect(asked.filter((u) => u.endsWith('/Main_Page'))).toEqual([])
+    const morning = llm.calls.find((c) => c.kind === 'morning')!
+    expect(morning.user).not.toContain('<data source="starting-points">')
+    expect(morning.user).not.toContain('(door)')
+    expect(morning.system).not.toContain('starting point')
+    expect(MindState.parse(readJson('mind/state.json')).points).toBeUndefined()
+  })
+
+  it('does not turn back a plan whose trips all start where Merge chose', async () => {
+    v5()
+    const llm = fake(wanderPlan)
+    const result = await tick(MORNING, llm)
+    expect(llm.calls.filter((c) => c.kind === 'morning')).toHaveLength(1)
+    expect(result.notes.join('\n')).not.toMatch(/plan turned down/)
+  })
+
+  it("ignores starting points kept from before the switch, the same day", async () => {
+    writeJson('mind/state.json', MindState.parse({ seen: [{ title: 'Logic gates', url: `${wiki}/wiki/Logic_gates` }], points: { date: DAY, list: [{ title: 'Moon', url: `${wiki}/wiki/Moon`, door: true }] } }))
+    v5()
+    const llm = fake(wanderPlan)
+    await tick(MORNING, llm)
+    const morning = llm.calls.find((c) => c.kind === 'morning')!
+    expect(morning.user).not.toContain('<data source="starting-points">')
+    expect(llm.calls.filter((c) => c.kind === 'morning')).toHaveLength(1)
+  })
+
+  it('does not offer memes to the plan, even with a meme format read', async () => {
+    memeTrail()
+    v5()
+    const llm = fake(wanderPlan)
+    await tick(MORNING, llm)
+    const morning = llm.calls.find((c) => c.kind === 'morning')!
+    expect(morning.user).not.toContain('<sketches>')
+    expect(morning.user).not.toContain('meme-formats')
+  })
+
+  it('with v5 off the morning is as before: front pages, starting points and the meme offer', async () => {
+    memeTrail()
+    const llm = fake(wanderPlan)
+    const { web, asked } = webWith()
+    await tick(MORNING, llm, { web })
+    expect(asked).toContain(`${wiki}/wiki/Main_Page`)
+    expect(llm.calls[0]!.user).toContain('<data source="starting-points">')
+    expect(llm.calls[0]!.user).toContain('<sketches>')
+  })
+})

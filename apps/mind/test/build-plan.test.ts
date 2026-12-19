@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BudgetLedger, SessionJob, type Project } from '@forkling/schema'
 import { createProject, readProject, writeProject } from '../src/builds/projects.ts'
 import { modelFor } from '../src/budget.ts'
-import { BUILD_CALL_LIMIT_USD, changedFiles, estimateAsk, type Content, filesForReview, mattersProject, readPlan, readReview, writeReview } from '../src/builds/build-plan.ts'
+import { BUILD_CALL_LIMIT_USD, changedFiles, estimateAsk, type Content, filesForReview, readPlan, readReview, writeReview } from '../src/builds/build-plan.ts'
 import { Forkling } from '@forkling/schema'
 import { sleepWindow } from '@forkling/sim'
 import { copyFileSync, symlinkSync } from 'node:fs'
@@ -77,15 +77,6 @@ const write = (path: string, content = PAGE) => use('write_file', { path, conten
 const finish = use('finish', { caption: 'drew the pool', outcome: 'continue' })
 const docs = () => ({ plan: join(world, 'projects/tide-clock/PLAN.md'), review: join(world, 'projects/tide-clock/REVIEW.md') })
 
-describe('which projects matter', () => {
-  it('the big work and a project with a trial', () => {
-    expect(mattersProject({ id: 'a', proposal: 'p' }, null)).toBe(true)
-    expect(mattersProject({ id: 'a' }, 'a')).toBe(true)
-    expect(mattersProject({ id: 'a' }, 'b')).toBe(false)
-    expect(mattersProject({ id: 'a' }, null)).toBe(false)
-  })
-})
-
 describe('the prompts hold only what decided 8.6 allows', () => {
   it('the plan call is given the name, the aim, the measure and the reason, and nothing else', () => {
     const user = buildPlanUser({ name: 'Tide clock', aim: 'a pool clock', measure: 'ten plays', reason: 'because' })
@@ -144,14 +135,14 @@ describe('the plan', () => {
     expect(JSON.stringify(g.turnsOf()[0]!.messages)).toContain('THE PLAN: a pool clock.')
   })
 
-  it('is not written for a project that does not matter, or with v5 off', async () => {
+  it('is written for every project under v5, not only the big work or a trial (Roman, 19 December 2026), and never with v5 off', async () => {
     config({ v5: { on: true } })
     mkProject()
     const a = fake([[write('index.html')], [finish]])
     await go(a.model)
-    expect(a.of('buildplan')).toHaveLength(0)
-    expect(a.of('buildreview')).toHaveLength(0)
-    expect(existsSync(docs().plan)).toBe(false)
+    expect(a.of('buildplan')).toHaveLength(1)
+    expect(a.of('buildreview')).toHaveLength(1)
+    expect(readFileSync(docs().plan, 'utf8')).toContain('THE PLAN')
 
     rmSync(world, { recursive: true, force: true })
     mkdirSync(world, { recursive: true })
@@ -305,28 +296,33 @@ describe('golden prompt files (the prompt reviewer reads these)', () => {
 })
 
 describe('the points', () => {
-  it('no plan is paid for unless the session can start after it: 300 points for the session and 300 for the plan', async () => {
+  it('the plan is paid for whenever the session itself can start: 300 points, not 300 more on top (19 December 2026)', async () => {
     config({ v5: { on: true } })
-    mkProject({ proposal: 'pool-clock' })
+    mkProject()
     const f = fake([[write('index.html')], [finish]])
-    await handler(f.model)(jobWith(599), { dir: world, nowMs: NOW })
+    const refused = await handler(f.model)(jobWith(299), { dir: world, nowMs: NOW })
+    expect(refused.status).toBe('failed')
     expect(f.of('buildplan')).toHaveLength(0)
     const g = fake([[write('index.html')], [finish]])
-    await handler(g.model)(jobWith(600), { dir: world, nowMs: NOW })
+    const out = await handler(g.model)(jobWith(300), { dir: world, nowMs: NOW })
     expect(g.of('buildplan')).toHaveLength(1)
+    expect(out.status).toBe('done')
+    expect(g.turnsOf().length).toBeGreaterThan(0)
   })
 
-  it('a plan that was paid for is kept when the session is then refused for too few points', async () => {
+  it('a session that could start before its plan still starts after it, however much the plan cost, and the plan is not paid for twice', async () => {
     config({ v5: { on: true } })
-    mkProject({ proposal: 'pool-clock' })
-    planUsage.buildplan = { input: 70_000, cacheRead: 0, cacheWrite: 0, output: 3_000 }
+    mkProject()
+    // About $0.14 of Opus: 140 of the 300 points, more than the old rule left a session after its minimum.
+    planUsage.buildplan = { input: 20_000, cacheRead: 0, cacheWrite: 0, output: 3_000 }
     try {
       const f = fake([[finish]])
-      const out = await handler(f.model)(jobWith(600), { dir: world, nowMs: NOW })
-      expect(out.status).toBe('failed')
-      expect(f.turnsOf()).toHaveLength(0)
+      const out = await handler(f.model)(jobWith(300), { dir: world, nowMs: NOW })
+      expect(out.status).toBe('done')
+      expect(f.turnsOf()).toHaveLength(1)
       expect(readFileSync(docs().plan, 'utf8')).toContain('THE PLAN')
-      expect((out.extra!.calls as { kind: string }[]).map((c) => c.kind)).toEqual(['buildplan'])
+      const calls = (out.extra!.calls as { kind: string }[]).map((c) => c.kind)
+      expect(calls[0]).toBe('buildplan')
       // A second try finds the plan and does not pay for another.
       const g = fake([[finish]])
       await handler(g.model)(jobWith(600), { dir: world, nowMs: NOW })
@@ -359,6 +355,8 @@ describe('the points', () => {
     // The first session's journalled calls (4 lines) counted in this budget.json, and the journal pruned, as a tick would leave them.
     writeFileSync(join(world, 'brain/budget.json'), JSON.stringify(BudgetLedger.parse({ month: '2026-12', capUsd: 15, spentUsd: 14.99, journalN: 4 })))
     rmSync(join(world, 'brain/budget-journal.jsonl'), { force: true })
+    // The first session's review is put aside, so the file can only come back from a second review.
+    rmSync(docs().review, { force: true })
     const f = fake([[write('main.js', 'x')], [finish]])
     await go(f.model)
     expect(f.of('buildreview')).toHaveLength(0)

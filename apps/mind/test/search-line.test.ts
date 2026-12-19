@@ -33,8 +33,10 @@ describe('the wander line where Merge can search (v5)', () => {
     await expect(wanderOf(searching)).toMatchFileSnapshot('golden/v5-wander-search.txt')
   })
   it('adds only its own text to the v4 line and changes nothing else in the v5 system prompt', () => {
-    expect(wanderOf(v5)).toBe(wanderOf(v4))
-    expect(wanderOf(searching)).toBe(wanderOf(v4) + WANDER_SEARCH)
+    // Under v5 the line is its own from 19 December 2026: Merge chooses where a trip starts, with no starting points.
+    expect(wanderOf(v5)).not.toBe(wanderOf(v4))
+    expect(wanderOf(v5)).not.toMatch(/starting point|front page|door/)
+    expect(wanderOf(searching)).toBe(wanderOf(v5) + WANDER_SEARCH)
     expect(searching.replace(wanderOf(searching), wanderOf(v5))).toBe(v5)
     expect(searching.length).toBe(v5.length + WANDER_SEARCH.length)
   })
@@ -45,7 +47,7 @@ describe('the wander line where Merge can search (v5)', () => {
     expect(line).toMatch(/the trip starts from a page the search found/)
     // Roman's cut, 14 December 2026: the sentence ends at "find out".
     expect(line).toContain(' characters). The target is then what you want to find out. The step searches first, and the trip starts from a page the search found, if one is worth reading.')
-    expect(line.slice(wanderOf(v4).length)).not.toMatch(/in your own words|matched with titles/)
+    expect(line.slice(wanderOf(v5).length)).not.toMatch(/in your own words|matched with titles/)
     expect(line).toMatch(/joins the pages you have been shown/)
     expect(line).toMatch(/any public site that is not blocked/)
     expect(SEARCH_QUERY_MAX).toBe(200)
@@ -131,7 +133,7 @@ describe('the tick tells Merge it can search only where it can', () => {
     for (const system of await systemsOf({ v5: true, search: true })) expect(wanderOf(system)).toBe(wanderOf(searching))
   })
   it('not with a search source and no open web: a search there finds pages the trip could not read, and the wander step says "search is not available here"', async () => {
-    for (const system of await systemsOf({ v5: true, search: true, openWeb: false })) expect(wanderOf(system)).toBe(wanderOf(v4))
+    for (const system of await systemsOf({ v5: true, search: true, openWeb: false })) expect(wanderOf(system)).toBe(wanderOf(v5))
   })
   it('by one rule, the same for the search line, the plan check and the wander step', () => {
     const search = noSearch
@@ -145,7 +147,7 @@ describe('the tick tells Merge it can search only where it can', () => {
     expect(searchHere({ search, web: { ...noNetwork.web, open: { blocklist: [] } } }, true)).toBe(true)
   })
   it('not with v5 on and no search source', async () => {
-    for (const system of await systemsOf({ v5: true, search: false })) expect(wanderOf(system)).toBe(wanderOf(v4))
+    for (const system of await systemsOf({ v5: true, search: false })) expect(wanderOf(system)).toBe(wanderOf(v5))
   })
   it('not with v5 off, whatever the tick was given', async () => {
     for (const system of await systemsOf({ v5: false, search: true })) expect(wanderOf(system)).toBe(wanderOf(v4))

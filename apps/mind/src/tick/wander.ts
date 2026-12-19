@@ -72,6 +72,8 @@ export async function morningStep(t: Tick): Promise<void> {
   mind.wakeMoods = recordWakeMood(mind.wakeMoods ?? [], today, t.mood)
   mind.wakeFive = { date: today, topics: Object.entries(t.interests.topics).sort((a, b) => b[1].weight - a[1].weight).slice(0, 5).map(([topic]) => topic) }
 
+  // Under v5 Merge chooses where each trip starts (Roman, 19 December 2026): no front pages, no starting points, no doors.
+  if (t.config.v5.on) return
   if (deps.dryRun) {
     notes.push('dry run: would look at the front pages')
     return

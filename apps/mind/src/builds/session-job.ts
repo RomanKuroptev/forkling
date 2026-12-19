@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { BudgetLedger, Goals, SessionJob, type BudgetCall } from '@forkling/schema'
+import { BudgetLedger, SessionJob, type BudgetCall } from '@forkling/schema'
 import type { BuildHandler } from '../build-worker.ts'
 import { guardLedger, journalSessionCall, monthOf, readBudgetNow, recordCall, sessionPoints } from '../budget.ts'
 import { readMoney } from '../credits.ts'
@@ -14,7 +14,7 @@ import { makeTimelapse, type TimelapseOptions } from './timelapse.ts'
 import type { Sandbox } from './sandbox-run.ts'
 import { readMindConfig } from '../tick/variety.ts'
 import { treeBusy } from '../tree-busy.ts'
-import { BUILD_CALL_LIMIT_USD, changedFiles, isPlainFile, mattersProject, PLAN_FILE, readPlan, readReview, snapshotSrc, writePlan, writeReview } from './build-plan.ts'
+import { changedFiles, isPlainFile, PLAN_FILE, readPlan, readReview, snapshotSrc, writePlan, writeReview } from './build-plan.ts'
 import { commitSession, runSession, SESSION_LIMITS_V5, type SessionModel } from './session.ts'
 
 /**
@@ -74,15 +74,6 @@ function pointsAtPickup(world: string, fallback: number): number {
     return typeof p === 'number' && Number.isFinite(p) && p >= 0 ? p : fallback
   } catch {
     return fallback
-  }
-}
-
-/** The big work: `goals.long.project` (decided 8.4), or null. */
-function bigWorkOf(world: string): string | null {
-  try {
-    return Goals.parse(JSON.parse(readText(world, 'mind/goals.json') || '{}')).long?.project ?? null
-  } catch {
-    return null
   }
 }
 
@@ -157,25 +148,29 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         const marked = { ...call, job: req.id }
         calls.push(v5 && journalSessionCall(world, marked) ? marked : call)
       }
-      // Plan, build, review (spec v5 6.3): for the big work and for a trial's project.
+      // Plan, build, review (spec v5 6.3): under v5 for every project (Roman, 19 December 2026; decided 8.6).
       const projDir = join(scratch, PROJECTS_DIR, project.id)
       planDir = projDir
       // A plan is only kept in the world for a project that is already there; a new one has no folder to put it in.
       planProject = found ? project.id : null
-      const matters = v5 && mattersProject(project, bigWorkOf(world))
+      const matters = v5
       // The night rule (decided 8.9): no plan or review call while Merge is in bed.
       const calling = { dir: projDir, model: o.model, ledger, money: readMoney(world), book, now: o.now, asleep: () => asleepAt(world, o.now()) }
       // Under v5 the allowance is read now, at pickup: a job that waited for the morning has the day's count, not the one it was written with.
       const startPoints = v5 ? pointsAtPickup(world, req.pointsInHand) : req.pointsInHand
       let points = startPoints
-      // The plan only where the session can start after it has been paid for: the points for the plan come on top of the session's own minimum.
-      const canStart = (!o.requireSandbox || o.sandbox.sandboxed) && points >= SESSION_LIMITS_V5.startPoints + sessionPoints(BUILD_CALL_LIMIT_USD)
+      // The plan only where the session itself can start (19 December 2026): the plan is part of the session it opens. Its points are
+      // taken off what the session may use, and off the session's start minimum too, so a session that could start before its plan
+      // still starts after it. (Before, the plan needed 300 points on top of the session's 300, which Merge seldom held, so it never ran.)
+      const canStart = (!o.requireSandbox || o.sandbox.sandboxed) && points >= SESSION_LIMITS_V5.startPoints
+      let planPoints = 0
       if (matters && canStart && !existsSync(join(projDir, PLAN_FILE))) {
         const spent = await writePlan(calling, project, req.reason)
         planned = spent !== null
         // Whatever the plan call booked is taken off, whether it gave a plan, nothing or failed (a failed call is booked at its estimate).
         const booked = calls.filter((c) => c.kind === 'buildplan').reduce((sum, c) => sum + c.usd, 0)
-        points = Math.max(0, startPoints - sessionPoints(booked))
+        planPoints = sessionPoints(booked)
+        points = Math.max(0, startPoints - planPoints)
       }
       const before = matters ? snapshotSrc(projDir) : null
       const earlierShot = [...project.sessions].reverse().find((s) => s.shot)?.shot ?? null
@@ -191,6 +186,7 @@ export function createSessionHandler(o: SessionHandlerOptions): BuildHandler {
         ledger,
         book,
         pointsInHand: points,
+        ...(planPoints > 0 ? { limits: { startPoints: Math.max(0, SESSION_LIMITS_V5.startPoints - planPoints) } } : {}),
         now: o.now,
         ...(v5 ? { asleep: () => asleepAt(world, o.now()) } : {}),
         ...(v5 ? { v5: true, modelId: config.builderModel } : {}),

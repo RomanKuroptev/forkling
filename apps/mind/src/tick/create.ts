@@ -169,7 +169,8 @@ export function createTick(dir: string, deps: TickDeps): Tick {
     wander: readWanderState(dir, today),
     sources: w.sources,
     pendingTrip: null,
-    startingPoints: mind.points?.date === today ? mind.points.list : [],
+    // Under v5 there are none (Roman, 19 December 2026): Merge chooses where a trip starts. Points kept before the switch are not read.
+    startingPoints: !v5On && mind.points?.date === today ? mind.points.list : [],
     newTrails: [],
     newSouvenirs: [],
     newWorks: [],
